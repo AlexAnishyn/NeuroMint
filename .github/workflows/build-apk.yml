@@ -26,7 +26,7 @@ jobs:
           fi
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -62,6 +62,22 @@ jobs:
 
           cd android_shell
           flutter pub add webview_flutter permission_handler
+
+          # Patch Android compileSdk to 37 (required by latest permission_handler_android)
+          python3 - <<'PY'
+          import os, re
+          for gradle_path in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
+              if os.path.exists(gradle_path):
+                  with open(gradle_path, "r", encoding="utf-8") as f:
+                      g = f.read()
+                  if gradle_path.endswith(".kts"):
+                      g = re.sub(r"compileSdk\s*=\s*[^\n]+", "compileSdk = 37", g, count=1)
+                  else:
+                      g = re.sub(r"compileSdk\s+[^\n]+", "compileSdk 37", g, count=1)
+                  with open(gradle_path, "w", encoding="utf-8") as f:
+                      f.write(g)
+                  print("Patched compileSdk = 37 in", gradle_path)
+          PY
 
           # Register every nested directory under assets/web in pubspec.yaml
           python3 - <<'PY'
