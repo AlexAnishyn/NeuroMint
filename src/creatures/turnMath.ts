@@ -1,0 +1,137 @@
+export type HoldReactionStyle = 'playful' | 'shy' | 'acrobatic' | 'affectionate' | 'sparkle';
+
+export interface TurnState {
+  yaw: number; // continuous [-1, 1]: +1 right, 0 front-facing, -1 left
+  targetFacing: number; // +1 or -1
+  turnVel: number;
+}
+
+export interface TurnTransform {
+  yaw: number;
+  drawDir: 1 | -1;
+  /** Volumetric horizontal width factor (never collapses to 0 like a flat card!) */
+  bodyScaleX: number;
+  /** 0 at full profile (|yaw|=1), 1 at exact front-facing mid-turn (yaw=0) */
+  frontFactor: number;
+  /** Normalized offset [-1..1] for shifting head/face features across the 3D volume */
+  faceShift: number;
+  /** Tail/fin depth projection factor */
+  tailDepth: number;
+}
+
+/**
+ * Smooth critically-damped 3D yaw update.
+ * Eliminates abrupt left/right mirror snapping when creatures turn around at edges.
+ */
+export function updateSmoothTurnYaw(
+  state: TurnState,
+  moveDx: number,
+  dt: number,
+  threshold = 0.0025
+): TurnState {
+  let targetFacing = state.targetFacing >= 0 ? 1 : -1;
+  if (moveDx > threshold) targetFacing = 1;
+  else if (moveDx < -threshold) targetFacing = -1;
+
+  const clampedDt = Math.max(0.001, Math.min(0.05, dt));
+  // Spring-damper tuned for a ~0.34s natural 3D turn without overshoot snap
+  const omega = 10.5;
+  const damping = 1.05;
+  const diff = targetFacing - state.yaw;
+  const accel = diff * omega * omega - state.turnVel * (2 * damping * omega);
+  let nextVel = state.turnVel + accel * clampedDt;
+  let nextYaw = state.yaw + nextVel * clampedDt;
+
+  if (nextYaw > 1) {
+    nextYaw = 1;
+    nextVel = 0;
+  } else if (nextYaw < -1) {
+    nextYaw = -1;
+    nextVel = 0;
+  }
+
+  return {
+    yaw: nextYaw,
+    targetFacing,
+    turnVel: nextVel,
+  };
+}
+
+/**
+ * Converts continuous yaw [-1..1] into volumetric 3D pseudo-projection parameters.
+ * At yaw=0 (mid-turn), bodyScaleX stays at >= 0.64 so the creature smoothly turns its
+ * body/head/limbs through front-facing 3/4 perspective rather than flattening to a line.
+ */
+export function computeTurnTransform(yaw: number): TurnTransform {
+  const clamped = Math.max(-1, Math.min(1, yaw));
+  const absYaw = Math.abs(clamped);
+  const frontFactor = Math.max(0, 1 - absYaw);
+  // Volumetric cos-like compression floor: 0.66 at front view, 1.0 at full profile
+  const bodyScaleX = 0.66 + 0.34 * Math.pow(absYaw, 0.85);
+  const drawDir: 1 | -1 = clamped >= 0 ? 1 : -1;
+
+  return {
+    yaw: clamped,
+    drawDir,
+    bodyScaleX,
+    frontFactor,
+    faceShift: clamped,
+    tailDepth: -clamped,
+  };
+}
+
+const ALL_REACTION_STYLES: HoldReactionStyle[] = [
+  'playful',
+  'affectionate',
+  'acrobatic',
+  'shy',
+  'sparkle',
+];
+
+const CREATURE_REACTION_ORDERS: Record<string, HoldReactionStyle[]> = {
+  // Base / Standard
+  pixar_fox: ['playful', 'acrobatic', 'affectionate', 'shy', 'sparkle'],
+  base_corgi: ['playful', 'affectionate', 'acrobatic', 'sparkle', 'shy'],
+  base_red_panda: ['shy', 'playful', 'affectionate', 'sparkle', 'acrobatic'],
+  disney_fawn: ['shy', 'affectionate', 'playful', 'sparkle', 'acrobatic'],
+  pikachu_spark: ['sparkle', 'playful', 'acrobatic', 'affectionate', 'shy'],
+  // Minimal
+  pixar_astro_bot: ['sparkle', 'acrobatic', 'playful', 'shy', 'affectionate'],
+  minimal_origami_crane: ['acrobatic', 'shy', 'sparkle', 'playful', 'affectionate'],
+  minimal_arctic_fox: ['shy', 'sparkle', 'acrobatic', 'playful', 'affectionate'],
+  pikachu_cyber: ['sparkle', 'acrobatic', 'playful', 'shy', 'affectionate'],
+  disney_owl: ['shy', 'sparkle', 'acrobatic', 'affectionate', 'playful'],
+  // Liquid Glass
+  sea_fish: ['playful', 'acrobatic', 'sparkle', 'shy', 'affectionate'],
+  glass_jellyfish: ['sparkle', 'shy', 'acrobatic', 'affectionate', 'playful'],
+  sea_squid: ['sparkle', 'acrobatic', 'shy', 'playful', 'affectionate'],
+  sea_moray: ['shy', 'playful', 'affectionate', 'acrobatic', 'sparkle'],
+  sea_mermaid: ['affectionate', 'sparkle', 'acrobatic', 'playful', 'shy'],
+  pixar_cloud_sprite: ['affectionate', 'sparkle', 'shy', 'playful', 'acrobatic'],
+  // Neomorph
+  pixar_chubby_cat: ['affectionate', 'shy', 'playful', 'acrobatic', 'sparkle'],
+  neo_koala: ['shy', 'affectionate', 'sparkle', 'playful', 'acrobatic'],
+  neo_shiba: ['playful', 'shy', 'acrobatic', 'affectionate', 'sparkle'],
+  disney_bunny: ['acrobatic', 'playful', 'affectionate', 'shy', 'sparkle'],
+  // Organic
+  pixar_hedgehog: ['shy', 'affectionate', 'playful', 'sparkle', 'acrobatic'],
+  organic_squirrel: ['playful', 'acrobatic', 'sparkle', 'affectionate', 'shy'],
+  organic_frog: ['acrobatic', 'playful', 'shy', 'sparkle', 'affectionate'],
+  pikachu_leaf: ['playful', 'sparkle', 'affectionate', 'shy', 'acrobatic'],
+  // Gothic
+  gothic_vampire_bat: ['shy', 'acrobatic', 'sparkle', 'playful', 'affectionate'],
+  gothic_raven: ['sparkle', 'shy', 'playful', 'acrobatic', 'affectionate'],
+  gothic_moth: ['shy', 'sparkle', 'acrobatic', 'affectionate', 'playful'],
+  gothic_skeleton_pup: ['playful', 'affectionate', 'acrobatic', 'shy', 'sparkle'],
+  gothic_black_cat: ['shy', 'playful', 'affectionate', 'sparkle', 'acrobatic'],
+};
+
+/**
+ * Picks a distinct, character-tailored hold reaction that varies both across
+ * different creatures and across consecutive hold gestures.
+ */
+export function selectCreatureHoldReaction(kind: string, holdCount: number): HoldReactionStyle {
+  const order = CREATURE_REACTION_ORDERS[kind] || ALL_REACTION_STYLES;
+  const idx = Math.abs(holdCount) % order.length;
+  return order[idx];
+}

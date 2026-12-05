@@ -1,0 +1,342 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Calendar as CalendarIcon, Mic, MicOff, Trash2, X } from 'lucide-react';
+import {
+  EXPENSE_CATEGORIES,
+  getCategoryDisplayName,
+  I18N,
+  INCOME_CATEGORIES,
+  pickLang,
+} from '../data/constants';
+import type { CurrencyCode, ExchangeRates, LangCode, Transaction, TxType } from '../types';
+import { pad2 } from '../utils/analyticsMath';
+import { toUAH } from '../utils/currency';
+import { formatIsoDateFriendly } from './UnifiedDatePickerModal';
+
+export interface TransactionModalProps {
+  open: boolean;
+  editingTx: Transaction | null;
+  initialType: TxType;
+  lang: LangCode;
+  defaultCurrency: CurrencyCode;
+  availableCurrencies: CurrencyCode[];
+  rates: ExchangeRates;
+  defaultDateIso: string;
+  onPickDate: (currentIso: string, title: string, allowClear: boolean, cb: (iso: string) => void) => void;
+  onSave: (tx: Transaction, isEdit: boolean) => void;
+  onDelete?: (id: string) => void;
+  onClose: () => void;
+  onToast: (msg: string) => void;
+}
+
+type SpeechRecognitionCtor = new () => {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string }; isFinal?: boolean }> }) => void) | null;
+  onerror: ((ev: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+export function TransactionModal({
+  open,
+  editingTx,
+  initialType,
+  lang,
+  defaultCurrency,
+  availableCurrencies,
+  rates,
+  defaultDateIso,
+  onPickDate,
+  onSave,
+  onDelete,
+  onClose,
+  onToast,
+}: TransactionModalProps) {
+  const dict = I18N[lang] || I18N.ru;
+  const [type, setType] = useState<TxType>(initialType);
+  const [amount, setAmount] = useState('');
+  const [currency, setCurrency] = useState<CurrencyCode>(defaultCurrency);
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState(EXPENSE_CATEGORIES[0].id);
+  const [date, setDate] = useState(defaultDateIso);
+  const [recording, setRecording] = useState(false);
+
+  const recRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    if (editingTx) {
+      setType(editingTx.type);
+      setAmount(String(editingTx.amount));
+      setCurrency(editingTx.currency || defaultCurrency);
+      setTitle(editingTx.title || '');
+      setCategory(editingTx.category);
+      setDate(editingTx.date || defaultDateIso);
+    } else {
+      setType(initialType);
+      setAmount('');
+      setCurrency(defaultCurrency);
+      setTitle('');
+      setCategory(initialType === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[0].id);
+      const now = new Date();
+      setDate(defaultDateIso || `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`);
+    }
+    return () => {
+      try {
+        recRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setRecording(false);
+    };
+  }, [open, editingTx, initialType, defaultCurrency, defaultDateIso]);
+
+  if (!open) return null;
+
+  const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+
+  const handleTypeSwitch = (nextType: TxType) => {
+    setType(nextType);
+    const list = nextType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    if (!list.some((c) => c.id === category)) {
+      setCategory(list[0].id);
+    }
+  };
+
+  const toggleCommentMic = () => {
+    if (recording) {
+      try {
+        recRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setRecording(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SR) {
+      onToast(
+        pickLang(
+          lang,
+          'Speech recognition is not supported in this browser.',
+          'Голосовой ввод не поддерживается в этом браузере.',
+          'Голосове введення не підтримується у цьому браузері.'
+        )
+      );
+      return;
+    }
+    try {
+      const rec = new SR();
+      rec.lang = lang === 'en' ? 'en-US' : lang === 'uk' ? 'uk-UA' : 'ru-RU';
+      rec.interimResults = false;
+      rec.continuous = false;
+      rec.onresult = (ev) => {
+        const res = ev.results?.[0]?.[0]?.transcript || '';
+        if (res.trim()) {
+          setTitle((prev) => (prev ? `${prev} ${res.trim()}` : res.trim()));
+        }
+      };
+      rec.onerror = () => setRecording(false);
+      rec.onend = () => setRecording(false);
+      recRef.current = rec;
+      setRecording(true);
+      rec.start();
+    } catch {
+      setRecording(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = Math.round((parseFloat(amount.replace(',', '.')) || 0) * 100) / 100;
+    if (num <= 0) {
+      onToast(pickLang(lang, 'Enter a valid amount', 'Введите корректную сумму', 'Введіть коректну суму'));
+      return;
+    }
+    const cleanTitle = title.trim() || getCategoryDisplayName(category, lang).replace(/^[^\s]+\s/, '');
+    const tx: Transaction = {
+      id: editingTx ? editingTx.id : `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      amount: num,
+      currency,
+      amountUAH: toUAH(num, currency, rates),
+      type,
+      category,
+      date,
+      goalId: editingTx?.goalId,
+    };
+    onSave(tx, Boolean(editingTx));
+    onClose();
+  };
+
+  return (
+    <div
+      id="tx-modal"
+      className="fixed inset-0 z-[115] flex items-center justify-center p-3 bg-slate-950/65 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={editingTx ? dict.modalEdit : dict.modalNew}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <form onSubmit={handleSubmit} className="app-surface w-full max-w-md max-h-[92vh] overflow-y-auto p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-black text-base">
+            {editingTx ? dict.modalEdit : dict.modalNew}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={pickLang(lang, 'Close', 'Закрыть', 'Закрити')}
+            className="w-8 h-8 rounded-full app-subsurface flex items-center justify-center text-muted"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Expense / Income toggle */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 app-subsurface rounded-2xl">
+          <button
+            type="button"
+            onClick={() => handleTypeSwitch('expense')}
+            className={`py-2 rounded-xl text-xs font-black transition-all ${
+              type === 'expense'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'text-muted hover:opacity-90'
+            }`}
+          >
+            {dict.modalExpense}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleTypeSwitch('income')}
+            className={`py-2 rounded-xl text-xs font-black transition-all ${
+              type === 'income'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-muted hover:opacity-90'
+            }`}
+          >
+            {dict.modalIncome}
+          </button>
+        </div>
+
+        {/* Amount & Currency */}
+        <div className="grid grid-cols-3 gap-2">
+          <div className="col-span-2">
+            <label className="block text-xs font-extrabold text-muted mb-1">{dict.amount}</label>
+            <input
+              type="number"
+              inputMode="decimal"
+              required
+              min="0.01"
+              step="any"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0.00"
+              className="app-input w-full px-3 py-2 text-base font-black tabular-nums"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-extrabold text-muted mb-1">{dict.currency}</label>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+              className="app-input w-full px-2.5 py-2.5 text-xs font-black cursor-pointer"
+            >
+              {availableCurrencies.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Comment + voice mic */}
+        <div>
+          <label className="block text-xs font-extrabold text-muted mb-1">{dict.comment}</label>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={dict.commentPh}
+              className="app-input flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm font-bold"
+            />
+            <button
+              type="button"
+              onClick={toggleCommentMic}
+              aria-label={pickLang(lang, 'Dictate comment', 'Надиктовать комментарий', 'Надиктувати коментар')}
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all ${
+                recording ? 'comment-mic-recording' : 'comment-mic-idle'
+              }`}
+            >
+              {recording ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Unified Branded Date Picker Trigger (Stage 3 — zero native input[type="date"]) */}
+        <div>
+          <label className="block text-xs font-extrabold text-muted mb-1">{dict.date}</label>
+          <button
+            type="button"
+            data-testid="tx-date-trigger"
+            onClick={() => onPickDate(date, dict.date, false, setDate)}
+            className="nm-date-trigger"
+          >
+            <span className="truncate">{formatIsoDateFriendly(date, lang)}</span>
+            <CalendarIcon className="w-4 h-4 shrink-0 text-indigo-500" />
+          </button>
+        </div>
+
+        {/* Category */}
+        <div>
+          <label className="block text-xs font-extrabold text-muted mb-1">{dict.category}</label>
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="app-input w-full px-3 py-2 text-xs sm:text-sm font-extrabold cursor-pointer"
+          >
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {getCategoryDisplayName(c.id, lang)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2 pt-1">
+          {editingTx && onDelete && (
+            <button
+              type="button"
+              onClick={() => {
+                onDelete(editingTx.id);
+                onClose();
+              }}
+              aria-label={pickLang(lang, 'Delete', 'Удалить', 'Видалити')}
+              className="w-11 h-11 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 hover:bg-rose-500/25"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="submit"
+            className={`flex-1 py-2.5 px-4 rounded-xl text-sm font-black text-white shadow-md transition-transform active:scale-95 ${
+              type === 'income' ? 'bg-emerald-600' : 'bg-indigo-600'
+            }`}
+          >
+            {dict.save}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

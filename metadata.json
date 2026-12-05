@@ -1,0 +1,6 @@
+{
+  "name": "NeuroMint",
+  "description": "NeuroMint — Mind. Money. Mined. Персональный учёт финансов, аналитика, прогноз, цели и голосовой ввод.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

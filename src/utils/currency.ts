@@ -1,0 +1,108 @@
+import { countryById } from '../data/constants';
+import type { CurrencyCode, ExchangeRates, LangCode, Transaction } from '../types';
+
+export function toUAH(amount: number, currency: CurrencyCode, rates: ExchangeRates): number {
+  const val = Number(amount) || 0;
+  if (currency === 'USD') return val * (rates.USD || 41.5);
+  if (currency === 'EUR') return val * (rates.EUR || 45.2);
+  if (currency === 'RUB') return val * (rates.RUB || 0.47);
+  return val;
+}
+
+export function fromUAH(amountUAH: number, targetCurr: CurrencyCode, rates: ExchangeRates): number {
+  const val = Number(amountUAH) || 0;
+  if (targetCurr === 'USD') return val / (rates.USD || 41.5);
+  if (targetCurr === 'EUR') return val / (rates.EUR || 45.2);
+  if (targetCurr === 'RUB') return val / (rates.RUB || 0.47);
+  return val;
+}
+
+export function convertCurrency(
+  amount: number,
+  fromCurr: CurrencyCode,
+  toCurr: CurrencyCode,
+  rates: ExchangeRates
+): number {
+  if (fromCurr === toCurr) return Number(amount) || 0;
+  return fromUAH(toUAH(amount, fromCurr, rates), toCurr, rates);
+}
+
+export function getCurrencySymbol(curr: CurrencyCode): string {
+  if (curr === 'USD') return '$';
+  if (curr === 'EUR') return '€';
+  if (curr === 'RUB') return '₽';
+  return '₴';
+}
+
+export function availableCurrenciesForCountry(countryId: string): CurrencyCode[] {
+  const pack = countryById(countryId);
+  return pack && pack.currs.length ? [...pack.currs] : ['UAH', 'USD', 'EUR'];
+}
+
+export function formatPlainNumber(val: number, lang: LangCode): string {
+  const absVal = Math.abs(val);
+  const hasCents = Math.abs(absVal - Math.round(absVal)) >= 0.005;
+  const opts: Intl.NumberFormatOptions = {
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0,
+  };
+  const loc = lang === 'en' ? 'en-US' : lang === 'uk' ? 'uk-UA' : 'ru-RU';
+  return absVal.toLocaleString(loc, opts);
+}
+
+export function formatDisplayNumber(
+  val: number,
+  lang: LangCode,
+  targetCurr: CurrencyCode,
+  showPlus = false
+): string {
+  const absVal = Math.abs(val);
+  const hasCents = Math.abs(absVal - Math.round(absVal)) >= 0.005;
+  const sym = getCurrencySymbol(targetCurr);
+  const sign = val < 0 ? '−' : showPlus && val > 0 ? '+' : '';
+  const opts: Intl.NumberFormatOptions = {
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0,
+  };
+  if (lang === 'en') {
+    return `${sign}${sym}${absVal.toLocaleString('en-US', opts)}`;
+  }
+  const loc = lang === 'uk' ? 'uk-UA' : 'ru-RU';
+  return `${sign}${absVal.toLocaleString(loc, opts)} ${sym}`;
+}
+
+export function formatCompactChartNumber(val: number, targetCurr: CurrencyCode): string {
+  const absVal = Math.abs(val);
+  const sym = getCurrencySymbol(targetCurr);
+  if (absVal >= 1_000_000) {
+    const m = absVal / 1_000_000;
+    return `${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M${sym}`;
+  }
+  if (absVal >= 10_000) {
+    const k = absVal / 1000;
+    return `${k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)}k${sym}`;
+  }
+  const hasCents = Math.abs(absVal - Math.round(absVal)) >= 0.005 && absVal < 1000;
+  return `${hasCents ? absVal.toFixed(2) : Math.round(absVal)}${sym}`;
+}
+
+export function formatMoney(
+  amountUAH: number,
+  lang: LangCode,
+  targetCurr: CurrencyCode,
+  rates: ExchangeRates,
+  showPlus = false
+): string {
+  const converted = fromUAH(amountUAH, targetCurr, rates);
+  return formatDisplayNumber(converted, lang, targetCurr, showPlus);
+}
+
+export function formatOriginalTxAmount(tx: Transaction, lang: LangCode, defaultCurr: CurrencyCode): string {
+  const amt = Number(tx.amount) || 0;
+  const curr = tx.currency || defaultCurr || 'UAH';
+  return formatDisplayNumber(amt, lang, curr, false);
+}
+
+export function txAmountUAH(tx: Transaction, rates: ExchangeRates): number {
+  return Number(tx.amountUAH) || toUAH(tx.amount, tx.currency, rates);
+}

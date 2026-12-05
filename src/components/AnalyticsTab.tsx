@@ -1,0 +1,929 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Calendar as CalendarIcon, Hash, Maximize2 } from 'lucide-react';
+import {
+  EXPENSE_CATEGORIES,
+  extractCategoryEmojiAndText,
+  I18N,
+  INCOME_CATEGORIES,
+  pickLang,
+} from '../data/constants';
+import type {
+  AnalyticsDrillState,
+  AnalyticsMode,
+  ChartStyle,
+  CurrencyCode,
+  ExchangeRates,
+  FullscreenChartPayload,
+  LangCode,
+  PeriodGrouping,
+  Transaction,
+  TxType,
+} from '../types';
+import {
+  buildDrilldownData,
+  buildSmoothLinePath,
+  groupTransactionsByPeriod,
+  subsInCategory,
+} from '../utils/analyticsMath';
+import { formatCompactChartNumber, formatMoney, fromUAH, txAmountUAH } from '../utils/currency';
+
+export interface AnalyticsTabProps {
+  lang: LangCode;
+  displayCurrency: CurrencyCode;
+  rates: ExchangeRates;
+  allTransactions: Transaction[];
+  periodTransactions: Transaction[];
+  periodLabel: string;
+  activeYear: number;
+  activeMonth: number;
+  activeRangeStart: string | null;
+  activeRangeEnd: string | null;
+  isAllTime: boolean;
+  onOpenCalendar: () => void;
+  onOpenFullscreen: (payload: FullscreenChartPayload) => void;
+  showChartNumbers: boolean;
+  onToggleChartNumbers: () => void;
+}
+
+export function AnalyticsTab({
+  lang,
+  displayCurrency,
+  rates,
+  allTransactions,
+  periodTransactions,
+  periodLabel,
+  activeYear,
+  activeMonth,
+  activeRangeStart,
+  activeRangeEnd,
+  isAllTime,
+  onOpenCalendar,
+  onOpenFullscreen,
+  showChartNumbers,
+  onToggleChartNumbers,
+}: AnalyticsTabProps) {
+  const dict = I18N[lang] || I18N.ru;
+  const [txType, setTxType] = useState<TxType>('expense');
+  const [mode, setMode] = useState<AnalyticsMode>('categories');
+  const [grouping, setGrouping] = useState<PeriodGrouping>('day');
+  const [chartStyle, setChartStyle] = useState<ChartStyle>('bars');
+  const [drill, setDrill] = useState<AnalyticsDrillState | null>(null);
+  const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 0, ease: 0 });
+
+  // Original 1250ms cubic ease-out RAF animation for bars, lines, category fills, and counters
+  useEffect(() => {
+    let rafId = 0;
+    const duration = 1250;
+    const t0 = performance.now();
+    setAnim({ raw: 0, ease: 0 });
+
+    const tick = (now: number) => {
+      const raw = Math.min(1, Math.max(0, (now - t0) / duration));
+      const ease = 1 - Math.pow(1 - raw, 3);
+      setAnim({ raw, ease });
+      if (raw < 1) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [txType, mode, grouping, chartStyle, drill?.category, drill?.type, drill?.focus, periodLabel]);
+
+  const typePeriodTx = useMemo(
+    () => periodTransactions.filter((tx) => tx.type === txType),
+    [periodTransactions, txType]
+  );
+
+  const totalTypeUAH = useMemo(
+    () => typePeriodTx.reduce((acc, tx) => acc + txAmountUAH(tx, rates), 0),
+    [typePeriodTx, rates]
+  );
+
+  // Category breakdown (with Подробнее drilldown for BOTH expenses and incomes)
+  const categoryRows = useMemo(() => {
+    const map = new Map<string, number>();
+    typePeriodTx.forEach((tx) => {
+      map.set(tx.category, (map.get(tx.category) || 0) + txAmountUAH(tx, rates));
+    });
+    const catalog = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([catId, amountUAH]) => {
+        const def = catalog.find((c) => c.id === catId);
+        const { emoji, label } = extractCategoryEmojiAndText(catId, lang);
+        const periodSubs = subsInCategory(periodTransactions, catId, txType, lang);
+        const allSubs = subsInCategory(allTransactions, catId, txType, lang);
+        const canDrill = amountUAH > 0 || periodSubs.size >= 1 || allSubs.size >= 1;
+        return {
+          catId,
+          emoji,
+          label,
+          color: def?.color || (txType === 'income' ? '#10b981' : '#6366f1'),
+          amountUAH,
+          pct: totalTypeUAH > 0 ? (amountUAH / totalTypeUAH) * 100 : 0,
+          canDrill,
+        };
+      });
+  }, [typePeriodTx, txType, rates, lang, periodTransactions, allTransactions, totalTypeUAH]);
+
+  // All-incomes breakdown availability (whenever at least 1 income exists)
+  const canDrillAllIncomes = useMemo(() => {
+    if (txType !== 'income') return false;
+    return typePeriodTx.length > 0 || allTransactions.some((t) => t.type === 'income');
+  }, [txType, typePeriodTx, allTransactions]);
+
+  // Period buckets (Stage 7: day / week / month / year)
+  const periodBuckets = useMemo(
+    () => groupTransactionsByPeriod(typePeriodTx, grouping, lang, rates),
+    [typePeriodTx, grouping, lang, rates]
+  );
+
+  // Drilldown series (Stage 6)
+  const drillData = useMemo(() => {
+    if (!drill) return null;
+    return buildDrilldownData(
+      allTransactions,
+      periodTransactions,
+      drill.category,
+      drill.type,
+      drill.focus,
+      lang,
+      rates,
+      activeYear,
+      activeMonth,
+      activeRangeStart,
+      activeRangeEnd,
+      isAllTime
+    );
+  }, [
+    drill,
+    allTransactions,
+    periodTransactions,
+    lang,
+    rates,
+    activeYear,
+    activeMonth,
+    activeRangeStart,
+    activeRangeEnd,
+    isAllTime,
+  ]);
+
+  const accentColor = txType === 'income' ? '#10b981' : '#6366f1';
+
+  // Render Drilldown View (Stage 6 + 8 + 9)
+  if (drill && drillData) {
+    const drillTitle =
+      drill.category === null
+        ? pickLang(lang, 'All Incomes', 'Все доходы', 'Усі доходи')
+        : extractCategoryEmojiAndText(drill.category, lang).label;
+    const drillEmoji =
+      drill.category === null ? '💰' : extractCategoryEmojiAndText(drill.category, lang).emoji;
+
+    const months = drillData.monthLabels;
+    const series = drillData.series;
+    const focusedSeries =
+      drill.focus && series.some((s) => s.id === drill.focus)
+        ? series.filter((s) => s.id === drill.focus)
+        : series;
+    const maxVal = Math.max(1, ...focusedSeries.flatMap((s) => s.values));
+
+    const minColW = 58;
+    const svgW = Math.max(320, months.length * minColW + 64);
+    const svgH = 216;
+    const padL = 42;
+    const padR = 32;
+    const padT = showChartNumbers ? 26 : 16;
+    const padB = 34;
+    const plotW = svgW - padL - padR;
+    const plotH = svgH - padT - padB;
+    const baseY = padT + plotH;
+
+    const xFor = (i: number) =>
+      months.length <= 1 ? padL + plotW / 2 : padL + (i / (months.length - 1)) * plotW;
+    const yFor = (v: number) => baseY - (Math.max(0, v) / maxVal) * plotH;
+
+    const openDrillFullscreen = () => {
+      onOpenFullscreen({
+        title: `${drillEmoji} ${drillTitle}`,
+        subtitle: periodLabel,
+        mode: 'multi-line',
+        labels: months,
+        series: series.map((s) => ({
+          id: s.id,
+          name: s.name,
+          color: s.color,
+          values: s.values,
+        })),
+        focusedId: drill.focus,
+      });
+    };
+
+    return (
+      <section id="view-analytics" className="space-y-3">
+        <div className="app-surface p-3.5 space-y-3">
+          {/* Header: Back + Title + Numbers toggle (NO explanatory text, NO 6m / All time buttons!) */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setDrill(null)}
+                aria-label={pickLang(lang, 'Back', 'Назад', 'Назад')}
+                className="w-8 h-8 rounded-xl app-subsurface flex items-center justify-center shrink-0 hover:opacity-85"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <div className="font-black text-sm sm:text-base truncate">
+                {drillEmoji} {drillTitle}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleChartNumbers}
+              aria-pressed={showChartNumbers}
+              className={`chart-num-toggle shrink-0 ${showChartNumbers ? 'active' : ''}`}
+            >
+              <Hash className="w-3 h-3" />
+              <span>{dict.showValues}</span>
+            </button>
+          </div>
+
+          {/* Interactive Period Button (replaces static "За период в календаре") + All-Time total */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onOpenCalendar}
+              className="app-subsurface p-2.5 text-left hover:border-indigo-400/60 transition-colors min-w-0"
+            >
+              <div className="text-[11px] font-extrabold text-indigo-600 dark:text-indigo-300 flex items-center gap-1 truncate">
+                <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{periodLabel}</span>
+              </div>
+              <div className="font-black text-sm sm:text-base tabular-nums mt-1 truncate">
+                {formatMoney(drillData.periodTotalUAH * anim.ease, lang, displayCurrency, rates, false)}
+              </div>
+            </button>
+
+            <div className="app-subsurface p-2.5 min-w-0">
+              <div className="text-[11px] font-extrabold text-muted truncate">
+                {pickLang(lang, 'All time', 'За всё время', 'За весь час')}
+              </div>
+              <div className="font-black text-sm sm:text-base tabular-nums mt-1 truncate">
+                {formatMoney(drillData.allTimeTotalUAH * anim.ease, lang, displayCurrency, rates, false)}
+              </div>
+            </div>
+          </div>
+
+          {/* Upgraded Multi-Line SVG Chart (tap to open Fullscreen!) */}
+          <div
+            role="button"
+            tabIndex={0}
+            data-testid="analytics-drill-chart"
+            aria-label={pickLang(lang, 'Open fullscreen chart', 'Открыть график на весь экран', 'Відкрити графік на весь екран')}
+            onClick={openDrillFullscreen}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openDrillFullscreen();
+              }
+            }}
+            className="app-subsurface p-2 relative cursor-pointer group"
+          >
+            <span className="absolute top-2 right-2 z-10 w-6 h-6 rounded-lg bg-slate-900/10 dark:bg-white/10 text-muted flex items-center justify-center opacity-70 group-hover:opacity-100 pointer-events-none">
+              <Maximize2 className="w-3.5 h-3.5" />
+            </span>
+
+            <div className="chart-scroll-area w-full">
+              <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} className="block w-full min-w-full">
+                <defs>
+                  {series.map((s) => (
+                    <linearGradient key={s.id} id={`dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor={s.color} stopOpacity="0.24" />
+                      <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
+                    </linearGradient>
+                  ))}
+                </defs>
+
+                {[0, 0.33, 0.66, 1].map((frac) => {
+                  const gy = baseY - frac * plotH;
+                  const dispVal = fromUAH(maxVal * frac, displayCurrency, rates);
+                  return (
+                    <g key={frac}>
+                      <line
+                        x1={padL}
+                        y1={gy}
+                        x2={svgW - padR}
+                        y2={gy}
+                        stroke="currentColor"
+                        strokeOpacity={frac === 0 ? 0.16 : 0.09}
+                        strokeWidth={1}
+                        strokeDasharray={frac === 0 ? undefined : '3 4'}
+                      />
+                      <text
+                        x={padL - 6}
+                        y={gy + 3}
+                        textAnchor="end"
+                        fill="currentColor"
+                        fillOpacity="0.55"
+                        fontSize="9"
+                        fontWeight="700"
+                      >
+                        {frac === 0 ? '0' : formatCompactChartNumber(dispVal, displayCurrency)}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {/* Nominative month labels (e.g. "август", NEVER "августа") */}
+                {months.map((lbl, idx) => (
+                  <text
+                    key={`${lbl}-${idx}`}
+                    x={xFor(idx)}
+                    y={baseY + 20}
+                    textAnchor="middle"
+                    fill="currentColor"
+                    fillOpacity="0.72"
+                    fontSize="10"
+                    fontWeight="700"
+                  >
+                    {lbl}
+                  </text>
+                ))}
+
+                {series.map((s) => {
+                  const isFocused = drill.focus === s.id;
+                  const isDimmed = Boolean(drill.focus && !isFocused);
+                  const pts = s.values.map((v, i) => ({ x: xFor(i), y: yFor(v), valUAH: v }));
+                  const pathD = buildSmoothLinePath(pts, baseY);
+                  const areaD =
+                    pts.length >= 2
+                      ? `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
+                      : '';
+                  const gradId = `dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`;
+
+                  return (
+                    <g
+                      key={s.id}
+                      style={{ opacity: isDimmed ? 0.18 : 1, transition: 'opacity 0.25s ease' }}
+                    >
+                      {areaD && (!drill.focus || isFocused) && (
+                        <path
+                          d={areaD}
+                          fill={`url(#${gradId})`}
+                          style={{ opacity: anim.ease * (series.length === 1 || isFocused ? 0.85 : 0.3) }}
+                        />
+                      )}
+                      <path
+                        d={pathD}
+                        fill="none"
+                        stroke={s.color}
+                        strokeWidth={isFocused ? 3.2 : 2.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        pathLength={1000}
+                        strokeDasharray={1000}
+                        strokeDashoffset={1000 * (1 - anim.ease)}
+                      />
+                      {pts.map((pt, pIdx) => {
+                        const dispVal = fromUAH(pt.valUAH, displayCurrency, rates);
+                        const dotOpacity =
+                          pts.length <= 1 || anim.raw >= (pIdx / pts.length) * 0.82 ? 1 : 0;
+                        return (
+                          <g key={pIdx} style={{ opacity: dotOpacity, transition: 'opacity 0.18s ease' }}>
+                            <circle
+                              cx={pt.x}
+                              cy={pt.y}
+                              r={isFocused ? 4 : 3.2}
+                              fill="#ffffff"
+                              stroke={s.color}
+                              strokeWidth={2}
+                            />
+                            {showChartNumbers && pt.valUAH > 0 && !isDimmed && (
+                              <text
+                                x={pt.x}
+                                y={Math.max(12, pt.y - 8)}
+                                textAnchor="middle"
+                                fill="currentColor"
+                                fontSize="9.5"
+                                fontWeight="800"
+                              >
+                                {formatCompactChartNumber(dispVal, displayCurrency)}
+                              </text>
+                            )}
+                          </g>
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+          </div>
+
+          {/* Interactive Legend Chips */}
+          <div className="flex flex-wrap gap-1.5">
+            {series.map((s) => {
+              const active = drill.focus === s.id;
+              const dimmed = Boolean(drill.focus && !active);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() =>
+                    setDrill((prev) =>
+                      prev ? { ...prev, focus: prev.focus === s.id ? null : s.id } : null
+                    )
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-extrabold border transition-all ${
+                    active
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                      : dimmed
+                        ? 'app-subsurface opacity-50'
+                        : 'app-subsurface hover:opacity-90'
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: s.color }}
+                  />
+                  <span className="truncate max-w-[140px]">{s.name}</span>
+                  <span className="tabular-nums opacity-85">
+                    {formatMoney(s.total * anim.ease, lang, displayCurrency, rates, false)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // Main Analytics View (Stage 1: NO duplicate calendar button, NO "Карточка итогов"!)
+  const maxBucketUAH = Math.max(1, ...periodBuckets.map((b) => b.valueUAH));
+  const minStep = grouping === 'week' ? 78 : grouping === 'month' ? 68 : 54;
+  const periodSvgW = Math.max(320, periodBuckets.length * minStep + 68);
+  const periodSvgH = 210;
+  const pPadL = 44;
+  const pPadR = 28;
+  const pPadT = showChartNumbers ? 26 : 16;
+  const pPadB = 34;
+  const pPlotW = periodSvgW - pPadL - pPadR;
+  const pPlotH = periodSvgH - pPadT - pPadB;
+  const pBaseY = pPadT + pPlotH;
+
+  const pXFor = (idx: number) => {
+    if (periodBuckets.length <= 1) return pPadL + pPlotW / 2;
+    return pPadL + (idx / (periodBuckets.length - 1)) * pPlotW;
+  };
+  const pYFor = (v: number) => pBaseY - (Math.max(0, v) / maxBucketUAH) * pPlotH;
+  const pBarStep = pPlotW / Math.max(1, periodBuckets.length);
+  const pBarW = Math.min(36, Math.max(14, pBarStep * 0.56));
+
+  const openPeriodFullscreen = () => {
+    if (!periodBuckets.length) return;
+    onOpenFullscreen({
+      title: `${txType === 'income' ? dict.incomes : dict.expenses} · ${dict.periodMode}`,
+      subtitle: periodLabel,
+      mode: chartStyle === 'bars' ? 'bars' : 'single-line',
+      labels: periodBuckets.map((b) => b.label),
+      series: [
+        {
+          id: txType,
+          name: txType === 'income' ? dict.incomes : dict.expenses,
+          color: accentColor,
+          values: periodBuckets.map((b) => b.valueUAH),
+        },
+      ],
+      focusedId: null,
+    });
+  };
+
+  return (
+    <section id="view-analytics" className="space-y-3">
+      {/* Top switchers: Expenses/Incomes & Categories/Период */}
+      <div className="app-surface p-3 space-y-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-1 p-1 app-subsurface rounded-2xl">
+            <button
+              type="button"
+              onClick={() => {
+                setTxType('expense');
+                setDrill(null);
+              }}
+              className={`py-1.5 px-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all ${
+                txType === 'expense'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'text-muted hover:opacity-90'
+              }`}
+            >
+              {dict.expenses}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTxType('income');
+                setDrill(null);
+              }}
+              className={`py-1.5 px-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all ${
+                txType === 'income'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-muted hover:opacity-90'
+              }`}
+            >
+              {dict.incomes}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1 p-1 app-subsurface rounded-2xl">
+            <button
+              type="button"
+              onClick={() => setMode('categories')}
+              className={`py-1.5 px-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all ${
+                mode === 'categories'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-muted hover:opacity-90'
+              }`}
+            >
+              {dict.categories}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('period')}
+              className={`py-1.5 px-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all ${
+                mode === 'period'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-muted hover:opacity-90'
+              }`}
+            >
+              {dict.periodMode}
+            </button>
+          </div>
+        </div>
+
+        {/* Period total summary + All-Incomes "Подробнее" trigger */}
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-muted truncate">{periodLabel}</div>
+            <div className="font-black text-lg tabular-nums leading-tight">
+              {formatMoney(totalTypeUAH * anim.ease, lang, displayCurrency, rates, false)}
+            </div>
+          </div>
+
+          {mode === 'categories' && canDrillAllIncomes && (
+            <button
+              type="button"
+              data-testid="income-all-details-btn"
+              onClick={() => setDrill({ category: null, type: 'income', focus: null })}
+              className="px-3 py-1.5 rounded-full text-xs font-extrabold bg-emerald-600 text-white shadow-sm hover:opacity-95 shrink-0 transition-transform active:scale-95"
+            >
+              {dict.details} →
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* MODE 1: CATEGORIES */}
+      {mode === 'categories' && (
+        <div className="app-surface p-3.5 space-y-2.5">
+          {categoryRows.length === 0 ? (
+            <div className="py-8 text-center">
+              <div className="text-3xl mb-2">📊</div>
+              <div className="text-sm font-black">
+                {pickLang(lang, 'No data for this period', 'Нет данных за этот период', 'Немає даних за цей період')}
+              </div>
+            </div>
+          ) : (
+            categoryRows.map((row) => (
+              <div key={row.catId} className="app-subsurface p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-base shrink-0">{row.emoji}</span>
+                    <span className="font-extrabold text-xs sm:text-sm truncate">{row.label}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] font-extrabold text-muted tabular-nums">
+                      {Math.round(row.pct * anim.ease)}%
+                    </span>
+                    <span className="font-black text-xs sm:text-sm tabular-nums">
+                      {formatMoney(row.amountUAH * anim.ease, lang, displayCurrency, rates, false)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="plan-meter">
+                  <span
+                    style={{
+                      width: `${Math.min(100, row.pct * anim.ease)}%`,
+                      backgroundColor: row.color,
+                      transition: 'none',
+                    }}
+                  />
+                </div>
+
+                {row.canDrill && (
+                  <div className="flex justify-end pt-0.5">
+                    <button
+                      type="button"
+                      data-testid={`cat-details-btn-${txType}`}
+                      onClick={() => setDrill({ category: row.catId, type: txType, focus: null })}
+                      className={`text-xs font-extrabold hover:underline inline-flex items-center gap-1 ${
+                        txType === 'income'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-indigo-600 dark:text-indigo-300'
+                      }`}
+                    >
+                      <span>{dict.details}</span>
+                      <span>→</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* MODE 2: ПЕРИОД (Stage 7 + 8 + 9) */}
+      {mode === 'period' && (
+        <div className="app-surface p-3.5 space-y-3">
+          {/* Grouping Switcher: По дням / По неделям / По месяцам / По годам */}
+          <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={dict.periodMode}>
+            {(
+              [
+                ['day', dict.groupDay],
+                ['week', dict.groupWeek],
+                ['month', dict.groupMonth],
+                ['year', dict.groupYear],
+              ] as Array<[PeriodGrouping, string]>
+            ).map(([gKey, gLabel]) => (
+              <button
+                key={gKey}
+                type="button"
+                onClick={() => setGrouping(gKey)}
+                className={`period-group-chip ${grouping === gKey ? 'active' : ''}`}
+              >
+                {gLabel}
+              </button>
+            ))}
+          </div>
+
+          {/* Chart Style (Bars / Line) + Numbers toggle */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="inline-flex items-center gap-1 p-1 app-subsurface rounded-2xl">
+              <button
+                type="button"
+                onClick={() => setChartStyle('bars')}
+                className={`px-2.5 py-1 rounded-xl text-xs font-extrabold transition-all ${
+                  chartStyle === 'bars'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-muted hover:opacity-90'
+                }`}
+              >
+                {dict.bars}
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartStyle('line')}
+                className={`px-2.5 py-1 rounded-xl text-xs font-extrabold transition-all ${
+                  chartStyle === 'line'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-muted hover:opacity-90'
+                }`}
+              >
+                {dict.line}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleChartNumbers}
+              aria-pressed={showChartNumbers}
+              className={`chart-num-toggle ${showChartNumbers ? 'active' : ''}`}
+            >
+              <Hash className="w-3 h-3" />
+              <span>{dict.showValues}</span>
+            </button>
+          </div>
+
+          {periodBuckets.length === 0 ? (
+            <div className="py-8 text-center">
+              <div className="text-3xl mb-2">📈</div>
+              <div className="text-sm font-black">
+                {pickLang(lang, 'No data for this period', 'Нет данных за этот период', 'Немає даних за цей період')}
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Horizontally Scrollable Chart Container (tap to open Fullscreen!) */}
+              <div
+                role="button"
+                tabIndex={0}
+                data-testid="analytics-period-chart"
+                aria-label={pickLang(lang, 'Open fullscreen chart', 'Открыть график на весь экран', 'Відкрити графік на весь екран')}
+                onClick={openPeriodFullscreen}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openPeriodFullscreen();
+                  }
+                }}
+                className="app-subsurface p-2 relative cursor-pointer group"
+              >
+                <span className="absolute top-2 right-2 z-10 w-6 h-6 rounded-lg bg-slate-900/10 dark:bg-white/10 text-muted flex items-center justify-center opacity-70 group-hover:opacity-100 pointer-events-none">
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </span>
+
+                <div className="chart-scroll-area w-full">
+                  <svg
+                    width={periodSvgW}
+                    height={periodSvgH}
+                    viewBox={`0 0 ${periodSvgW} ${periodSvgH}`}
+                    className="block"
+                  >
+                    <defs>
+                      <linearGradient id="period-line-grad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={accentColor} stopOpacity="0.30" />
+                        <stop offset="100%" stopColor={accentColor} stopOpacity="0.01" />
+                      </linearGradient>
+                    </defs>
+
+                    {/* Subtle dashed horizontal gridlines */}
+                    {[0, 0.33, 0.66, 1].map((frac) => {
+                      const gy = pBaseY - frac * pPlotH;
+                      const dispVal = fromUAH(maxBucketUAH * frac, displayCurrency, rates);
+                      return (
+                        <g key={frac}>
+                          <line
+                            x1={pPadL}
+                            y1={gy}
+                            x2={periodSvgW - pPadR}
+                            y2={gy}
+                            stroke="currentColor"
+                            strokeOpacity={frac === 0 ? 0.16 : 0.09}
+                            strokeWidth={1}
+                            strokeDasharray={frac === 0 ? undefined : '3 4'}
+                          />
+                          <text
+                            x={pPadL - 6}
+                            y={gy + 3}
+                            textAnchor="end"
+                            fill="currentColor"
+                            fillOpacity="0.55"
+                            fontSize="9"
+                            fontWeight="700"
+                          >
+                            {frac === 0 ? '0' : formatCompactChartNumber(dispVal, displayCurrency)}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {chartStyle === 'bars' ? (
+                      <g>
+                        {periodBuckets.map((b, idx) => {
+                          const cx = pPadL + pBarStep * idx + pBarStep / 2;
+                          const targetH = (Math.max(0, b.valueUAH) / maxBucketUAH) * pPlotH;
+                          const h = targetH * anim.ease;
+                          const y = pBaseY - h;
+                          const dispVal = fromUAH(b.valueUAH * anim.ease, displayCurrency, rates);
+                          return (
+                            <g key={b.key}>
+                              <rect
+                                x={cx - pBarW / 2}
+                                y={y}
+                                width={pBarW}
+                                height={Math.max(0, h)}
+                                rx={Math.min(8, pBarW / 3)}
+                                fill={accentColor}
+                              />
+                              {showChartNumbers && b.valueUAH > 0 && (
+                                <text
+                                  x={cx}
+                                  y={Math.max(12, y - 6)}
+                                  textAnchor="middle"
+                                  fill="currentColor"
+                                  fillOpacity={Math.min(1, anim.raw * 1.6)}
+                                  fontSize="9.5"
+                                  fontWeight="800"
+                                >
+                                  {formatCompactChartNumber(dispVal, displayCurrency)}
+                                </text>
+                              )}
+                              <text
+                                x={cx}
+                                y={pBaseY + 20}
+                                textAnchor="middle"
+                                fill="currentColor"
+                                fillOpacity="0.72"
+                                fontSize="9.5"
+                                fontWeight="700"
+                              >
+                                {b.label}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </g>
+                    ) : (
+                      (() => {
+                        const pts = periodBuckets.map((b, idx) => ({
+                          x: pXFor(idx),
+                          y: pYFor(b.valueUAH),
+                          bucket: b,
+                        }));
+                        const pathD = buildSmoothLinePath(pts, pBaseY);
+                        const areaD =
+                          pts.length >= 2
+                            ? `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${pBaseY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${pBaseY.toFixed(1)} Z`
+                            : '';
+                        return (
+                          <g>
+                            {areaD && (
+                              <path
+                                d={areaD}
+                                fill="url(#period-line-grad)"
+                                style={{ opacity: anim.ease }}
+                              />
+                            )}
+                            <path
+                              d={pathD}
+                              fill="none"
+                              stroke={accentColor}
+                              strokeWidth={2.8}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              pathLength={1000}
+                              strokeDasharray={1000}
+                              strokeDashoffset={1000 * (1 - anim.ease)}
+                            />
+                            {pts.map((pt, pIdx) => {
+                              const dispVal = fromUAH(pt.bucket.valueUAH, displayCurrency, rates);
+                              const dotVisible =
+                                pts.length <= 1 || anim.raw >= (pIdx / pts.length) * 0.82;
+                              return (
+                                <g key={pt.bucket.key}>
+                                  <circle
+                                    cx={pt.x}
+                                    cy={pt.y}
+                                    r={3.6}
+                                    fill="#ffffff"
+                                    stroke={accentColor}
+                                    strokeWidth={2.2}
+                                    style={{ opacity: dotVisible ? 1 : 0, transition: 'opacity 0.18s ease' }}
+                                  />
+                                  {showChartNumbers && pt.bucket.valueUAH > 0 && dotVisible && (
+                                    <text
+                                      x={pt.x}
+                                      y={Math.max(12, pt.y - 8)}
+                                      textAnchor="middle"
+                                      fill="currentColor"
+                                      fontSize="9.5"
+                                      fontWeight="800"
+                                    >
+                                      {formatCompactChartNumber(dispVal, displayCurrency)}
+                                    </text>
+                                  )}
+                                  <text
+                                    x={pt.x}
+                                    y={pBaseY + 20}
+                                    textAnchor="middle"
+                                    fill="currentColor"
+                                    fillOpacity="0.72"
+                                    fontSize="9.5"
+                                    fontWeight="700"
+                                  >
+                                    {pt.bucket.label}
+                                  </text>
+                                </g>
+                              );
+                            })}
+                          </g>
+                        );
+                      })()
+                    )}
+                  </svg>
+                </div>
+              </div>
+
+              {/* Period breakdown list with animated counters */}
+              <div className="space-y-1.5">
+                {periodBuckets.map((b) => (
+                  <div
+                    key={b.key}
+                    className="app-subsurface px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span className="font-bold text-muted truncate">{b.fullLabel}</span>
+                    <span className="font-black tabular-nums shrink-0">
+                      {formatMoney(b.valueUAH * anim.ease, lang, displayCurrency, rates, false)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
