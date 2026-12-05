@@ -63,7 +63,7 @@ jobs:
           cd android_shell
           flutter pub add webview_flutter permission_handler
 
-          # Patch Android compileSdk to 37 (required by latest permission_handler_android)
+          # Patch Android compileSdk to 37 and disable release lint (avoids AGP lint crash on API 37)
           python3 - <<'PY'
           import os, re
           for gradle_path in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
@@ -71,12 +71,22 @@ jobs:
                   with open(gradle_path, "r", encoding="utf-8") as f:
                       g = f.read()
                   if gradle_path.endswith(".kts"):
-                      g = re.sub(r"compileSdk\s*=\s*[^\n]+", "compileSdk = 37", g, count=1)
+                      g = re.sub(
+                          r"compileSdk\s*=\s*[^\n]+",
+                          "compileSdk = 37\n\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }",
+                          g,
+                          count=1,
+                      )
                   else:
-                      g = re.sub(r"compileSdk\s+[^\n]+", "compileSdk 37", g, count=1)
+                      g = re.sub(
+                          r"compileSdk\s+[^\n]+",
+                          "compileSdk 37\n\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }",
+                          g,
+                          count=1,
+                      )
                   with open(gradle_path, "w", encoding="utf-8") as f:
                       f.write(g)
-                  print("Patched compileSdk = 37 in", gradle_path)
+                  print("Patched compileSdk = 37 + disabled release lint in", gradle_path)
           PY
 
           # Register every nested directory under assets/web in pubspec.yaml
