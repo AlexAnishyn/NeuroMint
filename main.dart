@@ -174,18 +174,16 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
 
     // Enable native Android file chooser for <input type="file"> (JSON & Excel upload)
     if (controller.platform is AndroidWebViewController) {
-      final androidCtrl = controller.platform as AndroidWebViewController;
+      final AndroidWebViewController androidCtrl =
+          controller.platform as AndroidWebViewController;
       await androidCtrl.setOnShowFileSelector((FileSelectorParams params) async {
         try {
-          final result = await FilePicker.platform.pickFiles(
+          final PlatformFile? picked = await FilePicker.pickFile(
             type: FileType.any,
-            allowMultiple: false,
           );
-          final path = (result != null && result.files.isNotEmpty)
-              ? result.files.first.path
-              : null;
+          final String? path = picked?.path;
           if (path != null && path.isNotEmpty) {
-            return [Uri.file(path).toString()];
+            return <String>[Uri.file(path).toString()];
           }
         } catch (_) {
           // User canceled or permission unavailable

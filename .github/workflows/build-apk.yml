@@ -61,7 +61,7 @@ jobs:
           fi
 
           cd android_shell
-          flutter pub add webview_flutter webview_flutter_android permission_handler file_picker
+          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0'
 
           # Ensure Pillow (PIL) is available before invoking Python
           if ! python3 -c "from PIL import Image" 2>/dev/null; then
@@ -198,6 +198,10 @@ jobs:
           with open(manifest_path, "w", encoding="utf-8") as f:
               f.write(xml)
           PY
+
+      - name: Analyze Dart code
+        working-directory: android_shell
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build release APK
         working-directory: android_shell
