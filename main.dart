@@ -181,7 +181,9 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
             type: FileType.any,
             allowMultiple: false,
           );
-          final path = result?.files.single.path;
+          final path = (result != null && result.files.isNotEmpty)
+              ? result.files.first.path
+              : null;
           if (path != null && path.isNotEmpty) {
             return [Uri.file(path).toString()];
           }

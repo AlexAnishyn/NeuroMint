@@ -63,17 +63,19 @@ jobs:
           cd android_shell
           flutter pub add webview_flutter webview_flutter_android permission_handler file_picker
 
+          # Ensure Pillow (PIL) is available before invoking Python
+          if ! python3 -c "from PIL import Image" 2>/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil || python3 -m pip install --user --break-system-packages -q Pillow
+          fi
+
           # Generate Android launcher icons (standard + round + adaptive) matching the NeuroMint NM emblem
           python3 - <<'PY'
-          import os, subprocess, sys
+          import os
+          from PIL import Image
+
           icon_src = "../public/app-icon.png"
           if os.path.exists(icon_src):
-              try:
-                  from PIL import Image
-              except ImportError:
-                  subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "Pillow"])
-                  from PIL import Image
-
+              resampling = getattr(Image, "Resampling", Image).LANCZOS
               img = Image.open(icon_src).convert("RGBA")
               densities = {
                   "mipmap-mdpi": 48,
@@ -86,13 +88,13 @@ jobs:
               for folder, size in densities.items():
                   out_dir = os.path.join(res_dir, folder)
                   os.makedirs(out_dir, exist_ok=True)
-                  resized = img.resize((size, size), Image.Resampling.LANCZOS)
+                  resized = img.resize((size, size), resampling)
                   resized.save(os.path.join(out_dir, "ic_launcher.png"))
                   resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
 
               # Adaptive icon foreground (432x432 with safe padding) + background color #040D16
               fg_canvas = Image.new("RGBA", (432, 432), (4, 13, 22, 0))
-              fg_inner = img.resize((300, 300), Image.Resampling.LANCZOS)
+              fg_inner = img.resize((300, 300), resampling)
               fg_canvas.paste(fg_inner, (66, 66), fg_inner)
               drawable_dir = os.path.join(res_dir, "drawable")
               os.makedirs(drawable_dir, exist_ok=True)
