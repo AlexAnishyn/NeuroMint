@@ -157,7 +157,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           onProgress: (int progress) {
             if (mounted) {
               setState(() {
-                _loadProgress = (progress / 100.0).clamp(0.12, 1.0);
+                _loadProgress = (progress / 100.0).clamp(0.12, 1.0).toDouble();
               });
             }
           },
@@ -336,24 +336,29 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(999),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: AnimatedFractionallySizedBox(
-                          duration: const Duration(milliseconds: 220),
-                          widthFactor: _loadProgress.clamp(0.05, 1.0),
-                          child: Container(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  Color(0xFF14B8A6),
-                                  Color(0xFF5EEAD4),
-                                  Color(0xFFEBD096),
-                                  Color(0xFFFFF4D2),
-                                ],
+                      child: LayoutBuilder(
+                        builder: (BuildContext context, BoxConstraints constraints) {
+                          final double barWidth = constraints.maxWidth *
+                              _loadProgress.clamp(0.05, 1.0).toDouble();
+                          return Align(
+                            alignment: Alignment.centerLeft,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              width: barWidth,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color(0xFF14B8A6),
+                                    Color(0xFF5EEAD4),
+                                    Color(0xFFEBD096),
+                                    Color(0xFFFFF4D2),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ),
                   ),
