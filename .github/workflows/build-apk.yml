@@ -61,7 +61,64 @@ jobs:
           fi
 
           cd android_shell
-          flutter pub add webview_flutter permission_handler
+          flutter pub add webview_flutter webview_flutter_android permission_handler file_picker
+
+          # Generate Android launcher icons (standard + round + adaptive) matching the NeuroMint NM emblem
+          python3 - <<'PY'
+          import os, subprocess, sys
+          icon_src = "../public/app-icon.png"
+          if os.path.exists(icon_src):
+              try:
+                  from PIL import Image
+              except ImportError:
+                  subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "Pillow"])
+                  from PIL import Image
+
+              img = Image.open(icon_src).convert("RGBA")
+              densities = {
+                  "mipmap-mdpi": 48,
+                  "mipmap-hdpi": 72,
+                  "mipmap-xhdpi": 96,
+                  "mipmap-xxhdpi": 144,
+                  "mipmap-xxxhdpi": 192,
+              }
+              res_dir = "android/app/src/main/res"
+              for folder, size in densities.items():
+                  out_dir = os.path.join(res_dir, folder)
+                  os.makedirs(out_dir, exist_ok=True)
+                  resized = img.resize((size, size), Image.Resampling.LANCZOS)
+                  resized.save(os.path.join(out_dir, "ic_launcher.png"))
+                  resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+              # Adaptive icon foreground (432x432 with safe padding) + background color #040D16
+              fg_canvas = Image.new("RGBA", (432, 432), (4, 13, 22, 0))
+              fg_inner = img.resize((300, 300), Image.Resampling.LANCZOS)
+              fg_canvas.paste(fg_inner, (66, 66), fg_inner)
+              drawable_dir = os.path.join(res_dir, "drawable")
+              os.makedirs(drawable_dir, exist_ok=True)
+              fg_canvas.save(os.path.join(drawable_dir, "ic_launcher_foreground.png"))
+
+              anydpi_dir = os.path.join(res_dir, "mipmap-anydpi-v26")
+              os.makedirs(anydpi_dir, exist_ok=True)
+              adaptive_xml = '''<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+          </adaptive-icon>
+          '''
+              with open(os.path.join(anydpi_dir, "ic_launcher.xml"), "w", encoding="utf-8") as f:
+                  f.write(adaptive_xml)
+              with open(os.path.join(anydpi_dir, "ic_launcher_round.xml"), "w", encoding="utf-8") as f:
+                  f.write(adaptive_xml)
+
+              values_dir = os.path.join(res_dir, "values")
+              os.makedirs(values_dir, exist_ok=True)
+              with open(os.path.join(values_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
+                  f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#040D16</color>\n</resources>\n')
+              print("Generated Android APK launcher icons from", icon_src)
+          else:
+              print("Warning: public/app-icon.png not found; keeping default launcher icon")
+          PY
 
           # Patch Android compileSdk to 37 and disable release lint (avoids AGP lint crash on API 37)
           python3 - <<'PY'

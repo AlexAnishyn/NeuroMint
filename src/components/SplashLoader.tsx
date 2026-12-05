@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   COUNTRY_PRESETS,
   CURR_META,
@@ -32,6 +32,29 @@ export function SplashLoader({
   const [countryId, setCountryId] = useState(initialCountryId);
   const [lang, setLang] = useState<LangCode>(initialLang);
   const [currency, setCurrency] = useState<CurrencyCode>(initialCurrency);
+  const [progress, setProgress] = useState(mode === 'launch' ? 6 : 100);
+
+  useEffect(() => {
+    if (mode !== 'launch') return;
+    let rafId = 0;
+    const start = performance.now();
+    const duration = 1550;
+
+    const step = (now: number) => {
+      const elapsed = now - start;
+      const t = Math.min(1, elapsed / duration);
+      // Smooth ease-out-cubic with slight organic pace
+      const eased = 1 - Math.pow(1 - t, 2.4);
+      const pct = Math.min(100, Math.max(6, Math.round(eased * 100)));
+      setProgress(pct);
+      if (t < 1) {
+        rafId = requestAnimationFrame(step);
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [mode]);
 
   const pack = countryById(countryId);
 
@@ -55,21 +78,59 @@ export function SplashLoader({
         <img
           src={SPLASH_IMAGE_URL}
           alt="NeuroMint"
+          referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover object-top"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#040d16]/85 via-[#040d16]/30 to-transparent"
+          className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#030b14]/92 via-[#040d16]/55 to-transparent"
         />
-        <div className="relative z-10 pb-8 flex flex-col items-center gap-2">
-          <div className="w-36 h-1 rounded-full bg-white/15 overflow-hidden backdrop-blur-sm">
+
+        {/* Animated gold-and-mint progress bar positioned in the clean lower area */}
+        <div
+          data-testid="splash-progress-wrap"
+          className="relative z-10 w-full max-w-[272px] px-4 pb-11 flex flex-col items-center gap-2"
+        >
+          <div className="w-full flex items-center justify-between text-[11px] font-extrabold tracking-wider uppercase">
+            <span className="text-teal-200/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              {pickLang(lang, 'Loading', 'Загрузка', 'Завантаження')}
+            </span>
+            <span
+              data-testid="splash-progress-pct"
+              className="tabular-nums text-amber-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
+            >
+              {progress}%
+            </span>
+          </div>
+
+          <div
+            role="progressbar"
+            aria-valuenow={progress}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="nm-splash-track w-full h-2.5 rounded-full overflow-hidden relative"
+          >
             <div
-              className="h-full rounded-full animate-pulse"
-              style={{
-                width: '100%',
-                background: 'linear-gradient(90deg, #2dd4bf 0%, #ebd096 55%, #2dd4bf 100%)',
-              }}
-            />
+              className="nm-splash-fill h-full rounded-full relative transition-[width] duration-75 ease-out"
+              style={{ width: `${progress}%` }}
+            >
+              <span aria-hidden="true" className="nm-splash-shimmer" />
+              <span aria-hidden="true" className="nm-splash-spark" />
+            </div>
+          </div>
+
+          {/* Subtle glowing telemetry notches */}
+          <div className="w-full flex items-center justify-between px-0.5 opacity-60" aria-hidden="true">
+            {[0, 25, 50, 75, 100].map((mark) => (
+              <span
+                key={mark}
+                className={`h-1 rounded-full transition-all duration-200 ${
+                  progress >= mark
+                    ? 'w-2.5 bg-amber-300/90 shadow-[0_0_6px_rgba(251,191,36,0.8)]'
+                    : 'w-1 bg-teal-300/35'
+                }`}
+              />
+            ))}
           </div>
         </div>
       </div>
@@ -82,10 +143,10 @@ export function SplashLoader({
       data-testid="onboarding-splash"
       className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center p-3.5 pb-5 sm:p-4 overflow-hidden bg-[#040d16]"
     >
-      {/* Full-bleed user splash artwork framed from top so NM emblem + NeuroMint + Mind. Money. Mined. remain clearly visible */}
       <img
         src={SPLASH_IMAGE_URL}
         alt="NeuroMint — Mind. Money. Mined."
+        referrerPolicy="no-referrer"
         className="absolute inset-0 w-full h-full object-cover object-top"
       />
       <div

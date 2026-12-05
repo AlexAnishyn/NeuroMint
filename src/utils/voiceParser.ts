@@ -642,58 +642,80 @@ export function cleanSegmentComment(rawComment: string): string {
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
-export function detectCategoryAndType(
+export function analyzeCommentForTransaction(
   commentText: string,
   fallbackType: TxType = 'expense'
-): { type: TxType; category: string } {
+): { matched: boolean; type: TxType; category: string } {
   const lower = (commentText || '').toLowerCase();
-  if (/(зарплат|аванс|зп|оклад|преми|премі|salary|paycheck|wage)/i.test(lower)) {
-    return { type: 'income', category: '💰 Зарплата' };
-  }
-  if (/(фриланс|фріланс|заказ|замовлен|проект|клиент|клієнт|freelance|upwork|client)/i.test(lower)) {
-    return { type: 'income', category: '💻 Фриланс' };
-  }
-  if (/(инвестиц|інвестиц|дивиденд|дивіденд|акци|акці|крипт|депозит|процент|відсотк|invest|dividend|crypto|stock)/i.test(lower)) {
-    return { type: 'income', category: '📈 Инвестиции' };
-  }
-  if (/(бензин|топлив|палив|заправк|окко|wog|soc|такси|таксі|метро|проезд|проїзд|авто|машин|шиномонтаж|парковк|fuel|gas|uber|bolt|taxi|car|bus)/i.test(lower)) {
-    return { type: 'expense', category: '🚗 Транспорт' };
-  }
-  if (/(продукт|сильпо|сільпо|атб|ашан|новус|супермаркет|еда|їжа|хлеб|хліб|молок|молоко|мяс|м'яс|овощ|овоч|фрукт|рынок|ринок|магазин|grocer|supermarket|food|market)/i.test(lower)) {
-    return { type: 'expense', category: '🛒 Продукты' };
-  }
-  if (/(аренд|оренд|квартир|коммунал|комунал|жкх|свет|світло|газ|вода|интернет|інтернет|дом|дім|жиль|житл|ремонт|rent|apartment|utility|electric|housing|home)/i.test(lower)) {
-    return { type: 'expense', category: '🏠 Жильё' };
-  }
-  if (/(кафе|кофе|кава|кав'ярн|ресторан|ужин|вечеря|обед|обід|завтрак|сніданок|пицц|піц|суши|суші|бургер|макдональдс|coffee|cafe|dinner|lunch|restaurant|pizza)/i.test(lower)) {
-    return { type: 'expense', category: '☕ Кафе' };
-  }
-  if (/(подарок|подарк|подарун|день рождения|день народж|др|цветы|квіти|букет|робот|игрушк|іграшк|праздник|свято|юбилей|gift|present|birthday|flowers|toy)/i.test(lower)) {
+  if (!lower.trim()) {
     return {
+      matched: false,
+      type: fallbackType,
+      category: fallbackType === 'income' ? '💰 Зарплата' : '📦 Прочие расходы',
+    };
+  }
+  if (/(зарплат|аванс|зп|оклад|преми|премі|бонус|выплат|виплат|salary|paycheck|wage|payroll)/i.test(lower)) {
+    return { matched: true, type: 'income', category: '💰 Зарплата' };
+  }
+  if (/(фриланс|фріланс|заказ|замовлен|проект|клиент|клієнт|подработ|підробіт|гонорар|freelance|upwork|client)/i.test(lower)) {
+    return { matched: true, type: 'income', category: '💻 Фриланс' };
+  }
+  if (/(инвестиц|інвестиц|инвест|інвест|дивиденд|дивіденд|акци|акці|облигац|облігац|крипт|биткоин|біткоїн|депозит|вклад|брокер|купон|процент|відсотк|etf|invest|dividend|crypto|stock|bond)/i.test(lower)) {
+    return { matched: true, type: 'income', category: '📈 Инвестиции' };
+  }
+  if (/(бензин|дизел|топлив|палив|заправк|окко|wog|soc|такси|таксі|метро|проезд|проїзд|автобус|трамвай|троллейбус|поезд|поїзд|билет|квиток|авто|машин|шиномонтаж|мойк|мийк|парковк|транспорт|fuel|gas|uber|bolt|taxi|car|bus|metro|transport)/i.test(lower)) {
+    return { matched: true, type: 'expense', category: '🚗 Транспорт' };
+  }
+  if (/(продукт|сильпо|сільпо|атб|ашан|новус|фора|метро|супермаркет|еда|їжа|хлеб|хліб|молок|молоко|мяс|м'яс|рыб|риб|сыр|сир|яйц|овощ|овоч|фрукт|рынок|ринок|магазин|бакале|grocer|supermarket|food|market)/i.test(lower)) {
+    return { matched: true, type: 'expense', category: '🛒 Продукты' };
+  }
+  if (/(аренд|оренд|квартир|коммунал|комунал|жкх|свет|світло|электрич|електрик|отоплен|опален|газ|вода|интернет|інтернет|дом|дім|жиль|житл|ремонт|мебел|мебл|бытов|побут|rent|apartment|utility|electric|housing|home)/i.test(lower)) {
+    return { matched: true, type: 'expense', category: '🏠 Жильё' };
+  }
+  if (/(кафе|кофе|кава|кав'ярн|кавярн|ресторан|ужин|вечеря|обед|обід|завтрак|сніданок|пицц|піц|суши|суші|бургер|макдональдс|бар|доставк|круассан|десерт|чай|coffee|cafe|dinner|lunch|restaurant|pizza|dining)/i.test(lower)) {
+    return { matched: true, type: 'expense', category: '☕ Кафе' };
+  }
+  if (/(подарок|подарк|подарун|день рождения|день народж|др|цветы|квіти|букет|робот|игрушк|іграшк|праздник|свято|юбилей|сюрприз|gift|present|birthday|flowers|toy)/i.test(lower)) {
+    return {
+      matched: true,
       type: fallbackType === 'income' ? 'income' : 'expense',
       category: fallbackType === 'income' ? '🎁 Подарок' : '🎁 Подарки',
     };
   }
-  if (/(аптек|врач|лікар|лекарств|ліки|стоматолог|клиник|клінік|анализ|аналіз|таблетк|здоров|pharmacy|doctor|health|medicine|dental)/i.test(lower)) {
-    return { type: 'expense', category: '💊 Здоровье' };
+  if (/(аптек|врач|лікар|лекарств|ліки|стоматолог|клиник|клінік|больниц|лікарн|анализ|аналіз|таблетк|витамин|вітамін|здоров|спортзал|фитнес|фітнес|массаж|pharmacy|doctor|health|medicine|dental|clinic)/i.test(lower)) {
+    return { matched: true, type: 'expense', category: '💊 Здоровье' };
   }
-  if (/(кино|кіно|игр|ігр|подписк|підписк|нетфликс|концерт|театр|отдых|відпочин|развлеч|розваг|movie|cinema|game|netflix|fun)/i.test(lower)) {
-    return { type: 'expense', category: '🎮 Развлечения' };
+  if (/(кино|кіно|игр|ігр|подписк|підписк|нетфликс|спотифай|концерт|театр|отдых|відпочин|развлеч|розваг|боулинг|клуб|бильярд|книг|хобби|хобі|movie|cinema|game|netflix|spotify|fun|leisure)/i.test(lower)) {
+    return { matched: true, type: 'expense', category: '🎮 Развлечения' };
+  }
+  if (/(копилк|скарбничк|цель|ціль|цели|цілі|накоплен|заощадж|savings|goal)/i.test(lower)) {
+    return { matched: true, type: 'expense', category: '🎯 Цели' };
   }
   return {
+    matched: false,
     type: fallbackType,
     category: fallbackType === 'income' ? '💰 Зарплата' : '📦 Прочие расходы',
   };
 }
 
+export function detectCategoryAndType(
+  commentText: string,
+  fallbackType: TxType = 'expense'
+): { type: TxType; category: string } {
+  const { type, category } = analyzeCommentForTransaction(commentText, fallbackType);
+  return { type, category };
+}
+
 export function parseVoiceTransactions(rawText: string, options: VoiceParseOptions): VoiceDraftItem[] {
   if (!rawText || !rawText.trim()) return [];
-  const { defaultCurrency, activeYear, activeMonth, rates } = options;
+  const { defaultCurrency, rates } = options;
   const now = options.now || new Date();
+  const todayYear = now.getFullYear();
+  const todayMonth = now.getMonth();
   const dateRegistry: Array<{ code: string; iso: string }> = [];
 
-  // 1. Extract dates first (including spoken years/days/months) so years/days never collide with money
-  const step1 = extractDatesToRegistry(rawText, dateRegistry, activeYear, activeMonth, now);
+  // 1. Extract dates first (anchoring partial dates to today's real year/month)
+  const step1 = extractDatesToRegistry(rawText, dateRegistry, todayYear, todayMonth, now);
   // 2. Convert spoken numbers (compounds, thousands, millions, halves, decimals)
   let step2 = convertSpokenWordsToNumbers(step1);
   step2 = step2.replace(/[,;]+\s*(@@DT[A-Z]{2}@@)/gi, ' $1');
@@ -737,7 +759,8 @@ export function parseVoiceTransactions(rawText: string, options: VoiceParseOptio
     }
   });
 
-  const defaultIso = isoInMonth(activeYear, activeMonth, now.getDate());
+  // Always default to TODAY's actual date when the user does not speak a date
+  const defaultIso = isoInMonth(todayYear, todayMonth, now.getDate());
   const parsedItems: VoiceDraftItem[] = [];
   const globalDateIso = dateRegistry.length === 1 ? dateRegistry[0].iso : null;
 
@@ -805,7 +828,12 @@ export function parseVoiceTransactions(rawText: string, options: VoiceParseOptio
 
     const detected = detectCategoryAndType(cleanTitle, fallbackType);
     const finalType: TxType = explicitIncome ? 'income' : explicitExpense ? 'expense' : detected.type;
-    const finalCat = finalType === 'income' && detected.type !== 'income' ? INCOME_CATEGORIES[0].id : detected.category;
+    let finalCat = detected.category;
+    if (finalType === 'income' && !INCOME_CATEGORIES.some((c) => c.id === finalCat)) {
+      finalCat = INCOME_CATEGORIES[0].id;
+    } else if (finalType === 'expense' && INCOME_CATEGORIES.some((c) => c.id === finalCat)) {
+      finalCat = '📦 Прочие расходы';
+    }
 
     parsedItems.push({
       title: cleanTitle || finalCat.replace(/^[^\s]+\s/, ''),

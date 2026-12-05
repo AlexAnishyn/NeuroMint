@@ -9,7 +9,7 @@ import {
 } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, TxType, VoiceDraftItem } from '../types';
 import { toUAH } from '../utils/currency';
-import { parseVoiceTransactions } from '../utils/voiceParser';
+import { analyzeCommentForTransaction, parseVoiceTransactions } from '../utils/voiceParser';
 import { formatIsoDateFriendly } from './UnifiedDatePickerModal';
 
 export interface VoiceModalProps {
@@ -141,6 +141,13 @@ export function VoiceModal({
       prev.map((item, i) => {
         if (i !== idx) return item;
         const next = { ...item, ...patch };
+        if (patch.title !== undefined && patch.category === undefined && patch.type === undefined) {
+          const detected = analyzeCommentForTransaction(patch.title, next.type);
+          if (detected.matched) {
+            next.type = detected.type;
+            next.category = detected.category;
+          }
+        }
         if (patch.type && patch.type !== item.type) {
           const list = patch.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
           if (!list.some((c) => c.id === next.category)) {

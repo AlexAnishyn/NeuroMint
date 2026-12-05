@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseVoiceTransactions } from './voiceParser';
+import { analyzeCommentForTransaction, parseVoiceTransactions } from './voiceParser';
 
 const BASE_OPTS = {
   defaultCurrency: 'UAH' as const,
@@ -71,4 +71,32 @@ test('parses multi-item voice utterance with mixed currencies and dates', () => 
   assert.equal(res[1].currency, 'USD');
   assert.equal(res[1].type, 'income');
   assert.equal(res[1].date, '2026-11-12');
+});
+
+test('defaults voice date to actual today even when active calendar view is a different month', () => {
+  const res = parseVoiceTransactions('Кофе 150 гривен', {
+    defaultCurrency: 'UAH',
+    activeYear: 2026,
+    activeMonth: 8, // Viewing September 2026
+    rates: BASE_OPTS.rates,
+    now: new Date(2026, 11, 5, 10, 0, 0), // Actual today: December 5, 2026
+  });
+  assert.equal(res.length, 1);
+  assert.equal(res[0].date, '2026-12-05');
+});
+
+test('auto-detects Инвестиции and other categories from spoken comments', () => {
+  const inv = analyzeCommentForTransaction('Инвестиции', 'expense');
+  assert.equal(inv.matched, true);
+  assert.equal(inv.type, 'income');
+  assert.equal(inv.category, '📈 Инвестиции');
+
+  const invVoice = parseVoiceTransactions('Инвестиции 5000 гривен', BASE_OPTS);
+  assert.equal(invVoice.length, 1);
+  assert.equal(invVoice[0].type, 'income');
+  assert.equal(invVoice[0].category, '📈 Инвестиции');
+
+  const cafe = analyzeCommentForTransaction('Утренний кофе', 'expense');
+  assert.equal(cafe.matched, true);
+  assert.equal(cafe.category, '☕ Кафе');
 });

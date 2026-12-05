@@ -1,5 +1,14 @@
-import React, { useRef } from 'react';
-import { Check, Download, FileSpreadsheet, Upload, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ClipboardPaste,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import styleBgStandard from '../assets/images/style_bg_standard_daylight_1796470249088.jpg';
 import styleBgMinimal from '../assets/images/style_bg_minimal_1796468695944.jpg';
 import styleBgGlass from '../assets/images/style_bg_glass_1796468698815.jpg';
@@ -12,9 +21,12 @@ import {
   I18N,
   LANG_META,
   countryById,
+  getCategoryDisplayName,
   pickLang,
 } from '../data/constants';
-import type { CurrencyCode, LangCode, UiStyle } from '../types';
+import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
+import { formatMoney } from '../utils/currency';
+import type { SmartImportResult } from '../utils/smartSpreadsheetParser';
 
 export interface SettingsModalProps {
   open: boolean;
@@ -22,6 +34,7 @@ export interface SettingsModalProps {
   countryId: string;
   defaultCurrency: CurrencyCode;
   availableCurrencies: CurrencyCode[];
+  rates: ExchangeRates;
   uiScale: number;
   uiStyle: UiStyle;
   onChangeCountry: (countryId: string) => void;
@@ -30,8 +43,13 @@ export interface SettingsModalProps {
   onChangeUiScale: (scale: number) => void;
   onChangeUiStyle: (style: UiStyle) => void;
   onExportJson: () => void;
+  onCopyJson: () => Promise<boolean>;
   onImportJsonFile: (file: File) => void;
-  onImportCsvFile: (file: File) => void;
+  onImportJsonText: (raw: string) => boolean;
+  onParseSpreadsheetFile: (file: File) => Promise<SmartImportResult>;
+  onParseSpreadsheetText: (raw: string) => SmartImportResult;
+  onCommitImportedTransactions: (txs: Transaction[]) => void;
+  onToast: (msg: string) => void;
   onClose: () => void;
 }
 
@@ -62,12 +80,29 @@ const STYLE_ART: Record<UiStyle, { bg: string; fallback: string }> = {
   },
 };
 
+function layoutLabel(layout: SmartImportResult['detectedLayout'], lang: LangCode): string {
+  switch (layout) {
+    case 'transactional':
+      return pickLang(lang, 'Transaction table', 'Таблица операций', 'Таблиця операцій');
+    case 'split_columns':
+      return pickLang(lang, 'Split Income/Expense', 'Колонки Доход / Расход', 'Колонки Дохід / Витрата');
+    case 'matrix_rows_dates':
+    case 'matrix_cols_dates':
+      return pickLang(lang, 'Calendar matrix', 'Календарная матрица', 'Календарна матриця');
+    case 'mixed':
+      return pickLang(lang, 'Multi-sheet workbook', 'Несколько листов', 'Кілька аркушів');
+    default:
+      return pickLang(lang, 'Table', 'Таблица', 'Таблиця');
+  }
+}
+
 export function SettingsModal({
   open,
   lang,
   countryId,
   defaultCurrency,
   availableCurrencies,
+  rates,
   uiScale,
   uiStyle,
   onChangeCountry,
@@ -76,13 +111,37 @@ export function SettingsModal({
   onChangeUiScale,
   onChangeUiStyle,
   onExportJson,
+  onCopyJson,
   onImportJsonFile,
-  onImportCsvFile,
+  onImportJsonText,
+  onParseSpreadsheetFile,
+  onParseSpreadsheetText,
+  onCommitImportedTransactions,
+  onToast,
   onClose,
 }: SettingsModalProps) {
   const dict = I18N[lang] || I18N.ru;
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
-  const csvInputRef = useRef<HTMLInputElement | null>(null);
+  const sheetInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [copiedJson, setCopiedJson] = useState(false);
+  const [pasteMode, setPasteMode] = useState<'none' | 'table' | 'json'>('none');
+  const [pasteValue, setPasteValue] = useState('');
+  const [parsingSheet, setParsingSheet] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{
+    sourceName: string;
+    result: SmartImportResult;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setPasteMode('none');
+      setPasteValue('');
+      setPendingImport(null);
+      setCopiedJson(false);
+      setParsingSheet(false);
+    }
+  }, [open]);
 
   if (!open) return null;
 
@@ -97,6 +156,100 @@ export function SettingsModal({
     { id: 'organic', label: dict.styleOrganic },
     { id: 'gothic', label: dict.styleGothic },
   ];
+
+  const handleCopyJsonClick = async () => {
+    const ok = await onCopyJson();
+    if (ok) {
+      setCopiedJson(true);
+      window.setTimeout(() => setCopiedJson(false), 2000);
+    }
+  };
+
+  const handleSheetFileSelected = async (file: File) => {
+    setParsingSheet(true);
+    try {
+      const result = await onParseSpreadsheetFile(file);
+      if (result.transactions.length === 0) {
+        onToast(
+          pickLang(
+            lang,
+            'Could not find rows with amounts in this file',
+            'Не удалось найти строки с суммами в файле',
+            'Не вдалося знайти рядки із сумами у файлі'
+          )
+        );
+      } else {
+        setPendingImport({ sourceName: file.name, result });
+        setPasteMode('none');
+      }
+    } catch {
+      onToast(
+        pickLang(
+          lang,
+          'Could not read spreadsheet file',
+          'Ошибка чтения файла таблицы',
+          'Помилка читання файлу таблиці'
+        )
+      );
+    } finally {
+      setParsingSheet(false);
+    }
+  };
+
+  const handleAnalyzePasted = () => {
+    const raw = pasteValue.trim();
+    if (!raw) return;
+    if (pasteMode === 'json') {
+      const ok = onImportJsonText(raw);
+      if (ok) {
+        setPasteMode('none');
+        setPasteValue('');
+      }
+      return;
+    }
+    const result = onParseSpreadsheetText(raw);
+    if (result.transactions.length === 0) {
+      onToast(
+        pickLang(
+          lang,
+          'No amounts detected in pasted table',
+          'В вставленном тексте не найдены суммы',
+          'У вставленому тексті не знайдено сум'
+        )
+      );
+      return;
+    }
+    setPendingImport({
+      sourceName: pickLang(lang, 'Pasted table', 'Вставленная таблица', 'Вставлена таблиця'),
+      result,
+    });
+    setPasteMode('none');
+    setPasteValue('');
+  };
+
+  const handleConfirmSmartImport = () => {
+    if (!pendingImport) return;
+    onCommitImportedTransactions(pendingImport.result.transactions);
+    setPendingImport(null);
+  };
+
+  // Summary metrics for smart import preview
+  const previewStats = pendingImport
+    ? (() => {
+        const txs = pendingImport.result.transactions;
+        let incUAH = 0;
+        let expUAH = 0;
+        let minDate = txs[0]?.date || '';
+        let maxDate = txs[0]?.date || '';
+        txs.forEach((t) => {
+          if (t.type === 'income') incUAH += t.amountUAH;
+          else expUAH += t.amountUAH;
+          if (t.date && (!minDate || t.date < minDate)) minDate = t.date;
+          if (t.date && (!maxDate || t.date > maxDate)) maxDate = t.date;
+        });
+        return { incUAH, expUAH, minDate, maxDate };
+      })()
+    : null;
 
   return (
     <div
@@ -123,7 +276,7 @@ export function SettingsModal({
           </button>
         </div>
 
-        {/* Country (full-width so long names like United States / United Kingdom always fit cleanly) & Language */}
+        {/* Country & Language */}
         <div className="space-y-2.5">
           <div>
             <label className="block text-[11px] font-extrabold text-muted mb-1">
@@ -249,7 +402,7 @@ export function SettingsModal({
           </div>
         </div>
 
-        {/* UI Style Grid with Full-Bleed Thematic Designer Backgrounds */}
+        {/* UI Style Grid */}
         <div>
           <div className="text-[11px] font-extrabold text-muted mb-1.5">🎨 {dict.styleTitle}</div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -294,40 +447,250 @@ export function SettingsModal({
           </div>
         </div>
 
-        {/* Data Export / Import */}
+        {/* Data Export / Import & Smart Excel Parser */}
         <div className="space-y-2 pt-1">
+          <div className="text-[11px] font-extrabold text-muted">
+            💾 {pickLang(lang, 'Data & Smart Import', 'Данные и умный импорт', 'Дані та розумний імпорт')}
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              data-testid="settings-export-json"
               onClick={onExportJson}
-              className="app-subsurface py-2 px-3 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:opacity-90"
+              className="app-subsurface py-2 px-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-indigo-500" />
+              <Download className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
               <span className="truncate">{dict.exportJson}</span>
             </button>
             <button
               type="button"
+              data-testid="settings-import-json"
               onClick={() => jsonInputRef.current?.click()}
-              className="app-subsurface py-2 px-3 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:opacity-90"
+              className="app-subsurface py-2 px-2.5 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
             >
-              <Upload className="w-3.5 h-3.5 text-emerald-500" />
+              <Upload className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
               <span className="truncate">{dict.importJson}</span>
             </button>
           </div>
+
+          {/* Primary Smart Excel Upload button */}
           <button
             type="button"
-            onClick={() => csvInputRef.current?.click()}
-            className="w-full app-subsurface py-2 px-3 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:opacity-90"
+            data-testid="settings-import-excel"
+            disabled={parsingSheet}
+            onClick={() => sheetInputRef.current?.click()}
+            className="w-full app-subsurface py-2.5 px-3 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer border border-teal-500/25"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-teal-500 shrink-0" />
-            <span className="truncate">{dict.csv}</span>
+            <FileSpreadsheet className="w-4 h-4 text-teal-500 shrink-0" />
+            <span className="truncate">
+              {parsingSheet
+                ? pickLang(lang, 'Analyzing table...', 'Анализ таблицы...', 'Аналіз таблиці...')
+                : dict.csv}
+            </span>
           </button>
 
+          {/* Compact fallback actions for clipboard / WebView */}
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              data-testid="settings-copy-json"
+              onClick={handleCopyJsonClick}
+              className="app-subsurface py-1.5 px-2 text-[10px] font-extrabold flex items-center justify-center gap-1 text-muted hover:opacity-90 cursor-pointer"
+            >
+              {copiedJson ? <Check className="w-3 h-3 text-emerald-500 shrink-0" /> : <Copy className="w-3 h-3 shrink-0" />}
+              <span className="truncate">
+                {copiedJson
+                  ? pickLang(lang, 'Copied', 'Скопировано', 'Скопійовано')
+                  : pickLang(lang, 'Copy JSON', 'Копир. JSON', 'Копіюв. JSON')}
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="settings-paste-table-toggle"
+              onClick={() => {
+                setPasteMode((m) => (m === 'table' ? 'none' : 'table'));
+                setPasteValue('');
+              }}
+              className={`app-subsurface py-1.5 px-2 text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer ${
+                pasteMode === 'table' ? 'ring-1 ring-teal-500 text-teal-600 dark:text-teal-300' : 'text-muted'
+              }`}
+            >
+              <ClipboardPaste className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                {pickLang(lang, 'Paste table', 'Вставить табл.', 'Вставити табл.')}
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="settings-paste-json-toggle"
+              onClick={() => {
+                setPasteMode((m) => (m === 'json' ? 'none' : 'json'));
+                setPasteValue('');
+              }}
+              className={`app-subsurface py-1.5 px-2 text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer ${
+                pasteMode === 'json' ? 'ring-1 ring-indigo-500 text-indigo-600 dark:text-indigo-300' : 'text-muted'
+              }`}
+            >
+              <ClipboardPaste className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                {pickLang(lang, 'Paste JSON', 'Вставить JSON', 'Вставити JSON')}
+              </span>
+            </button>
+          </div>
+
+          {/* Paste fallback textarea */}
+          {pasteMode !== 'none' && (
+            <div className="app-subsurface p-2.5 space-y-2 border border-indigo-500/20">
+              <textarea
+                rows={4}
+                data-testid="settings-paste-textarea"
+                value={pasteValue}
+                onChange={(e) => setPasteValue(e.target.value)}
+                placeholder={
+                  pasteMode === 'json'
+                    ? pickLang(
+                        lang,
+                        'Paste NeuroMint JSON backup here...',
+                        'Вставьте резервную копию JSON сюда...',
+                        'Вставте резервну копію JSON сюди...'
+                      )
+                    : pickLang(
+                        lang,
+                        'Paste cells copied from Excel / Google Sheets (dates, comments, amounts)...',
+                        'Вставьте ячейки из Excel / Google Таблиц (даты, статьи, суммы)...',
+                        'Вставте клітинки з Excel / Google Таблиць (дати, статті, суми)...'
+                      )
+                }
+                className="app-input w-full px-2.5 py-2 text-[11px] font-mono resize-y"
+              />
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPasteMode('none');
+                    setPasteValue('');
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-muted"
+                >
+                  {pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="settings-paste-apply"
+                  onClick={handleAnalyzePasted}
+                  disabled={!pasteValue.trim()}
+                  className="px-3 py-1.5 rounded-lg text-[11px] font-black bg-indigo-600 text-white disabled:opacity-40"
+                >
+                  {pasteMode === 'json'
+                    ? pickLang(lang, 'Import JSON', 'Импортировать JSON', 'Імпортувати JSON')
+                    : pickLang(lang, 'Parse table', 'Распознать таблицу', 'Розпізнати таблицю')}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Smart Excel Preview Confirmation Card */}
+          {pendingImport && previewStats && (
+            <div
+              data-testid="smart-import-preview"
+              className="app-subsurface p-3 space-y-2.5 border border-teal-500/35"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Sparkles className="w-4 h-4 text-teal-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-black truncate">{pendingImport.sourceName}</div>
+                    <div className="text-[10px] font-bold text-muted">
+                      {layoutLabel(pendingImport.result.detectedLayout, lang)} ·{' '}
+                      {pendingImport.result.transactions.length}{' '}
+                      {pickLang(lang, 'rows', 'опер.', 'опер.')}
+                      {previewStats.minDate
+                        ? ` · ${previewStats.minDate.slice(8, 10)}.${previewStats.minDate.slice(5, 7)}–${previewStats.maxDate.slice(8, 10)}.${previewStats.maxDate.slice(5, 7)}`
+                        : ''}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingImport(null)}
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:opacity-80"
+                  aria-label={pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 text-[11px] font-extrabold tabular-nums">
+                <div className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  ↑ +{formatMoney(previewStats.incUAH, lang, defaultCurrency, rates, false)}
+                </div>
+                <div className="px-2 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                  ↓ −{formatMoney(previewStats.expUAH, lang, defaultCurrency, rates, false)}
+                </div>
+              </div>
+
+              <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
+                {pendingImport.result.transactions.slice(0, 5).map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="flex items-center justify-between gap-2 text-[10px] py-1 border-b border-slate-500/10 last:border-b-0"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="font-mono text-muted mr-1.5">{tx.date}</span>
+                      <span className="font-extrabold truncate">{tx.title}</span>
+                      <span className="text-muted ml-1">({getCategoryDisplayName(tx.category, lang)})</span>
+                    </div>
+                    <span
+                      className={`font-black tabular-nums shrink-0 ${
+                        tx.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {tx.type === 'income' ? '+' : '−'}
+                      {tx.amount} {tx.currency}
+                    </span>
+                  </div>
+                ))}
+                {pendingImport.result.transactions.length > 5 && (
+                  <div className="text-[10px] font-bold text-muted text-center pt-0.5">
+                    +{pendingImport.result.transactions.length - 5}{' '}
+                    {pickLang(lang, 'more items', 'ещё записей', 'ще записів')}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPendingImport(null)}
+                  className="px-3 py-2 rounded-xl text-xs font-extrabold app-subsurface text-muted"
+                >
+                  {pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="smart-import-confirm"
+                  onClick={handleConfirmSmartImport}
+                  className="flex-1 py-2 px-3 rounded-xl text-xs font-black text-white bg-teal-600 hover:bg-teal-700 shadow-sm"
+                >
+                  {pickLang(
+                    lang,
+                    `Import ${pendingImport.result.transactions.length} items`,
+                    `Импортировать (${pendingImport.result.transactions.length})`,
+                    `Імпортувати (${pendingImport.result.transactions.length})`
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Hidden file inputs — off-screen opacity-0 rather than display:none for best Android WebView compatibility */}
           <input
             ref={jsonInputRef}
+            data-testid="settings-json-file-input"
             type="file"
-            accept=".json,application/json"
-            className="hidden"
+            accept=".json,application/json,text/plain"
+            className="sr-only"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) onImportJsonFile(f);
@@ -335,13 +698,14 @@ export function SettingsModal({
             }}
           />
           <input
-            ref={csvInputRef}
+            ref={sheetInputRef}
+            data-testid="settings-excel-file-input"
             type="file"
-            accept=".csv,.txt,text/csv,text/plain"
-            className="hidden"
+            accept=".xlsx,.xls,.ods,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain"
+            className="sr-only"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) onImportCsvFile(f);
+              if (f) void handleSheetFileSelected(f);
               e.target.value = '';
             }}
           />

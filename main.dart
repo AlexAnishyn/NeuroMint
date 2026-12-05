@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -97,7 +99,9 @@ class _LocalWebServer {
     if (lower.endsWith('.css')) {
       return ContentType('text', 'css', charset: 'utf-8');
     }
-    if (lower.endsWith('.json')) return ContentType.json;
+    if (lower.endsWith('.json') || lower.endsWith('.webmanifest')) {
+      return ContentType.json;
+    }
     if (lower.endsWith('.svg')) return ContentType('image', 'svg+xml');
     if (lower.endsWith('.png')) return ContentType('image', 'png');
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
@@ -128,6 +132,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
   WebViewController? _controller;
   bool _isLoading = true;
   bool _hasCustomSplash = false;
+  double _loadProgress = 0.12;
 
   @override
   void initState() {
@@ -149,13 +154,43 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       ..setBackgroundColor(const Color(0xFF040D16))
       ..setNavigationDelegate(
         NavigationDelegate(
+          onProgress: (int progress) {
+            if (mounted) {
+              setState(() {
+                _loadProgress = (progress / 100.0).clamp(0.12, 1.0);
+              });
+            }
+          },
           onPageFinished: (_) {
             if (mounted) {
-              setState(() => _isLoading = false);
+              setState(() {
+                _loadProgress = 1.0;
+                _isLoading = false;
+              });
             }
           },
         ),
       );
+
+    // Enable native Android file chooser for <input type="file"> (JSON & Excel upload)
+    if (controller.platform is AndroidWebViewController) {
+      final androidCtrl = controller.platform as AndroidWebViewController;
+      await androidCtrl.setOnShowFileSelector((FileSelectorParams params) async {
+        try {
+          final result = await FilePicker.platform.pickFiles(
+            type: FileType.any,
+            allowMultiple: false,
+          );
+          final path = result?.files.single.path;
+          if (path != null && path.isNotEmpty) {
+            return [Uri.file(path).toString()];
+          }
+        } catch (_) {
+          // User canceled or permission unavailable
+        }
+        return <String>[];
+      });
+    }
 
     await controller.loadRequest(Uri.parse(url));
 
@@ -215,6 +250,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
   }
 
   Widget _buildNativeSplash() {
+    final pct = (_loadProgress * 100).round();
     return Positioned.fill(
       child: Stack(
         fit: StackFit.expand,
@@ -256,17 +292,70 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
                 ),
               ),
             ),
-          const Align(
+          Align(
             alignment: Alignment.bottomCenter,
             child: Padding(
-              padding: EdgeInsets.only(bottom: 36),
-              child: SizedBox(
-                width: 26,
-                height: 26,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.6,
-                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFEBD096)),
-                ),
+              padding: const EdgeInsets.fromLTRB(36, 0, 36, 44),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'NEUROMINT',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 2.2,
+                          color: Color(0xCCF3DEAA),
+                        ),
+                      ),
+                      Text(
+                        '$pct%',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF5EEAD4),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: const Color(0xB8040E1A),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: const Color(0x52D8AF63),
+                        width: 1,
+                      ),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: AnimatedFractionallySizedBox(
+                          duration: const Duration(milliseconds: 220),
+                          widthFactor: _loadProgress.clamp(0.05, 1.0),
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Color(0xFF14B8A6),
+                                  Color(0xFF5EEAD4),
+                                  Color(0xFFEBD096),
+                                  Color(0xFFFFF4D2),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

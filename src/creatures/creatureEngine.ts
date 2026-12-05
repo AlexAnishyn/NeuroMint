@@ -560,10 +560,10 @@ export function drawCreatureFrame(
   const turn = computeTurnTransform(runtime.turn.yaw);
 
   const cx = Math.max(w * 0.16, Math.min(w * 0.84, w * 0.5 + runtime.curX * (w * motion.pose.xGain)));
-  const cyBase = spec.loc === 'air' ? h * 0.46 : inWater ? h * 0.49 : h * 0.58;
+  const cyBase = spec.loc === 'air' ? h * 0.54 : inWater ? h * 0.55 : h * 0.62;
   const cy = Math.max(
-    h * 0.2,
-    Math.min(h * 0.78, cyBase + motion.pose.cyBias + runtime.curY * (h * 0.28) + runtime.jumpOffsetY)
+    h * 0.38,
+    Math.min(h * 0.80, cyBase + motion.pose.cyBias + runtime.curY * (h * 0.22) + runtime.jumpOffsetY)
   );
 
   if (!inWater) {

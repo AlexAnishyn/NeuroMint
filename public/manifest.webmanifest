@@ -1,0 +1,23 @@
+{
+  "name": "NeuroMint",
+  "short_name": "NeuroMint",
+  "description": "NeuroMint — Mind. Money. Mined. Personal finance, analytics, forecast, goals, and voice entry.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#040d16",
+  "theme_color": "#040d16",
+  "icons": [
+    {
+      "src": "/app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

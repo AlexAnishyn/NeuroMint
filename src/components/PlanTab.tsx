@@ -42,46 +42,137 @@ export interface PlanTabProps {
 }
 
 function toneStyles(tone: MetricTone): {
-  dot: string;
   bar: string;
   text: string;
   border: string;
   bgTint: string;
+  badgeBg: string;
+  badgeRing: string;
+  stroke: string;
+  fillSoft: string;
 } {
   if (tone === 'good') {
     return {
-      dot: 'bg-emerald-500',
       bar: 'linear-gradient(90deg, #10b981, #34d399)',
       text: 'text-emerald-600 dark:text-emerald-400',
       border: 'border-emerald-500/35',
       bgTint: 'bg-emerald-500/8',
+      badgeBg: 'bg-emerald-500/15 dark:bg-emerald-400/15',
+      badgeRing: 'ring-1 ring-emerald-500/35',
+      stroke: '#10b981',
+      fillSoft: 'rgba(16, 185, 129, 0.24)',
     };
   }
   if (tone === 'warn') {
     return {
-      dot: 'bg-amber-500',
       bar: 'linear-gradient(90deg, #f59e0b, #fbbf24)',
       text: 'text-amber-600 dark:text-amber-400',
       border: 'border-amber-500/35',
       bgTint: 'bg-amber-500/8',
+      badgeBg: 'bg-amber-500/15 dark:bg-amber-400/15',
+      badgeRing: 'ring-1 ring-amber-500/35',
+      stroke: '#f59e0b',
+      fillSoft: 'rgba(245, 158, 11, 0.24)',
     };
   }
   if (tone === 'danger') {
     return {
-      dot: 'bg-rose-500',
       bar: 'linear-gradient(90deg, #e11d48, #fb7185)',
       text: 'text-rose-600 dark:text-rose-400',
       border: 'border-rose-500/40',
       bgTint: 'bg-rose-500/10',
+      badgeBg: 'bg-rose-500/15 dark:bg-rose-400/15',
+      badgeRing: 'ring-1 ring-rose-500/40',
+      stroke: '#f43f5e',
+      fillSoft: 'rgba(244, 63, 94, 0.24)',
     };
   }
   return {
-    dot: 'bg-slate-400',
     bar: 'linear-gradient(90deg, #64748b, #94a3b8)',
     text: 'text-slate-600 dark:text-slate-300',
     border: 'border-slate-400/25',
     bgTint: '',
+    badgeBg: 'bg-slate-500/12 dark:bg-slate-400/15',
+    badgeRing: 'ring-1 ring-slate-400/30',
+    stroke: '#64748b',
+    fillSoft: 'rgba(100, 116, 139, 0.22)',
   };
+}
+
+function ForecastMetricEmblem({
+  id,
+  tone,
+}: {
+  id: ForecastMetricCard['id'];
+  tone: MetricTone;
+}) {
+  const st = toneStyles(tone);
+  return (
+    <span
+      data-testid={`forecast-emblem-${id}`}
+      className={`w-6 h-6 rounded-lg shrink-0 inline-flex items-center justify-center ${st.badgeBg} ${st.badgeRing}`}
+      aria-hidden="true"
+    >
+      {id === 'status' && (
+        /* Compass Horizon / Trajectory Beacon */
+        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
+          <circle cx="12" cy="12" r="8.5" fill={st.fillSoft} stroke={st.stroke} strokeWidth="1.7" />
+          <path
+            d="M15.6 8.4L13.3 13.3L8.4 15.6L10.7 10.7L15.6 8.4Z"
+            fill={st.stroke}
+            stroke={st.stroke}
+            strokeWidth="1.1"
+            strokeLinejoin="round"
+          />
+          <circle cx="12" cy="12" r="1.2" fill="#ffffff" />
+        </svg>
+      )}
+      {id === 'reserve' && (
+        /* Layered Shield Vault / Safety Cushion */
+        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
+          <path
+            d="M12 3.2L18.8 6.1V11.6C18.8 15.9 15.9 19.4 12 20.8C8.1 19.4 5.2 15.9 5.2 11.6V6.1L12 3.2Z"
+            fill={st.fillSoft}
+            stroke={st.stroke}
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+          <ellipse cx="12" cy="10.2" rx="3.4" ry="1.5" stroke={st.stroke} strokeWidth="1.4" />
+          <path d="M8.6 10.2V13.4C8.6 14.2 10.1 14.9 12 14.9C13.9 14.9 15.4 14.2 15.4 13.4V10.2" stroke={st.stroke} strokeWidth="1.4" />
+        </svg>
+      )}
+      {id === 'pace' && (
+        /* Precision Velocity Dial / Speedometer */
+        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
+          <path
+            d="M4.5 16.5A8.5 8.5 0 1 1 19.5 16.5"
+            fill={st.fillSoft}
+            stroke={st.stroke}
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+          <path d="M7.2 12H8.6M12 7.2V8.6M16.8 12H15.4" stroke={st.stroke} strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M12 15.2L15.8 10.6" stroke={st.stroke} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="12" cy="15.4" r="1.7" fill={st.stroke} />
+        </svg>
+      )}
+      {id === 'deviation' && (
+        /* Trend Delta Waveform / Variance Scale */
+        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="3.5" fill={st.fillSoft} stroke={st.stroke} strokeWidth="1.5" />
+          <path d="M6.5 12H17.5" stroke={st.stroke} strokeOpacity="0.45" strokeWidth="1.2" strokeDasharray="2 2" />
+          <path
+            d="M6.8 15.2L10.3 11.2L13.3 13.6L17.2 8.8"
+            stroke={st.stroke}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx="17.2" cy="8.8" r="1.5" fill={st.stroke} />
+        </svg>
+      )}
+    </span>
+  );
 }
 
 export function PlanTab({
@@ -145,7 +236,7 @@ export function PlanTab({
           </span>
         </div>
 
-        {/* 2x2 Visual Color-Coded Metrics Grid */}
+        {/* 2x2 Visual Color-Coded Metrics Grid with Designer Emblems */}
         <div className="grid grid-cols-2 gap-2.5">
           {forecast.metrics.map((metric) => {
             const st = toneStyles(metric.tone);
@@ -164,7 +255,7 @@ export function PlanTab({
                     onClick={() => setActiveHelpId((prev) => (prev === metric.id ? null : metric.id))}
                     className="inline-flex items-center gap-1.5 text-left min-w-0 group"
                   >
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${st.dot}`} />
+                    <ForecastMetricEmblem id={metric.id} tone={metric.tone} />
                     <span className="text-xs font-extrabold underline decoration-dotted underline-offset-2 truncate group-hover:text-indigo-500">
                       {metric.label}
                     </span>

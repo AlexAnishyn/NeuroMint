@@ -4,6 +4,7 @@ import { AnalyticsTab } from './components/AnalyticsTab';
 import { CalendarModal } from './components/CalendarModal';
 import { FullscreenChartModal } from './components/FullscreenChartModal';
 import { HeroBalanceCard } from './components/HeroBalanceCard';
+import { NeuroMintLogo } from './components/NeuroMintLogo';
 import { OperationsTab } from './components/OperationsTab';
 import { PlanEditorModal, type PlanEditorTarget } from './components/PlanEditorModal';
 import { PlanTab } from './components/PlanTab';
@@ -46,6 +47,7 @@ import type {
 import { pad2 } from './utils/analyticsMath';
 import { availableCurrenciesForCountry, convertCurrency, formatMoney, toUAH, txAmountUAH } from './utils/currency';
 import { computeAvailableForGoalUAH, getPlanMonth, limitsAreHealthy } from './utils/forecastMath';
+import { parseSpreadsheetBuffer, parseSpreadsheetText, type SmartImportResult } from './utils/smartSpreadsheetParser';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -106,18 +108,21 @@ export default function App() {
   const initialPlanLoad = useMemo(() => loadInitialPlan(), []);
   const now = useMemo(() => new Date(), []);
 
-  const autostart = useMemo(() => {
+  const { autostart, forceSplash } = useMemo(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      return sp.get('autostart') === '1';
+      return {
+        autostart: sp.get('autostart') === '1',
+        forceSplash: sp.get('splash') === '1',
+      };
     } catch {
-      return false;
+      return { autostart: false, forceSplash: false };
     }
   }, []);
 
   // Settings & preferences
   const [onboarded, setOnboarded] = useState<boolean>(() => {
-    if (autostart) return true;
+    if (autostart || forceSplash) return true;
     return safeStorageGet(STORAGE_KEY_ONBOARDED) === '1';
   });
   const [countryId, setCountryId] = useState<string>(() => safeStorageGet(STORAGE_KEY_COUNTRY) || 'UA');
@@ -205,24 +210,28 @@ export default function App() {
   const [datePickerReq, setDatePickerReq] = useState<UnifiedDateRequest | null>(null);
 
   // Brief launch splash for returning users (tap anywhere to skip)
-  const [launchSplashVisible, setLaunchSplashVisible] = useState<boolean>(() => onboarded);
+  const [launchSplashVisible, setLaunchSplashVisible] = useState<boolean>(() =>
+    forceSplash ? true : !autostart && onboarded
+  );
   const [launchSplashFading, setLaunchSplashFading] = useState<boolean>(false);
 
   useEffect(() => {
     if (!launchSplashVisible) return;
-    const fadeTimer = window.setTimeout(() => setLaunchSplashFading(true), 1050);
-    const hideTimer = window.setTimeout(() => setLaunchSplashVisible(false), 1380);
+    const fadeDelay = forceSplash ? 4600 : 1650;
+    const hideDelay = forceSplash ? 5000 : 2020;
+    const fadeTimer = window.setTimeout(() => setLaunchSplashFading(true), fadeDelay);
+    const hideTimer = window.setTimeout(() => setLaunchSplashVisible(false), hideDelay);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(hideTimer);
     };
-  }, [launchSplashVisible]);
+  }, [launchSplashVisible, forceSplash]);
 
-  // Dynamic header brand fit check (hides brand cleanly when scale/screen width can't fit full NeuroMint title)
+  // Dynamic header brand fit check (keeps NeuroMint visible at 100% scale; hides cleanly only at high zoom or extreme narrow widths)
   const headerRowRef = useRef<HTMLDivElement | null>(null);
   const headerBrandRef = useRef<HTMLDivElement | null>(null);
   const headerControlsRef = useRef<HTMLDivElement | null>(null);
-  const brandNaturalWidthRef = useRef<number>(138);
+  const brandNaturalWidthRef = useRef<number>(108);
   const [hideHeaderTitle, setHideHeaderTitle] = useState<boolean>(false);
 
   // Toast
@@ -240,6 +249,7 @@ export default function App() {
     html.classList.toggle('dark-mode', darkMode);
     html.setAttribute('data-ui-style', uiStyle);
     html.style.fontSize = `${(uiScale / 100) * 16}px`;
+    html.style.setProperty('--ui-scale', String(uiScale / 100));
     html.classList.toggle('high-zoom-layout', uiScale >= 115);
   }, [darkMode, uiStyle, uiScale]);
 
@@ -319,7 +329,7 @@ export default function App() {
     return `${dict.months[activeMonth]} ${activeYear}`;
   }, [isAllTime, activeRangeStart, activeRangeEnd, activeMonth, activeYear, dict.months, lang]);
 
-  // Measure header fit so NeuroMint hides cleanly whenever it cannot fit completely on screen
+  // Measure header fit so NeuroMint always fits at 100% and hides cleanly at high zoom (115%+) so full calendar period fits
   useEffect(() => {
     const measureHeaderFit = () => {
       if (uiScale >= 115) {
@@ -334,14 +344,14 @@ export default function App() {
       if (brand && brand.offsetWidth > 0) {
         brandNaturalWidthRef.current = brand.scrollWidth;
       } else {
-        brandNaturalWidthRef.current = Math.round(136 * (uiScale / 100));
+        brandNaturalWidthRef.current = Math.round(108 * (uiScale / 100));
       }
 
       const cs = window.getComputedStyle(row);
       const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
       const availableW = row.clientWidth - padX;
-      const neededW = brandNaturalWidthRef.current + controls.scrollWidth + 8;
-      setHideHeaderTitle(neededW > availableW);
+      const neededW = brandNaturalWidthRef.current + controls.scrollWidth + 6;
+      setHideHeaderTitle(neededW > availableW + 2);
     };
 
     const rafId = window.requestAnimationFrame(measureHeaderFit);
@@ -393,18 +403,11 @@ export default function App() {
     [limits, transactions, planMonth.year, planMonth.month, defaultCurrency, rates]
   );
 
+  // Always default new transactions to actual today's date
   const defaultTxDateIso = useMemo(() => {
-    const todayIso = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
-    if (isAllTime) return todayIso;
-    if (activeRangeStart && activeRangeEnd) {
-      if (todayIso >= activeRangeStart && todayIso <= activeRangeEnd) return todayIso;
-      return activeRangeEnd;
-    }
-    if (activeYear === now.getFullYear() && activeMonth === now.getMonth()) return todayIso;
-    const dim = new Date(activeYear, activeMonth + 1, 0).getDate();
-    const d = Math.min(now.getDate(), dim);
-    return `${activeYear}-${pad2(activeMonth + 1)}-${pad2(d)}`;
-  }, [now, isAllTime, activeRangeStart, activeRangeEnd, activeYear, activeMonth]);
+    const today = new Date();
+    return `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
+  }, []);
 
   const openUnifiedDatePicker = useCallback(
     (currentIso: string, title: string, allowClear: boolean, onSelect: (iso: string) => void) => {
@@ -572,7 +575,7 @@ export default function App() {
     showToast(pickLang(lang, 'Goal topped up', 'Цель пополнена', 'Ціль поповнено'));
   };
 
-  const handleExportJson = () => {
+  const getExportJsonString = useCallback(() => {
     const payload = {
       version: 'neuromint-v7',
       exportedAt: new Date().toISOString(),
@@ -580,84 +583,188 @@ export default function App() {
       limits,
       goals,
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `neuromint-backup-${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(pickLang(lang, 'JSON exported', 'Резервная копия сохранена', 'Резервну копію збережено'));
+    return JSON.stringify(payload, null, 2);
+  }, [transactions, limits, goals]);
+
+  const handleExportJson = () => {
+    try {
+      const jsonStr = getExportJsonString();
+      const today = new Date();
+      const fileName = `neuromint-backup-${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}.json`;
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      window.setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 1000);
+      showToast(pickLang(lang, 'Backup downloaded (.json)', 'Резервная копия сохранена (.json)', 'Резервну копію збережено (.json)'));
+    } catch {
+      showToast(pickLang(lang, 'Export failed — try Copy JSON', 'Ошибка экспорта — используйте Копир. JSON', 'Помилка експорту — скористайтесь Копіюв. JSON'));
+    }
+  };
+
+  const handleCopyJson = async (): Promise<boolean> => {
+    const jsonStr = getExportJsonString();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(jsonStr);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = jsonStr;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(pickLang(lang, 'JSON copied to clipboard', 'JSON скопирован в буфер', 'JSON скопійовано в буфер'));
+      return true;
+    } catch {
+      showToast(pickLang(lang, 'Could not copy JSON', 'Не удалось скопировать JSON', 'Не вдалося скопіювати JSON'));
+      return false;
+    }
+  };
+
+  const handleImportJsonText = (raw: string): boolean => {
+    try {
+      const cleaned = raw.replace(/^\uFEFF/, '').trim();
+      const parsed = JSON.parse(cleaned);
+      const normalizeTxList = (list: unknown[]): Transaction[] =>
+        list
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((item, idx) => {
+            const amt = Math.abs(Number(item.amount) || 0);
+            const currRaw = String(item.currency || defaultCurrency).toUpperCase();
+            const curr: CurrencyCode =
+              currRaw === 'USD' || currRaw === 'EUR' || currRaw === 'RUB' || currRaw === 'UAH'
+                ? currRaw
+                : defaultCurrency;
+            const txType: TxType = item.type === 'income' ? 'income' : 'expense';
+            const cat =
+              typeof item.category === 'string' && item.category.trim()
+                ? item.category.trim()
+                : txType === 'income'
+                  ? INCOME_CATEGORIES[0].id
+                  : EXPENSE_CATEGORIES[7].id;
+            const dt =
+              typeof item.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.date)
+                ? item.date
+                : defaultTxDateIso;
+            return {
+              id: typeof item.id === 'string' && item.id ? item.id : `tx_imp_${Date.now()}_${idx}`,
+              title: typeof item.title === 'string' && item.title.trim() ? item.title.trim() : cat.replace(/^[^\s]+\s/, ''),
+              amount: amt,
+              currency: curr,
+              amountUAH: Number(item.amountUAH) > 0 ? Number(item.amountUAH) : toUAH(amt, curr, rates),
+              type: txType,
+              category: cat,
+              date: dt,
+              goalId: typeof item.goalId === 'string' ? item.goalId : undefined,
+            };
+          })
+          .filter((tx) => tx.amount > 0);
+
+      let importedCount = 0;
+      if (Array.isArray(parsed)) {
+        const nextTxs = normalizeTxList(parsed);
+        if (!nextTxs.length) throw new Error('empty');
+        setTransactions(nextTxs);
+        importedCount = nextTxs.length;
+      } else if (parsed && typeof parsed === 'object') {
+        if (Array.isArray(parsed.transactions)) {
+          const nextTxs = normalizeTxList(parsed.transactions);
+          setTransactions(nextTxs);
+          importedCount = nextTxs.length;
+        }
+        if (Array.isArray(parsed.limits)) setLimits(parsed.limits);
+        if (Array.isArray(parsed.goals)) setGoals(parsed.goals);
+      } else {
+        throw new Error('invalid');
+      }
+      showToast(
+        pickLang(
+          lang,
+          `Backup restored (${importedCount} items)`,
+          `Данные восстановлены (${importedCount} опер.)`,
+          `Дані відновлено (${importedCount} опер.)`
+        )
+      );
+      return true;
+    } catch {
+      showToast(pickLang(lang, 'Invalid JSON format', 'Некорректный формат JSON', 'Некоректний формат JSON'));
+      return false;
+    }
   };
 
   const handleImportJsonFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || ''));
-        if (Array.isArray(parsed)) {
-          setTransactions(parsed);
-        } else if (parsed && typeof parsed === 'object') {
-          if (Array.isArray(parsed.transactions)) setTransactions(parsed.transactions);
-          if (Array.isArray(parsed.limits)) setLimits(parsed.limits);
-          if (Array.isArray(parsed.goals)) setGoals(parsed.goals);
-        }
-        showToast(pickLang(lang, 'Backup imported', 'Данные импортированы', 'Дані імпортовано'));
-      } catch {
-        showToast(pickLang(lang, 'Invalid JSON file', 'Некорректный JSON файл', 'Некоректний JSON файл'));
-      }
+      handleImportJsonText(String(reader.result || ''));
+    };
+    reader.onerror = () => {
+      showToast(pickLang(lang, 'Could not read JSON file', 'Не удалось прочитать JSON файл', 'Не вдалося прочитати JSON файл'));
     };
     reader.readAsText(file);
   };
 
-  const handleImportCsvFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result || '').trim();
-      const lines = text.split(/\r?\n/).filter((l) => l.trim());
-      const imported: Transaction[] = [];
-      lines.forEach((line, i) => {
-        if (i === 0 && /date|дата|amount|сумма|сума/i.test(line)) return;
-        const cols = line.split(/[;,\t]/).map((c) => c.replace(/^"|"$/g, '').trim());
-        if (cols.length < 2) return;
-        const numCol = cols.find((c) => /^-?\d+([.,]\d+)?$/.test(c.replace(/\s+/g, '')));
-        if (!numCol) return;
-        const rawNum = parseFloat(numCol.replace(/\s+/g, '').replace(',', '.'));
-        if (!rawNum) return;
-        const type: TxType = rawNum > 0 && /доход|income|зарплат|salary/i.test(line) ? 'income' : rawNum < 0 ? 'expense' : 'expense';
-        const absAmt = Math.abs(rawNum);
-        const dateCol = cols.find((c) => /^\d{4}-\d{2}-\d{2}$/.test(c));
-        const titleCol = cols.find((c) => c !== numCol && c !== dateCol && c.length > 0) || 'CSV';
-        imported.push({
-          id: `tx_csv_${Date.now()}_${i}`,
-          title: titleCol,
-          amount: absAmt,
-          currency: defaultCurrency,
-          amountUAH: toUAH(absAmt, defaultCurrency, rates),
-          type,
-          category: type === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[7].id,
-          date: dateCol || defaultTxDateIso,
-        });
-      });
-      if (imported.length > 0) {
-        setTransactions((prev) => [...imported, ...prev]);
-        showToast(
-          pickLang(
-            lang,
-            `Imported ${imported.length} rows`,
-            `Импортировано строк: ${imported.length}`,
-            `Імпортовано рядків: ${imported.length}`
-          )
-        );
-      } else {
-        showToast(pickLang(lang, 'No valid rows found', 'Не найдено подходящих строк', 'Не знайдено підходящих рядків'));
+  const handleParseSpreadsheetFile = async (file: File): Promise<SmartImportResult> => {
+    const buffer = await file.arrayBuffer();
+    return parseSpreadsheetBuffer(buffer, file.name, {
+      defaultCurrency,
+      rates,
+      now: new Date(),
+    });
+  };
+
+  const handleParseSpreadsheetText = (raw: string): SmartImportResult => {
+    return parseSpreadsheetText(raw, {
+      defaultCurrency,
+      rates,
+      now: new Date(),
+    });
+  };
+
+  const handleCommitImportedTransactions = (imported: Transaction[]) => {
+    if (!imported.length) return;
+    setTransactions((prev) => [...imported, ...prev]);
+
+    // Automatically jump to the imported month (or All Time if spanning multiple months) so the user sees the new data right away
+    const months = new Set(imported.map((t) => (t.date ? t.date.slice(0, 7) : '')).filter(Boolean));
+    if (months.size === 1) {
+      const [ym] = [...months];
+      const [y, m] = ym.split('-').map(Number);
+      if (y && m) {
+        setActiveYear(y);
+        setActiveMonth(m - 1);
+        setActiveRangeStart(null);
+        setActiveRangeEnd(null);
+        setIsAllTime(false);
       }
-    };
-    reader.readAsText(file);
+    } else if (months.size > 1) {
+      setIsAllTime(true);
+      setActiveRangeStart(null);
+      setActiveRangeEnd(null);
+    }
+
+    showToast(
+      pickLang(
+        lang,
+        `Imported ${imported.length} items from table`,
+        `Импортировано операций из таблицы: ${imported.length}`,
+        `Імпортовано операцій з таблиці: ${imported.length}`
+      )
+    );
   };
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-28">
       {!onboarded && (
         <SplashLoader
           mode="onboarding"
@@ -704,50 +811,7 @@ export default function App() {
             data-testid="header-brand-wrap"
             className="flex items-center gap-1 shrink-0"
           >
-            <svg
-              className="w-[22px] h-[22px] shrink-0 drop-shadow-[0_1px_2px_rgba(4,13,22,0.35)]"
-              viewBox="0 0 36 36"
-              fill="none"
-              aria-hidden="true"
-            >
-              <defs>
-                <linearGradient id="nm-gold" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#fff4d2" />
-                  <stop offset="50%" stopColor="#d8af63" />
-                  <stop offset="100%" stopColor="#8c5f20" />
-                </linearGradient>
-                <linearGradient id="nm-mint" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#5eead4" />
-                  <stop offset="100%" stopColor="#0f766e" />
-                </linearGradient>
-              </defs>
-              <path
-                d="M17 6C12 6 8.5 9.2 8.5 13.5C6.2 14.8 5 17.2 5.5 20C5.9 22.8 8 25 10.6 25.5C11.4 28.4 14 30.2 17 30.2"
-                stroke="url(#nm-mint)"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-              />
-              <path
-                d="M19 6C24 6 27.5 9.2 27.5 13.5C29.8 14.8 31 17.2 30.5 20C30.1 22.8 28 25 25.4 25.5C24.6 28.4 22 30.2 19 30.2"
-                stroke="url(#nm-gold)"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-              />
-              <path
-                d="M11.5 24.5V12L18 22.2L24.5 12V24.5"
-                stroke="url(#nm-gold)"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M11.5 24.5V12L18 22.2"
-                stroke="url(#nm-mint)"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <NeuroMintLogo className="w-[21px] h-[21px] shrink-0 drop-shadow-[0_1px_2px_rgba(4,13,22,0.35)]" />
             <h1 id="header-app-title" className="tracking-wide whitespace-nowrap">
               NeuroMint
             </h1>
@@ -757,12 +821,12 @@ export default function App() {
             ref={headerControlsRef}
             className="flex items-center gap-1 shrink-0 min-w-0"
           >
-            <div className="header-cal-pill flex items-center shrink-0">
+            <div className="header-cal-pill flex items-center shrink-0 min-w-0">
               <button
                 type="button"
                 onClick={() => shiftActivePeriod(-1)}
                 aria-label={pickLang(lang, 'Previous period', 'Предыдущий период', 'Попередній період')}
-                className="flex items-center justify-center font-black opacity-75 hover:opacity-100 rounded-l-full"
+                className="flex items-center justify-center font-black opacity-75 hover:opacity-100 rounded-l-full shrink-0"
               >
                 ‹
               </button>
@@ -771,16 +835,16 @@ export default function App() {
                 id="header-calendar-btn"
                 data-testid="header-calendar-btn"
                 onClick={() => setCalendarOpen(true)}
-                className="flex items-center font-extrabold hover:opacity-85 max-w-[132px] sm:max-w-[165px]"
+                className="flex items-center font-extrabold hover:opacity-85 min-w-0"
               >
-                <span aria-hidden="true">📅</span>
-                <span id="top-period-label" className="truncate">{periodLabel}</span>
+                <span aria-hidden="true" className="shrink-0">📅</span>
+                <span id="top-period-label" className="whitespace-nowrap">{periodLabel}</span>
               </button>
               <button
                 type="button"
                 onClick={() => shiftActivePeriod(1)}
                 aria-label={pickLang(lang, 'Next period', 'Следующий период', 'Наступний період')}
-                className="flex items-center justify-center font-black opacity-75 hover:opacity-100 rounded-r-full"
+                className="flex items-center justify-center font-black opacity-75 hover:opacity-100 rounded-r-full shrink-0"
               >
                 ›
               </button>
@@ -934,7 +998,7 @@ export default function App() {
       </div>
 
       {/* FIXED BOTTOM ACTION BAR: + Доход | 🎤 Голос | − Расход */}
-      <div className="fixed bottom-0 inset-x-0 z-40 bottom-bar px-3 pt-2.5">
+      <div className="fixed bottom-0 inset-x-0 z-40 bottom-bar-glass px-3">
         <div className="max-w-lg mx-auto bottom-bar-grid">
           <button
             type="button"
@@ -1052,6 +1116,7 @@ export default function App() {
         countryId={countryId}
         defaultCurrency={defaultCurrency}
         availableCurrencies={availableCurrencies}
+        rates={rates}
         uiScale={uiScale}
         uiStyle={uiStyle}
         onChangeCountry={(cId) => {
@@ -1069,8 +1134,13 @@ export default function App() {
         onChangeUiScale={setUiScale}
         onChangeUiStyle={setUiStyle}
         onExportJson={handleExportJson}
+        onCopyJson={handleCopyJson}
         onImportJsonFile={handleImportJsonFile}
-        onImportCsvFile={handleImportCsvFile}
+        onImportJsonText={handleImportJsonText}
+        onParseSpreadsheetFile={handleParseSpreadsheetFile}
+        onParseSpreadsheetText={handleParseSpreadsheetText}
+        onCommitImportedTransactions={handleCommitImportedTransactions}
+        onToast={showToast}
         onClose={() => setSettingsOpen(false)}
       />
 
@@ -1100,7 +1170,7 @@ export default function App() {
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[140] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-extrabold shadow-xl border border-white/15 backdrop-blur-md whitespace-nowrap"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[140] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-extrabold shadow-xl border border-white/15 backdrop-blur-md whitespace-nowrap"
         >
           {toastMsg}
         </div>

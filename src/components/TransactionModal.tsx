@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Calendar as CalendarIcon, Mic, MicOff, Trash2, X } from 'lucide-react';
+import { Calendar as CalendarIcon, Mic, MicOff, Sparkles, Trash2, X } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
   getCategoryDisplayName,
@@ -10,6 +10,7 @@ import {
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, TxType } from '../types';
 import { pad2 } from '../utils/analyticsMath';
 import { toUAH } from '../utils/currency';
+import { analyzeCommentForTransaction, parseVoiceTransactions } from '../utils/voiceParser';
 import { formatIsoDateFriendly } from './UnifiedDatePickerModal';
 
 export interface TransactionModalProps {
@@ -62,11 +63,22 @@ export function TransactionModal({
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0].id);
   const [date, setDate] = useState(defaultDateIso);
   const [recording, setRecording] = useState(false);
+  const [autoDetectedCat, setAutoDetectedCat] = useState(false);
 
   const recRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
+  const manualCategoryRef = useRef(false);
+  const typeRef = useRef<TxType>(type);
+  const amountRef = useRef<string>(amount);
+  const titleRef = useRef<string>(title);
+
+  typeRef.current = type;
+  amountRef.current = amount;
+  titleRef.current = title;
 
   useEffect(() => {
     if (!open) return;
+    manualCategoryRef.current = false;
+    setAutoDetectedCat(false);
     if (editingTx) {
       setType(editingTx.type);
       setAmount(String(editingTx.amount));
@@ -97,12 +109,34 @@ export function TransactionModal({
 
   const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
+  const applySmartCategoryFromText = (text: string, forceOverride = false) => {
+    if (!forceOverride && manualCategoryRef.current) return;
+    const detected = analyzeCommentForTransaction(text, typeRef.current);
+    if (!detected.matched) return;
+    if (detected.type !== typeRef.current) {
+      setType(detected.type);
+      typeRef.current = detected.type;
+    }
+    setCategory(detected.category);
+    setAutoDetectedCat(true);
+    if (forceOverride) {
+      manualCategoryRef.current = false;
+    }
+  };
+
   const handleTypeSwitch = (nextType: TxType) => {
     setType(nextType);
+    typeRef.current = nextType;
     const list = nextType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
     if (!list.some((c) => c.id === category)) {
       setCategory(list[0].id);
     }
+  };
+
+  const handleTitleChange = (nextVal: string) => {
+    setTitle(nextVal);
+    titleRef.current = nextVal;
+    applySmartCategoryFromText(nextVal, false);
   };
 
   const toggleCommentMic = () => {
@@ -137,9 +171,44 @@ export function TransactionModal({
       rec.interimResults = false;
       rec.continuous = false;
       rec.onresult = (ev) => {
-        const res = ev.results?.[0]?.[0]?.transcript || '';
-        if (res.trim()) {
-          setTitle((prev) => (prev ? `${prev} ${res.trim()}` : res.trim()));
+        const spoken = (ev.results?.[0]?.[0]?.transcript || '').trim();
+        if (!spoken) return;
+
+        const now = new Date();
+        const parsed = parseVoiceTransactions(spoken, {
+          defaultCurrency,
+          activeYear: now.getFullYear(),
+          activeMonth: now.getMonth(),
+          rates,
+          now,
+        });
+        const first = parsed[0];
+
+        // If user spoke an amount and amount field is empty, fill amount + currency too
+        if (first && first.amount > 0 && !amountRef.current.trim()) {
+          setAmount(String(first.amount));
+          setCurrency(first.currency);
+        }
+
+        // Determine clean comment text
+        const fragment = first && first.amount > 0 && first.title ? first.title : spoken;
+        const prevTitle = titleRef.current.trim();
+        const nextTitle = prevTitle ? `${prevTitle} ${fragment}` : fragment;
+        setTitle(nextTitle);
+        titleRef.current = nextTitle;
+
+        // Immediately auto-detect category & type from spoken text (or full comment)
+        const fromSpoken = analyzeCommentForTransaction(spoken, typeRef.current);
+        if (fromSpoken.matched) {
+          if (fromSpoken.type !== typeRef.current) {
+            setType(fromSpoken.type);
+            typeRef.current = fromSpoken.type;
+          }
+          setCategory(fromSpoken.category);
+          setAutoDetectedCat(true);
+          manualCategoryRef.current = false;
+        } else {
+          applySmartCategoryFromText(nextTitle, true);
         }
       };
       rec.onerror = () => setRecording(false);
@@ -205,6 +274,7 @@ export function TransactionModal({
         <div className="grid grid-cols-2 gap-1.5 p-1 app-subsurface rounded-2xl">
           <button
             type="button"
+            data-testid="tx-type-expense"
             onClick={() => handleTypeSwitch('expense')}
             className={`py-2 rounded-xl text-xs font-black transition-all ${
               type === 'expense'
@@ -216,6 +286,7 @@ export function TransactionModal({
           </button>
           <button
             type="button"
+            data-testid="tx-type-income"
             onClick={() => handleTypeSwitch('income')}
             className={`py-2 rounded-xl text-xs font-black transition-all ${
               type === 'income'
@@ -265,13 +336,15 @@ export function TransactionModal({
           <div className="flex items-center gap-1.5">
             <input
               type="text"
+              data-testid="tx-comment-input"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => handleTitleChange(e.target.value)}
               placeholder={dict.commentPh}
               className="app-input flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm font-bold"
             />
             <button
               type="button"
+              data-testid="tx-comment-mic"
               onClick={toggleCommentMic}
               aria-label={pickLang(lang, 'Dictate comment', 'Надиктовать комментарий', 'Надиктувати коментар')}
               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all ${
@@ -283,7 +356,7 @@ export function TransactionModal({
           </div>
         </div>
 
-        {/* Unified Branded Date Picker Trigger (Stage 3 — zero native input[type="date"]) */}
+        {/* Unified Branded Date Picker Trigger */}
         <div>
           <label className="block text-xs font-extrabold text-muted mb-1">{dict.date}</label>
           <button
@@ -299,10 +372,23 @@ export function TransactionModal({
 
         {/* Category */}
         <div>
-          <label className="block text-xs font-extrabold text-muted mb-1">{dict.category}</label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label className="block text-xs font-extrabold text-muted">{dict.category}</label>
+            {autoDetectedCat && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                <Sparkles className="w-3 h-3" />
+                {pickLang(lang, 'Auto-detected', 'Определена авто', 'Визначено авто')}
+              </span>
+            )}
+          </div>
           <select
+            data-testid="tx-category-select"
             value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            onChange={(e) => {
+              manualCategoryRef.current = true;
+              setAutoDetectedCat(false);
+              setCategory(e.target.value);
+            }}
             className="app-input w-full px-3 py-2 text-xs sm:text-sm font-extrabold cursor-pointer"
           >
             {categories.map((c) => (
