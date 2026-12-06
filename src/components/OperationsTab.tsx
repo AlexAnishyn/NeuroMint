@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Trash2, X } from 'lucide-react';
 import { extractCategoryEmojiAndText, I18N, pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, OperationsFilter, Transaction } from '../types';
 import { formatMoney, formatOriginalTxAmount, txAmountUAH } from '../utils/currency';
@@ -14,7 +14,11 @@ export interface OperationsTabProps {
   onChangeFilter: (f: OperationsFilter) => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
+  onDeleteTransactions: (ids: string[]) => void;
 }
+
+const LONG_PRESS_MS = 400;
+const MOVE_CANCEL_PX = 8;
 
 export const OperationsTab = React.memo(function OperationsTab({
   lang,
@@ -26,14 +30,131 @@ export const OperationsTab = React.memo(function OperationsTab({
   onChangeFilter,
   onEditTransaction,
   onDeleteTransaction,
+  onDeleteTransactions,
 }: OperationsTabProps) {
   const dict = I18N[lang] || I18N.ru;
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const pressTimerRef = useRef<number | null>(null);
+  const pressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef<string | null>(null);
 
   const visible = useMemo(() => {
     return transactions
       .filter((tx) => (filter === 'all' ? true : tx.type === filter))
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
   }, [transactions, filter]);
+
+  const visibleIds = useMemo(() => visible.map((tx) => tx.id), [visible]);
+  const selectionMode = selectedIds.size > 0;
+  const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+
+  // Clear selection when filter changes
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [filter]);
+
+  // Prune any selected IDs that are no longer visible
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visibleSet = new Set(visibleIds);
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (visibleSet.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [visibleIds]);
+
+  // Clean up any pending press timer on unmount
+  useEffect(() => {
+    return () => {
+      if (pressTimerRef.current !== null) {
+        window.clearTimeout(pressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const clearLongPressTimer = () => {
+    if (pressTimerRef.current !== null) {
+      window.clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    pressStartRef.current = null;
+  };
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleRowPointerDown = (txId: string, e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement | null)?.closest('[data-single-delete="1"]')) return;
+    clearLongPressTimer();
+    longPressTriggeredRef.current = null;
+    pressStartRef.current = { x: e.clientX, y: e.clientY };
+    pressTimerRef.current = window.setTimeout(() => {
+      pressTimerRef.current = null;
+      pressStartRef.current = null;
+      longPressTriggeredRef.current = txId;
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.add(txId);
+        return next;
+      });
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(18);
+        }
+      } catch {
+        // ignore
+      }
+    }, LONG_PRESS_MS);
+  };
+
+  const handleRowPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = pressStartRef.current;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (dx * dx + dy * dy > MOVE_CANCEL_PX * MOVE_CANCEL_PX) {
+      clearLongPressTimer();
+    }
+  };
+
+  const handleRowAction = (tx: Transaction) => {
+    if (longPressTriggeredRef.current === tx.id) {
+      longPressTriggeredRef.current = null;
+      return;
+    }
+    if (selectionMode) {
+      toggleSelectId(tx.id);
+      return;
+    }
+    onEditTransaction(tx);
+  };
+
+  const handleToggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(visibleIds));
+    }
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedIds.size === 0) return;
+    const idsToDelete = [...selectedIds];
+    setSelectedIds(new Set());
+    onDeleteTransactions(idsToDelete);
+  };
 
   const grouped = useMemo(() => {
     const map = new Map<string, Transaction[]>();
@@ -59,41 +180,90 @@ export const OperationsTab = React.memo(function OperationsTab({
 
   return (
     <section id="view-operations" className="space-y-3">
-      {/* Stage 1: No duplicate calendar button here! Clean filter row only */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {(['all', 'expense', 'income'] as OperationsFilter[]).map((key) => {
-            const active = filter === key;
-            const label =
-              key === 'all'
-                ? dict.all
-                : key === 'expense'
-                  ? dict.filterExpense
-                  : dict.filterIncome;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onChangeFilter(key)}
-                className={`app-pill px-3 py-1.5 text-xs font-extrabold transition-all border ${
-                  active
-                    ? key === 'income'
-                      ? '!bg-emerald-600 text-white !border-emerald-500 shadow-sm'
-                      : key === 'expense'
-                        ? '!bg-rose-600 text-white !border-rose-500 shadow-sm'
-                        : '!bg-indigo-600 text-white !border-indigo-500 shadow-sm'
-                    : 'text-muted hover:opacity-90'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
+      {selectionMode ? (
+        <div
+          data-testid="ops-selection-bar"
+          className="app-surface px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 border border-indigo-500/35"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              data-testid="ops-selection-cancel"
+              onClick={() => setSelectedIds(new Set())}
+              aria-label={pickLang(lang, 'Cancel selection', 'Отменить выбор', 'Скасувати вибір')}
+              className="w-8 h-8 rounded-full app-subsurface flex items-center justify-center text-muted hover:opacity-90 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <span
+              data-testid="ops-selection-count"
+              className="text-xs font-black tabular-nums px-2 py-1 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"
+            >
+              {selectedIds.size}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+            <button
+              type="button"
+              data-testid="ops-select-all-btn"
+              onClick={handleToggleSelectAll}
+              className="app-pill px-3 py-1.5 text-xs font-extrabold border hover:opacity-90 transition-colors"
+            >
+              {allSelected
+                ? pickLang(lang, 'Clear all', 'Снять всё', 'Зняти все')
+                : pickLang(lang, 'Select all', 'Выбрать всё', 'Вибрати все')}
+            </button>
+            <button
+              type="button"
+              data-testid="ops-bulk-delete-btn"
+              onClick={handleBulkDelete}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[var(--radius-pill)] text-xs font-black bg-rose-600 text-white shadow-sm hover:opacity-95 transition-opacity"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{pickLang(lang, 'Delete', 'Удалить', 'Видалити')}</span>
+            </button>
+          </div>
         </div>
-        <div className="app-pill text-xs font-extrabold text-muted px-2.5 py-1 border shrink-0">
-          {visible.length} {dict.records}
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(['all', 'expense', 'income'] as OperationsFilter[]).map((key) => {
+              const active = filter === key;
+              const label =
+                key === 'all'
+                  ? dict.all
+                  : key === 'expense'
+                    ? dict.filterExpense
+                    : dict.filterIncome;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => onChangeFilter(key)}
+                  className={`app-pill px-3 py-1.5 text-xs font-extrabold transition-colors border ${
+                    active
+                      ? key === 'income'
+                        ? '!bg-emerald-600 text-white !border-emerald-500 shadow-sm'
+                        : key === 'expense'
+                          ? '!bg-rose-600 text-white !border-rose-500 shadow-sm'
+                          : '!bg-indigo-600 text-white !border-indigo-500 shadow-sm'
+                      : 'text-muted hover:opacity-90'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            data-testid="ops-record-count"
+            className="app-pill text-xs font-extrabold text-muted px-2.5 py-1 border shrink-0"
+          >
+            {visible.length} {dict.records}
+          </div>
         </div>
-      </div>
+      )}
 
       {grouped.length === 0 ? (
         <div className="app-surface p-8 text-center">
@@ -137,6 +307,7 @@ export const OperationsTab = React.memo(function OperationsTab({
                     const { emoji, label } = extractCategoryEmojiAndText(tx.category, lang);
                     const isInc = tx.type === 'income';
                     const sameCurr = tx.currency === displayCurrency;
+                    const isSelected = selectedIds.has(tx.id);
                     const primaryAmt = sameCurr
                       ? `${isInc ? '+' : '−'}${formatOriginalTxAmount(tx, lang, defaultCurrency)}`
                       : formatMoney(
@@ -150,13 +321,36 @@ export const OperationsTab = React.memo(function OperationsTab({
                     return (
                       <div
                         key={tx.id}
-                        className="app-subsurface px-2.5 py-2 flex items-center justify-between gap-2 transition-transform active:scale-[0.99]"
+                        data-testid="operation-row"
+                        data-tx-id={tx.id}
+                        data-selected={isSelected ? '1' : '0'}
+                        onPointerDown={(e) => handleRowPointerDown(tx.id, e)}
+                        onPointerMove={handleRowPointerMove}
+                        onPointerUp={clearLongPressTimer}
+                        onPointerCancel={clearLongPressTimer}
+                        onPointerLeave={clearLongPressTimer}
+                        onContextMenu={(e) => e.preventDefault()}
+                        className={`app-subsurface px-2.5 py-2 flex items-center justify-between gap-2 select-none transition-colors ${
+                          isSelected ? 'ring-2 ring-indigo-500/80 !bg-indigo-500/10' : ''
+                        }`}
                       >
                         <button
                           type="button"
-                          onClick={() => onEditTransaction(tx)}
+                          onClick={() => handleRowAction(tx)}
                           className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                         >
+                          {selectionMode && (
+                            <span
+                              aria-hidden="true"
+                              className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                                isSelected
+                                  ? 'bg-indigo-600 border-indigo-500 text-white'
+                                  : 'border-slate-400/60 bg-transparent'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                            </span>
+                          )}
                           <span className="w-9 h-9 rounded-xl bg-indigo-500/10 flex items-center justify-center text-base shrink-0">
                             {emoji}
                           </span>
@@ -173,7 +367,7 @@ export const OperationsTab = React.memo(function OperationsTab({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => onEditTransaction(tx)}
+                            onClick={() => handleRowAction(tx)}
                             className="text-right"
                           >
                             <div
@@ -191,14 +385,17 @@ export const OperationsTab = React.memo(function OperationsTab({
                               </div>
                             )}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteTransaction(tx.id)}
-                            aria-label={pickLang(lang, 'Delete transaction', 'Удалить операцию', 'Видалити операцію')}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!selectionMode && (
+                            <button
+                              type="button"
+                              data-single-delete="1"
+                              onClick={() => onDeleteTransaction(tx.id)}
+                              aria-label={pickLang(lang, 'Delete transaction', 'Удалить операцию', 'Видалити операцію')}
+                              className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

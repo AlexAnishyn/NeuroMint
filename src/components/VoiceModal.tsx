@@ -194,7 +194,7 @@ export function VoiceModal({
   return (
     <div
       id="voice-modal"
-      className="fixed inset-0 z-[115] flex items-center justify-center p-3 bg-slate-950/65 backdrop-blur-sm"
+      className="fixed inset-0 z-[115] flex items-center justify-center p-3 bg-slate-950/72"
       role="dialog"
       aria-modal="true"
       aria-label={dict.voiceTitle}
@@ -202,7 +202,7 @@ export function VoiceModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="app-surface w-full max-w-md max-h-[92vh] overflow-y-auto p-4 space-y-3">
+      <div className="app-surface w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-black text-base flex items-center gap-1.5">
             <span>🎤</span>

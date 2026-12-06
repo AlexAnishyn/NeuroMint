@@ -122,7 +122,7 @@ export function UnifiedDatePickerModal({
 
   return (
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center p-3 bg-slate-950/65 backdrop-blur-sm"
+      className="fixed inset-0 z-[130] flex items-center justify-center p-3 bg-slate-950/72"
       role="dialog"
       aria-modal="true"
       aria-label={title || dict.date}

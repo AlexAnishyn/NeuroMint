@@ -247,7 +247,7 @@ export function TransactionModal({
   return (
     <div
       id="tx-modal"
-      className="fixed inset-0 z-[115] flex items-center justify-center p-3 bg-slate-950/65 backdrop-blur-sm"
+      className="fixed inset-0 z-[115] flex items-center justify-center p-3 bg-slate-950/72"
       role="dialog"
       aria-modal="true"
       aria-label={editingTx ? dict.modalEdit : dict.modalNew}
@@ -255,7 +255,7 @@ export function TransactionModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <form onSubmit={handleSubmit} className="app-surface w-full max-w-md max-h-[92vh] overflow-y-auto p-4 space-y-3">
+      <form onSubmit={handleSubmit} className="app-surface w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-black text-base">
             {editingTx ? dict.modalEdit : dict.modalNew}

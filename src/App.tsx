@@ -46,7 +46,13 @@ import type {
 } from './types';
 import { pad2 } from './utils/analyticsMath';
 import { availableCurrenciesForCountry, convertCurrency, formatMoney, toUAH, txAmountUAH } from './utils/currency';
-import { computeAvailableForGoalUAH, computePlanBalanceSummary, getPlanMonth, limitsAreHealthy } from './utils/forecastMath';
+import {
+  computeAvailableForGoalUAH,
+  computePlanBalanceSummary,
+  getPlanMonth,
+  limitsAreHealthy,
+  validateGoalSavedAmount,
+} from './utils/forecastMath';
 import { parseSpreadsheetBuffer, type SmartImportResult } from './utils/smartSpreadsheetParser';
 
 function safeStorageGet(key: string): string | null {
@@ -355,17 +361,17 @@ export default function App() {
 
       const titleEl = brand?.querySelector('#header-app-title') as HTMLElement | null;
       const logoEl = brand?.querySelector('.header-brand-logo') as HTMLElement | null;
-      const logoW = logoEl ? logoEl.offsetWidth : Math.round(28 * (uiScale / 100));
+      const logoW = logoEl ? logoEl.offsetWidth : Math.round(34 * (uiScale / 100));
       if (titleEl && titleEl.offsetWidth > 0) {
         titleNaturalWidthRef.current = titleEl.scrollWidth;
       } else {
-        titleNaturalWidthRef.current = Math.round(96 * (uiScale / 100));
+        titleNaturalWidthRef.current = Math.round(108 * (uiScale / 100));
       }
 
       const cs = window.getComputedStyle(row);
       const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
       const availableW = row.clientWidth - padX;
-      const neededW = logoW + 6 + titleNaturalWidthRef.current + controls.scrollWidth + 8;
+      const neededW = logoW + 4 + titleNaturalWidthRef.current + controls.scrollWidth + 4;
       setHideHeaderTitle(neededW > availableW + 2);
     };
 
@@ -453,10 +459,30 @@ export default function App() {
     );
   };
 
-  const handleDeleteTransaction = (id: string) => {
-    setTransactions((prev) => prev.filter((tx) => tx.id !== id));
-    showToast(pickLang(lang, 'Transaction deleted', 'Операция удалена', 'Операцію видалено'));
-  };
+  const handleDeleteTransaction = useCallback(
+    (id: string) => {
+      setTransactions((prev) => prev.filter((tx) => tx.id !== id));
+      showToast(pickLang(lang, 'Transaction deleted', 'Операция удалена', 'Операцію видалено'));
+    },
+    [lang, showToast]
+  );
+
+  const handleDeleteTransactions = useCallback(
+    (ids: string[]) => {
+      if (!ids.length) return;
+      const idSet = new Set(ids);
+      setTransactions((prev) => prev.filter((tx) => !idSet.has(tx.id)));
+      showToast(
+        pickLang(
+          lang,
+          `Deleted ${ids.length} transaction(s)`,
+          `Удалено операций: ${ids.length}`,
+          `Видалено операцій: ${ids.length}`
+        )
+      );
+    },
+    [lang, showToast]
+  );
 
   const handleApplyVoiceTransactions = (txs: Transaction[]) => {
     setTransactions((prev) => [...txs, ...prev]);
@@ -509,16 +535,18 @@ export default function App() {
     setActiveRangeEnd(null);
   };
 
-  const handleSaveGoal = (goal: SavingsGoal): boolean => {
-    const existing = goals.find((x) => x.id === goal.id);
-    const curr = goal.currency || defaultCurrency;
-    const prevSavedUAH = existing
-      ? toUAH(Math.max(0, Number(existing.saved) || 0), existing.currency || defaultCurrency, rates)
-      : 0;
-    const nextSavedUAH = toUAH(Math.max(0, Number(goal.saved) || 0), curr, rates);
-
-    // Internal balance counter: allow decreases freely; cap increases to unallocated net balance
-    if (nextSavedUAH > prevSavedUAH + 0.5) {
+  const handleSaveGoal = useCallback(
+    (goal: SavingsGoal): boolean => {
+      const existing = goals.find((x) => x.id === goal.id);
+      const curr = goal.currency || defaultCurrency;
+      const prevSavedInGoalCurr = existing
+        ? convertCurrency(
+            Math.max(0, Number(existing.saved) || 0),
+            existing.currency || defaultCurrency,
+            curr,
+            rates
+          )
+        : 0;
       const maxForGoalUAH = computeAvailableForGoalUAH(
         transactions,
         goals,
@@ -526,74 +554,123 @@ export default function App() {
         rates,
         goal.id
       );
-      if (nextSavedUAH > maxForGoalUAH + 0.5) {
-        showToast(
-          pickLang(
-            lang,
-            `Not enough balance for goal (available: ${formatMoney(maxForGoalUAH, lang, displayCurrency, rates, false)})`,
-            `Недостаточно средств на балансе для цели (доступно: ${formatMoney(maxForGoalUAH, lang, displayCurrency, rates, false)})`,
-            `Недостатньо коштів на балансі для цілі (доступно: ${formatMoney(maxForGoalUAH, lang, displayCurrency, rates, false)})`
-          )
-        );
+
+      const check = validateGoalSavedAmount(
+        Number(goal.target) || 0,
+        Number(goal.saved) || 0,
+        prevSavedInGoalCurr,
+        curr,
+        maxForGoalUAH,
+        rates
+      );
+
+      if (!check.ok) {
+        if (check.reason === 'exceeds_target') {
+          showToast(
+            pickLang(
+              lang,
+              'Saved amount cannot exceed the goal target',
+              'Сумма накопления не может превышать целевую сумму',
+              'Сума накопичення не може перевищувати цільову суму'
+            )
+          );
+          return false;
+        }
+        if (check.reason === 'exceeds_balance') {
+          showToast(
+            pickLang(
+              lang,
+              `Not enough balance for goal (available: ${formatMoney(check.availableBalanceUAH, lang, displayCurrency, rates, false)})`,
+              `Недостаточно средств на балансе для цели (доступно: ${formatMoney(check.availableBalanceUAH, lang, displayCurrency, rates, false)})`,
+              `Недостатньо коштів на балансі для цілі (доступно: ${formatMoney(check.availableBalanceUAH, lang, displayCurrency, rates, false)})`
+            )
+          );
+          return false;
+        }
         return false;
       }
-    }
 
-    setGoals((prev) => {
-      const exists = prev.some((x) => x.id === goal.id);
-      return exists ? prev.map((x) => (x.id === goal.id ? goal : x)) : [...prev, goal];
-    });
-    showToast(pickLang(lang, 'Goal saved', 'Цель сохранена', 'Ціль збережено'));
-    return true;
-  };
+      setGoals((prev) => {
+        const exists = prev.some((x) => x.id === goal.id);
+        return exists ? prev.map((x) => (x.id === goal.id ? goal : x)) : [...prev, goal];
+      });
+      showToast(pickLang(lang, 'Goal saved', 'Цель сохранена', 'Ціль збережено'));
+      return true;
+    },
+    [goals, defaultCurrency, rates, transactions, lang, displayCurrency, showToast]
+  );
 
-  const handleDeleteGoal = (id: string) => {
-    setGoals((prev) => prev.filter((x) => x.id !== id));
-    showToast(pickLang(lang, 'Goal removed', 'Цель удалена', 'Ціль видалено'));
-  };
+  const handleDeleteGoal = useCallback(
+    (id: string) => {
+      setGoals((prev) => prev.filter((x) => x.id !== id));
+      showToast(pickLang(lang, 'Goal removed', 'Цель удалена', 'Ціль видалено'));
+    },
+    [lang, showToast]
+  );
 
-  const handleTopUpGoal = (goalId: string, amountInDisplayCurr: number) => {
-    const goal = goals.find((g) => g.id === goalId);
-    if (!goal || amountInDisplayCurr <= 0) return;
-    const goalCurr = goal.currency || defaultCurrency;
-    const addUAH = toUAH(amountInDisplayCurr, displayCurrency, rates);
-    const addedInGoalCurr =
-      Math.round(convertCurrency(amountInDisplayCurr, displayCurrency, goalCurr, rates) * 100) / 100;
-    const curSavedUAH = toUAH(Math.max(0, Number(goal.saved) || 0), goalCurr, rates);
-    const maxForGoalUAH = computeAvailableForGoalUAH(
-      transactions,
-      goals,
-      defaultCurrency,
-      rates,
-      goal.id
-    );
-    const remainingRoomUAH = Math.max(0, maxForGoalUAH - curSavedUAH);
-
-    // Internal balance check ONLY — never creates or mutates transactions / visible balance
-    if (addUAH > remainingRoomUAH + 0.5) {
-      showToast(
-        pickLang(
-          lang,
-          `Not enough free balance (available: ${formatMoney(remainingRoomUAH, lang, displayCurrency, rates, false)})`,
-          `Недостаточно средств на балансе (доступно: ${formatMoney(remainingRoomUAH, lang, displayCurrency, rates, false)})`,
-          `Недостатньо коштів на балансі (доступно: ${formatMoney(remainingRoomUAH, lang, displayCurrency, rates, false)})`
-        )
+  const handleTopUpGoal = useCallback(
+    (goalId: string, amountInDisplayCurr: number): boolean => {
+      const goal = goals.find((g) => g.id === goalId);
+      if (!goal || amountInDisplayCurr <= 0) return false;
+      const goalCurr = goal.currency || defaultCurrency;
+      const addedInGoalCurr =
+        Math.round(convertCurrency(amountInDisplayCurr, displayCurrency, goalCurr, rates) * 100) / 100;
+      const prevSavedInGoalCurr = Math.max(0, Number(goal.saved) || 0);
+      const nextSavedInGoalCurr = Math.round((prevSavedInGoalCurr + addedInGoalCurr) * 100) / 100;
+      const maxForGoalUAH = computeAvailableForGoalUAH(
+        transactions,
+        goals,
+        defaultCurrency,
+        rates,
+        goal.id
       );
-      return;
-    }
 
-    setGoals((prev) =>
-      prev.map((g) =>
-        g.id === goalId
-          ? {
-              ...g,
-              saved: Math.round(((Number(g.saved) || 0) + addedInGoalCurr) * 100) / 100,
-            }
-          : g
-      )
-    );
-    showToast(pickLang(lang, 'Goal topped up', 'Цель пополнена', 'Ціль поповнено'));
-  };
+      const check = validateGoalSavedAmount(
+        Number(goal.target) || 0,
+        nextSavedInGoalCurr,
+        prevSavedInGoalCurr,
+        goalCurr,
+        maxForGoalUAH,
+        rates
+      );
+
+      if (!check.ok) {
+        if (check.reason === 'exceeds_target') {
+          const remUAH = toUAH(check.remainingToTargetInCurr, goalCurr, rates);
+          showToast(
+            pickLang(
+              lang,
+              `Cannot exceed goal target (left: ${formatMoney(remUAH, lang, displayCurrency, rates, false)})`,
+              `Нельзя добавить больше целевой суммы (осталось: ${formatMoney(remUAH, lang, displayCurrency, rates, false)})`,
+              `Не можна додати більше цільової суми (залишилось: ${formatMoney(remUAH, lang, displayCurrency, rates, false)})`
+            )
+          );
+          return false;
+        }
+        if (check.reason === 'exceeds_balance') {
+          const curSavedUAH = toUAH(prevSavedInGoalCurr, goalCurr, rates);
+          const remainingRoomUAH = Math.max(0, maxForGoalUAH - curSavedUAH);
+          showToast(
+            pickLang(
+              lang,
+              `Not enough free balance (available: ${formatMoney(remainingRoomUAH, lang, displayCurrency, rates, false)})`,
+              `Недостаточно средств на балансе (доступно: ${formatMoney(remainingRoomUAH, lang, displayCurrency, rates, false)})`,
+              `Недостатньо коштів на балансі (доступно: ${formatMoney(remainingRoomUAH, lang, displayCurrency, rates, false)})`
+            )
+          );
+          return false;
+        }
+        return false;
+      }
+
+      setGoals((prev) =>
+        prev.map((g) => (g.id === goalId ? { ...g, saved: nextSavedInGoalCurr } : g))
+      );
+      showToast(pickLang(lang, 'Goal topped up', 'Цель пополнена', 'Ціль поповнено'));
+      return true;
+    },
+    [goals, defaultCurrency, displayCurrency, rates, transactions, lang, showToast]
+  );
 
   const getExportJsonString = useCallback(() => {
     const payload = {
@@ -834,12 +911,12 @@ export default function App() {
       >
         <div
           ref={headerRowRef}
-          className="max-w-lg mx-auto px-2.5 flex items-center justify-between gap-1.5"
+          className="max-w-lg mx-auto px-2 flex items-center justify-between gap-1"
         >
           <div
             ref={headerBrandRef}
             data-testid="header-brand-wrap"
-            className="flex items-center gap-1.5 shrink-0"
+            className="flex items-center gap-1 shrink-0"
           >
             <NeuroMintLogo className="header-brand-logo drop-shadow-[0_1px_2px_rgba(4,13,22,0.35)]" />
             <h1 id="header-app-title" className="tracking-wide whitespace-nowrap">
@@ -868,7 +945,13 @@ export default function App() {
                 className="flex items-center font-extrabold hover:opacity-85 min-w-0"
               >
                 <span aria-hidden="true" className="shrink-0">📅</span>
-                <span id="top-period-label" className="whitespace-nowrap">{periodLabel}</span>
+                <span
+                  id="top-period-label"
+                  data-range={activeRangeStart && activeRangeEnd && activeRangeStart !== activeRangeEnd ? '1' : undefined}
+                  className="whitespace-nowrap"
+                >
+                  {periodLabel}
+                </span>
               </button>
               <button
                 type="button"
@@ -982,6 +1065,7 @@ export default function App() {
                 setTxModalState({ open: true, editing: tx, initialType: tx.type })
               }
               onDeleteTransaction={handleDeleteTransaction}
+              onDeleteTransactions={handleDeleteTransactions}
             />
           )}
 

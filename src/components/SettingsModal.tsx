@@ -91,7 +91,7 @@ function layoutLabel(layout: SmartImportResult['detectedLayout'], lang: LangCode
   }
 }
 
-export function SettingsModal({
+export const SettingsModal = React.memo(function SettingsModal({
   open,
   lang,
   countryId,
@@ -200,7 +200,7 @@ export function SettingsModal({
   return (
     <div
       id="settings-modal"
-      className="fixed inset-0 z-[115] flex items-center justify-center p-3 bg-slate-950/65 backdrop-blur-sm"
+      className="fixed inset-0 z-[115] flex items-center justify-center p-3 bg-slate-950/72"
       role="dialog"
       aria-modal="true"
       aria-label={dict.settings}
@@ -208,7 +208,7 @@ export function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="app-surface w-full max-w-md max-h-[92vh] overflow-y-auto p-4 space-y-3.5">
+      <div className="app-surface w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain [contain:layout_paint] p-4 space-y-3.5">
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-black text-base truncate">⚙️ {dict.settings}</h2>
@@ -261,7 +261,7 @@ export function SettingsModal({
                     type="button"
                     data-lang-option={code}
                     onClick={() => onChangeLang(code)}
-                    className={`py-2 px-2 rounded-[var(--radius-sub)] text-xs font-extrabold border truncate transition-all ${
+                    className={`py-2 px-2 rounded-[var(--radius-sub)] text-xs font-extrabold border truncate transition-colors ${
                       lang === code
                         ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
                         : 'app-subsurface hover:opacity-90'
@@ -297,7 +297,7 @@ export function SettingsModal({
                 key={c}
                 type="button"
                 onClick={() => onChangeDefaultCurrency(c)}
-                className={`py-2 rounded-[var(--radius-sub)] text-xs font-black border transition-all ${
+                className={`py-2 rounded-[var(--radius-sub)] text-xs font-black border transition-colors ${
                   defaultCurrency === c
                     ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
                     : 'app-subsurface hover:opacity-90'
@@ -362,15 +362,16 @@ export function SettingsModal({
                   data-testid={`style-card-${st.id}`}
                   onClick={() => onChangeUiStyle(st.id)}
                   style={{ background: art.fallback }}
-                  className={`style-card-btn group relative overflow-hidden h-[72px] w-full p-0 text-left transition-all ${
+                  className={`style-card-btn relative overflow-hidden h-[72px] w-full p-0 text-left transition-colors ${
                     isActive ? 'active' : ''
                   }`}
                 >
                   <img
                     src={art.bg}
                     alt={st.label}
+                    decoding="async"
                     referrerPolicy="no-referrer"
-                    className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="absolute inset-0 w-full h-full object-cover"
                   />
                   <div
                     aria-hidden="true"
@@ -559,4 +560,4 @@ export function SettingsModal({
       </div>
     </div>
   );
-}
+});

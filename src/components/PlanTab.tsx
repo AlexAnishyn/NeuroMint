@@ -9,7 +9,7 @@ import type {
   SavingsGoal,
   Transaction,
 } from '../types';
-import { formatMoney, toUAH } from '../utils/currency';
+import { convertCurrency, formatMoney, toUAH } from '../utils/currency';
 import {
   buildForecastVisualModel,
   evaluateGoalStatus,
@@ -38,7 +38,7 @@ export interface PlanTabProps {
   onEditLimit: (lim: CategoryLimit) => void;
   onAddGoal: () => void;
   onEditGoal: (goal: SavingsGoal) => void;
-  onTopUpGoal: (goalId: string, amountInDisplayCurr: number) => void;
+  onTopUpGoal: (goalId: string, amountInDisplayCurr: number) => boolean;
 }
 
 function toneStyles(tone: MetricTone): {
@@ -175,6 +175,189 @@ function ForecastMetricEmblem({
   );
 }
 
+interface GoalCardItemProps {
+  goal: SavingsGoal;
+  allGoals: SavingsGoal[];
+  transactions: Transaction[];
+  lang: LangCode;
+  displayCurrency: CurrencyCode;
+  defaultCurrency: CurrencyCode;
+  rates: ExchangeRates;
+  onEditGoal: (goal: SavingsGoal) => void;
+  onTopUpGoal: (goalId: string, amountInDisplayCurr: number) => boolean;
+}
+
+const GoalCardItem = React.memo(function GoalCardItem({
+  goal,
+  allGoals,
+  transactions,
+  lang,
+  displayCurrency,
+  defaultCurrency,
+  rates,
+  onEditGoal,
+  onTopUpGoal,
+}: GoalCardItemProps) {
+  const [draftVal, setDraftVal] = useState('');
+
+  const status = useMemo(
+    () => evaluateGoalStatus(goal, transactions, defaultCurrency, rates, undefined, allGoals),
+    [goal, transactions, defaultCurrency, rates, allGoals]
+  );
+
+  const isSuccess = status.state === 'collected';
+  const isOverdue = status.state === 'overdue';
+  const remainingInDisplayCurr = useMemo(() => {
+    const remUAH = Math.max(0, status.targetUAH - status.savedUAH);
+    return Math.round(convertCurrency(remUAH, 'UAH', displayCurrency, rates) * 100) / 100;
+  }, [status.targetUAH, status.savedUAH, displayCurrency, rates]);
+
+  const submitTopUp = () => {
+    const n = parseFloat(draftVal.replace(',', '.'));
+    if (!n || n <= 0) return;
+    const ok = onTopUpGoal(goal.id, n);
+    if (ok) setDraftVal('');
+  };
+
+  return (
+    <div
+      data-testid={`goal-card-${status.state}`}
+      className={`app-subsurface p-3 space-y-2.5 ${
+        isSuccess ? 'goal-card-success' : isOverdue ? 'goal-card-overdue' : ''
+      }`}
+    >
+      {isSuccess && (
+        <>
+          <span className="goal-sparkle-dot text-amber-400" style={{ left: '12%', bottom: '12%', animationDelay: '0s' }}>✦</span>
+          <span className="goal-sparkle-dot text-emerald-400" style={{ left: '46%', bottom: '10%', animationDelay: '0.7s' }}>★</span>
+          <span className="goal-sparkle-dot text-yellow-300" style={{ left: '78%', bottom: '14%', animationDelay: '1.3s' }}>✦</span>
+        </>
+      )}
+
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 space-y-1">
+          <div className="font-black text-sm leading-snug break-words flex items-center gap-1.5 flex-wrap">
+            <span>{goal.name}</span>
+            {isSuccess && (
+              <span className="goal-trophy-badge px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">
+                🏆 {pickLang(lang, 'Achieved!', 'Цель достигнута!', 'Ціль досягнута!')}
+              </span>
+            )}
+            {isOverdue && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40">
+                <span className="goal-hourglass-icon">⏳</span>
+                <span>
+                  {pickLang(
+                    lang,
+                    `Missed by ${Math.abs(status.daysRemaining || 0)}d`,
+                    `Просрочено · ${Math.abs(status.daysRemaining || 0)} дн.`,
+                    `Прострочено · ${Math.abs(status.daysRemaining || 0)} дн.`
+                  )}
+                </span>
+              </span>
+            )}
+          </div>
+
+          {goal.deadline && (
+            <div className="inline-flex items-center gap-1 text-[11px] font-bold text-muted">
+              <CalendarIcon className="w-3 h-3 shrink-0" />
+              <span>{formatIsoDateFriendly(goal.deadline, lang)}</span>
+              {!isSuccess && !isOverdue && status.daysRemaining !== null && (
+                <span className="opacity-80">
+                  ·{' '}
+                  {status.daysRemaining === 0
+                    ? pickLang(lang, 'today', 'сегодня', 'сьогодні')
+                    : pickLang(
+                        lang,
+                        `${status.daysRemaining}d left`,
+                        `осталось ${status.daysRemaining} дн.`,
+                        `залишилось ${status.daysRemaining} дн.`
+                      )}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onEditGoal(goal)}
+          aria-label={pickLang(lang, 'Edit goal', 'Редактировать цель', 'Редагувати ціль')}
+          className="w-7 h-7 rounded-lg app-subsurface flex items-center justify-center text-muted hover:text-indigo-500 shrink-0"
+        >
+          <Pencil className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-baseline justify-between gap-2 flex-wrap">
+          <span className="plan-figure tabular-nums">
+            {formatMoney(status.savedUAH, lang, displayCurrency, rates, false)}
+            <span className="text-xs font-bold text-muted">
+              {' '}
+              / {formatMoney(status.targetUAH, lang, displayCurrency, rates, false)}
+            </span>
+          </span>
+          <span
+            className={`text-xs font-black tabular-nums ${
+              isSuccess
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : isOverdue
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-indigo-600 dark:text-indigo-300'
+            }`}
+          >
+            {Math.round(status.pct)}%
+          </span>
+        </div>
+
+        <div className="plan-meter">
+          <span
+            className={isOverdue ? 'goal-overdue-bar' : ''}
+            style={{
+              width: `${Math.max(isOverdue ? 8 : 2, status.pct)}%`,
+              background: isSuccess
+                ? 'linear-gradient(90deg, #10b981 0%, #34d399 55%, #facc15 100%)'
+                : isOverdue
+                  ? undefined
+                  : 'linear-gradient(90deg, #4f46e5, #14b8a6)',
+            }}
+          />
+        </div>
+      </div>
+
+      {!isSuccess && (
+        <div className="flex items-center gap-2 pt-0.5">
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            max={remainingInDisplayCurr > 0 ? remainingInDisplayCurr : undefined}
+            step="any"
+            value={draftVal}
+            onChange={(e) => setDraftVal(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submitTopUp();
+            }}
+            placeholder={`+ ${displayCurrency}`}
+            data-testid="goal-topup-input"
+            aria-label={pickLang(lang, 'Top up amount', 'Сумма пополнения', 'Сума поповнення')}
+            className="app-input flex-1 min-w-0 px-2.5 py-1.5 text-xs font-extrabold tabular-nums"
+          />
+          <button
+            type="button"
+            data-testid="goal-topup-submit"
+            onClick={submitTopUp}
+            className="px-3 py-1.5 rounded-xl text-xs font-black bg-emerald-600 text-white shadow-sm hover:opacity-95 shrink-0 transition-transform active:scale-95"
+          >
+            +
+          </button>
+        </div>
+      )}
+    </div>
+  );
+});
+
 export const PlanTab = React.memo(function PlanTab({
   lang,
   displayCurrency,
@@ -195,7 +378,6 @@ export const PlanTab = React.memo(function PlanTab({
   onTopUpGoal,
 }: PlanTabProps) {
   const [activeHelpId, setActiveHelpId] = useState<ForecastMetricCard['id'] | null>(null);
-  const [topUpDrafts, setTopUpDrafts] = useState<Record<string, string>>({});
 
   const planMonth = useMemo(
     () => getPlanMonth(activeYear, activeMonth, activeRangeStart, activeRangeEnd, isAllTime),
@@ -244,7 +426,7 @@ export const PlanTab = React.memo(function PlanTab({
             return (
               <div
                 key={metric.id}
-                className={`app-subsurface p-3 flex flex-col justify-between gap-2 min-w-0 transition-all ${st.border} ${st.bgTint} ${
+                className={`app-subsurface p-3 flex flex-col justify-between gap-2 min-w-0 transition-colors ${st.border} ${st.bgTint} ${
                   isSelected ? 'ring-2 ring-indigo-500/70' : ''
                 }`}
               >
@@ -428,161 +610,20 @@ export const PlanTab = React.memo(function PlanTab({
           </div>
         ) : (
           <div className="space-y-2.5">
-            {goals.map((goal) => {
-              const status = evaluateGoalStatus(goal, transactions, defaultCurrency, rates, undefined, goals);
-              const isSuccess = status.state === 'collected';
-              const isOverdue = status.state === 'overdue';
-              const draftVal = topUpDrafts[goal.id] || '';
-
-              const submitTopUp = () => {
-                const n = parseFloat(draftVal.replace(',', '.'));
-                if (!n || n <= 0) return;
-                onTopUpGoal(goal.id, n);
-                setTopUpDrafts((prev) => ({ ...prev, [goal.id]: '' }));
-              };
-
-              return (
-                <div
-                  key={goal.id}
-                  data-testid={`goal-card-${status.state}`}
-                  className={`app-subsurface p-3 space-y-2.5 ${
-                    isSuccess ? 'goal-card-success' : isOverdue ? 'goal-card-overdue' : ''
-                  }`}
-                >
-                  {/* Floating celebratory sparkles on achieved goal */}
-                  {isSuccess && (
-                    <>
-                      <span className="goal-sparkle-dot text-amber-400" style={{ left: '12%', bottom: '12%', animationDelay: '0s' }}>✦</span>
-                      <span className="goal-sparkle-dot text-emerald-400" style={{ left: '46%', bottom: '10%', animationDelay: '0.7s' }}>★</span>
-                      <span className="goal-sparkle-dot text-yellow-300" style={{ left: '78%', bottom: '14%', animationDelay: '1.3s' }}>✦</span>
-                    </>
-                  )}
-
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-1">
-                      <div className="font-black text-sm leading-snug break-words flex items-center gap-1.5 flex-wrap">
-                        <span>{goal.name}</span>
-                        {isSuccess && (
-                          <span className="goal-trophy-badge px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">
-                            🏆 {pickLang(lang, 'Achieved!', 'Цель достигнута!', 'Ціль досягнута!')}
-                          </span>
-                        )}
-                        {isOverdue && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40">
-                            <span className="goal-hourglass-icon">⏳</span>
-                            <span>
-                              {pickLang(
-                                lang,
-                                `Missed by ${Math.abs(status.daysRemaining || 0)}d`,
-                                `Просрочено · ${Math.abs(status.daysRemaining || 0)} дн.`,
-                                `Прострочено · ${Math.abs(status.daysRemaining || 0)} дн.`
-                              )}
-                            </span>
-                          </span>
-                        )}
-                      </div>
-
-                      {goal.deadline && (
-                        <div className="inline-flex items-center gap-1 text-[11px] font-bold text-muted">
-                          <CalendarIcon className="w-3 h-3 shrink-0" />
-                          <span>{formatIsoDateFriendly(goal.deadline, lang)}</span>
-                          {!isSuccess && !isOverdue && status.daysRemaining !== null && (
-                            <span className="opacity-80">
-                              ·{' '}
-                              {status.daysRemaining === 0
-                                ? pickLang(lang, 'today', 'сегодня', 'сьогодні')
-                                : pickLang(
-                                    lang,
-                                    `${status.daysRemaining}d left`,
-                                    `осталось ${status.daysRemaining} дн.`,
-                                    `залишилось ${status.daysRemaining} дн.`
-                                  )}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onEditGoal(goal)}
-                      aria-label={pickLang(lang, 'Edit goal', 'Редактировать цель', 'Редагувати ціль')}
-                      className="w-7 h-7 rounded-lg app-subsurface flex items-center justify-center text-muted hover:text-indigo-500 shrink-0"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Clean numeric progress & meter */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                      <span className="plan-figure tabular-nums">
-                        {formatMoney(status.savedUAH, lang, displayCurrency, rates, false)}
-                        <span className="text-xs font-bold text-muted">
-                          {' '}
-                          / {formatMoney(status.targetUAH, lang, displayCurrency, rates, false)}
-                        </span>
-                      </span>
-                      <span
-                        className={`text-xs font-black tabular-nums ${
-                          isSuccess
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : isOverdue
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-indigo-600 dark:text-indigo-300'
-                        }`}
-                      >
-                        {Math.round(status.pct)}%
-                      </span>
-                    </div>
-
-                    <div className="plan-meter">
-                      <span
-                        className={isOverdue ? 'goal-overdue-bar' : ''}
-                        style={{
-                          width: `${Math.max(isOverdue ? 8 : 2, status.pct)}%`,
-                          background: isSuccess
-                            ? 'linear-gradient(90deg, #10b981 0%, #34d399 55%, #facc15 100%)'
-                            : isOverdue
-                              ? undefined
-                              : 'linear-gradient(90deg, #4f46e5, #14b8a6)',
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Compact quick top-up row (no clutter text!) */}
-                  {!isSuccess && (
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        step="any"
-                        value={draftVal}
-                        onChange={(e) =>
-                          setTopUpDrafts((prev) => ({ ...prev, [goal.id]: e.target.value }))
-                        }
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') submitTopUp();
-                        }}
-                        placeholder={`+ ${displayCurrency}`}
-                        data-testid="goal-topup-input"
-                        aria-label={pickLang(lang, 'Top up amount', 'Сумма пополнения', 'Сума поповнення')}
-                        className="app-input flex-1 min-w-0 px-2.5 py-1.5 text-xs font-extrabold tabular-nums"
-                      />
-                      <button
-                        type="button"
-                        onClick={submitTopUp}
-                        className="px-3 py-1.5 rounded-xl text-xs font-black bg-emerald-600 text-white shadow-sm hover:opacity-95 shrink-0 transition-transform active:scale-95"
-                      >
-                        +
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {goals.map((goal) => (
+              <GoalCardItem
+                key={goal.id}
+                goal={goal}
+                allGoals={goals}
+                transactions={transactions}
+                lang={lang}
+                displayCurrency={displayCurrency}
+                defaultCurrency={defaultCurrency}
+                rates={rates}
+                onEditGoal={onEditGoal}
+                onTopUpGoal={onTopUpGoal}
+              />
+            ))}
           </div>
         )}
       </div>

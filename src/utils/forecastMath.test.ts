@@ -8,6 +8,7 @@ import {
   computeAvailableForGoalUAH,
   computePlanBalanceSummary,
   evaluateGoalStatus,
+  validateGoalSavedAmount,
 } from './forecastMath';
 
 const RATES = { USD: 41.5, EUR: 45.2, RUB: 0.47 };
@@ -138,4 +139,25 @@ test('computePlanBalanceSummary mirrors default period balance, adjusts by goals
   // Forecast depends strictly on default transactions and never changes due to goals
   const forecastAfter = buildForecastVisualModel(TX, 2026, 10, 'ru', 'UAH', RATES, now);
   assert.deepEqual(forecastAfter, forecastBefore);
+});
+
+test('validateGoalSavedAmount rejects amounts above goal target and above available balance', () => {
+  // Exceeds target (target 10000, trying to set 12000 even when 50000 balance is available)
+  const overTarget = validateGoalSavedAmount(10000, 12000, 5000, 'UAH', 50000, RATES);
+  assert.equal(overTarget.ok, false);
+  assert.equal(overTarget.reason, 'exceeds_target');
+  assert.equal(overTarget.remainingToTargetInCurr, 5000);
+
+  // Exact target is allowed
+  const exactTarget = validateGoalSavedAmount(10000, 10000, 5000, 'UAH', 50000, RATES);
+  assert.equal(exactTarget.ok, true);
+
+  // Within target but exceeds available balance
+  const overBalance = validateGoalSavedAmount(30000, 25000, 0, 'UAH', 15000, RATES);
+  assert.equal(overBalance.ok, false);
+  assert.equal(overBalance.reason, 'exceeds_balance');
+
+  // Decreasing saved amount is always allowed as long as <= target
+  const decrease = validateGoalSavedAmount(30000, 10000, 20000, 'UAH', 5000, RATES);
+  assert.equal(decrease.ok, true);
 });

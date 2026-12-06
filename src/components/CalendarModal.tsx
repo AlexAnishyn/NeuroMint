@@ -176,7 +176,7 @@ export function CalendarModal({
   return (
     <div
       id="calendar-modal"
-      className="fixed inset-0 z-[110] flex items-center justify-center p-3 bg-slate-950/65 backdrop-blur-sm"
+      className="fixed inset-0 z-[110] flex items-center justify-center p-3 bg-slate-950/72"
       role="dialog"
       aria-modal="true"
       aria-label={dict.calTitle}
@@ -184,7 +184,7 @@ export function CalendarModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="themed-modal-card w-full max-w-md max-h-[92vh] overflow-y-auto p-4 relative shadow-2xl">
+      <div className="themed-modal-card w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain p-4 relative shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 mb-3">
           <h2 className="font-black text-sm uppercase tracking-wider truncate">

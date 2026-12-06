@@ -22,7 +22,7 @@ export interface PlanEditorModalProps {
   onClose: () => void;
 }
 
-export function PlanEditorModal({
+export const PlanEditorModal = React.memo(function PlanEditorModal({
   target,
   lang,
   defaultCurrency,
@@ -67,6 +67,9 @@ export function PlanEditorModal({
 
   const isLimit = target.kind === 'limit';
   const existing = target.existing;
+  const parsedTarget = parseFloat(goalTarget.replace(',', '.')) || 0;
+  const parsedSaved = Math.max(0, parseFloat(goalSaved.replace(',', '.')) || 0);
+  const exceedsTarget = !isLimit && parsedTarget > 0 && parsedSaved > parsedTarget + 0.005;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,9 +85,9 @@ export function PlanEditorModal({
       });
       onClose();
     } else {
-      const tgt = parseFloat(goalTarget.replace(',', '.'));
-      const svd = Math.max(0, parseFloat(goalSaved.replace(',', '.')) || 0);
-      if (!goalName.trim() || !tgt || tgt <= 0) return;
+      const tgt = parsedTarget;
+      const svd = parsedSaved;
+      if (!goalName.trim() || !tgt || tgt <= 0 || svd > tgt + 0.005) return;
       const exGoal = existing as SavingsGoal | undefined;
       const ok = onSaveGoal({
         id: exGoal?.id || `goal_${Date.now()}`,
@@ -101,14 +104,14 @@ export function PlanEditorModal({
 
   return (
     <div
-      className="fixed inset-0 z-[115] flex items-center justify-center p-3 bg-slate-950/65 backdrop-blur-sm"
+      className="fixed inset-0 z-[115] flex items-center justify-center p-3 bg-slate-950/72"
       role="dialog"
       aria-modal="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <form onSubmit={handleSubmit} className="app-surface w-full max-w-sm p-4 space-y-3">
+      <form onSubmit={handleSubmit} className="app-surface w-full max-w-sm max-h-[92vh] overflow-y-auto overscroll-contain p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-black text-base">
             {isLimit
@@ -237,6 +240,7 @@ export function PlanEditorModal({
                   required
                   min="1"
                   step="any"
+                  data-testid="goal-target-input"
                   value={goalTarget}
                   onChange={(e) => setGoalTarget(e.target.value)}
                   placeholder="50000"
@@ -269,11 +273,28 @@ export function PlanEditorModal({
                 type="number"
                 inputMode="decimal"
                 min="0"
+                max={parsedTarget > 0 ? parsedTarget : undefined}
                 step="any"
+                data-testid="goal-saved-input"
                 value={goalSaved}
                 onChange={(e) => setGoalSaved(e.target.value)}
-                className="app-input w-full px-3 py-2 text-sm font-black tabular-nums"
+                className={`app-input w-full px-3 py-2 text-sm font-black tabular-nums ${
+                  exceedsTarget ? '!border-rose-500 ring-1 ring-rose-500/40' : ''
+                }`}
               />
+              {exceedsTarget && (
+                <p
+                  data-testid="goal-exceeds-target-error"
+                  className="mt-1.5 text-[11px] font-extrabold text-rose-600 dark:text-rose-400 break-words leading-snug"
+                >
+                  {pickLang(
+                    lang,
+                    'Saved amount cannot exceed the goal target',
+                    'Сумма накопления не может превышать целевую сумму',
+                    'Сума накопичення не може перевищувати цільову суму'
+                  )}
+                </p>
+              )}
             </div>
 
             <div>
@@ -323,7 +344,9 @@ export function PlanEditorModal({
           )}
           <button
             type="submit"
-            className="flex-1 py-2.5 px-4 rounded-xl text-xs font-black text-white bg-indigo-600 shadow-md hover:opacity-95"
+            data-testid="plan-editor-submit"
+            disabled={exceedsTarget}
+            className="flex-1 py-2.5 px-4 rounded-xl text-xs font-black text-white bg-indigo-600 shadow-md hover:opacity-95 disabled:opacity-45 disabled:cursor-not-allowed"
           >
             {pickLang(lang, 'Save', 'Сохранить', 'Зберегти')}
           </button>
@@ -331,4 +354,4 @@ export function PlanEditorModal({
       </form>
     </div>
   );
-}
+});

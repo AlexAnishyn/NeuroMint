@@ -405,6 +405,68 @@ export function computePlanBalanceSummary(
   };
 }
 
+export interface GoalValidationResult {
+  ok: boolean;
+  reason?: 'invalid_target' | 'exceeds_target' | 'exceeds_balance';
+  remainingToTargetInCurr: number;
+  availableBalanceUAH: number;
+}
+
+/**
+ * Validates that a goal's saved amount never exceeds its target amount, and that any
+ * increase above prevSavedUAH fits within available unallocated balance.
+ */
+export function validateGoalSavedAmount(
+  targetInCurr: number,
+  nextSavedInCurr: number,
+  prevSavedInCurr: number,
+  goalCurrency: CurrencyCode,
+  availableForGoalUAH: number,
+  rates: ExchangeRates
+): GoalValidationResult {
+  const safeTarget = Number(targetInCurr) || 0;
+  const safeNext = Math.max(0, Number(nextSavedInCurr) || 0);
+  const safePrev = Math.max(0, Number(prevSavedInCurr) || 0);
+  const remainingToTargetInCurr = Math.max(0, Math.round((safeTarget - safePrev) * 100) / 100);
+
+  if (safeTarget <= 0) {
+    return {
+      ok: false,
+      reason: 'invalid_target',
+      remainingToTargetInCurr: 0,
+      availableBalanceUAH: Math.max(0, availableForGoalUAH),
+    };
+  }
+
+  // Never allow saved amount to exceed the goal's target amount
+  if (safeNext > safeTarget + 0.005) {
+    return {
+      ok: false,
+      reason: 'exceeds_target',
+      remainingToTargetInCurr,
+      availableBalanceUAH: Math.max(0, availableForGoalUAH),
+    };
+  }
+
+  // Allow decreases freely; cap increases to available unallocated net balance
+  const prevUAH = toUAH(safePrev, goalCurrency, rates);
+  const nextUAH = toUAH(safeNext, goalCurrency, rates);
+  if (nextUAH > prevUAH + 0.5 && nextUAH > availableForGoalUAH + 0.5) {
+    return {
+      ok: false,
+      reason: 'exceeds_balance',
+      remainingToTargetInCurr,
+      availableBalanceUAH: Math.max(0, availableForGoalUAH),
+    };
+  }
+
+  return {
+    ok: true,
+    remainingToTargetInCurr,
+    availableBalanceUAH: Math.max(0, availableForGoalUAH),
+  };
+}
+
 export function evaluateGoalStatus(
   goal: SavingsGoal,
   transactions: Transaction[],
