@@ -6,6 +6,7 @@ import {
   buildForecastVisualModel,
   computeAllocatedGoalsUAH,
   computeAvailableForGoalUAH,
+  computePlanBalanceSummary,
   evaluateGoalStatus,
 } from './forecastMath';
 
@@ -98,4 +99,43 @@ test('evaluateGoalStatus detects collected, overdue, and in_progress using inter
     booked: 0,
   };
   assert.equal(evaluateGoalStatus(activeGoal, TX, 'UAH', RATES, now, [activeGoal]).state, 'in_progress');
+});
+
+test('computePlanBalanceSummary mirrors default period balance, adjusts by goals, and leaves Forecast strictly tied to default balance', () => {
+  // November 2026 period: income 80000, expense 15000 -> default net = 65000
+  const periodInc = 80000;
+  const periodExp = 15000;
+  const now = new Date(2026, 10, 15, 12, 0, 0);
+
+  const forecastBefore = buildForecastVisualModel(TX, 2026, 10, 'ru', 'UAH', RATES, now);
+
+  // With no goals, Plan balance is identical to default Operations/Analytics balance
+  const empty = computePlanBalanceSummary(periodInc, periodExp, [], 'UAH', RATES);
+  assert.equal(empty.basePeriodNetUAH, 65000);
+  assert.equal(empty.adjustedPlanBalanceUAH, 65000);
+  assert.equal(empty.allocatedGoalsUAH, 0);
+
+  // When period transactions change (e.g. +5000 expense), Plan balance updates identically to default card
+  const afterExpense = computePlanBalanceSummary(periodInc, periodExp + 5000, [], 'UAH', RATES);
+  assert.equal(afterExpense.basePeriodNetUAH, 60000);
+  assert.equal(afterExpense.adjustedPlanBalanceUAH, 60000);
+
+  // When user allocates 15000 to a goal, Plan balance decreases by 15000 while basePeriodNetUAH stays intact
+  const fundedGoals: SavingsGoal[] = [
+    { id: 'g1', name: 'Авто', target: 40000, saved: 15000, currency: 'UAH', deadline: '2026-12-31', booked: 0 },
+  ];
+  const afterFund = computePlanBalanceSummary(periodInc, periodExp, fundedGoals, 'UAH', RATES);
+  assert.equal(afterFund.basePeriodNetUAH, 65000);
+  assert.equal(afterFund.adjustedPlanBalanceUAH, 50000);
+  assert.equal(afterFund.allocatedGoalsUAH, 15000);
+  assert.equal(afterFund.goalsRemainingUAH, 25000);
+
+  // Increasing/decreasing goal allocations updates adjustedPlanBalanceUAH live
+  const moreFunded: SavingsGoal[] = [{ ...fundedGoals[0], saved: 25000 }];
+  const afterMore = computePlanBalanceSummary(periodInc, periodExp, moreFunded, 'UAH', RATES);
+  assert.equal(afterMore.adjustedPlanBalanceUAH, 40000);
+
+  // Forecast depends strictly on default transactions and never changes due to goals
+  const forecastAfter = buildForecastVisualModel(TX, 2026, 10, 'ru', 'UAH', RATES, now);
+  assert.deepEqual(forecastAfter, forecastBefore);
 });

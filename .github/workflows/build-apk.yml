@@ -68,15 +68,26 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil || python3 -m pip install --user --break-system-packages -q Pillow
           fi
 
-          # Generate Android launcher icons (standard + round + adaptive) matching the NeuroMint NM emblem
+          # Generate Android launcher icons (standard + round + adaptive) directly from the exact user NeuroMint logo
           python3 - <<'PY'
           import os
           from PIL import Image
 
-          icon_src = "../public/app-icon.png"
-          if os.path.exists(icon_src):
+          candidates = [
+              "../public/assets/neuromint-logo.png",
+              "../public/assets/aistudio/Gemini_Generated_Image_eheiq3eheiq3ehei_efe43cbe.jpeg",
+              "../public/app-icon.png",
+          ]
+          icon_src = next((p for p in candidates if os.path.exists(p)), None)
+          if icon_src:
               resampling = getattr(Image, "Resampling", Image).LANCZOS
-              img = Image.open(icon_src).convert("RGBA")
+              raw = Image.open(icon_src).convert("RGBA")
+              w, h = raw.size
+              side = min(w, h)
+              left = (w - side) // 2
+              top = (h - side) // 2
+              img = raw.crop((left, top, left + side, top + side))
+
               densities = {
                   "mipmap-mdpi": 48,
                   "mipmap-hdpi": 72,
@@ -88,14 +99,18 @@ jobs:
               for folder, size in densities.items():
                   out_dir = os.path.join(res_dir, folder)
                   os.makedirs(out_dir, exist_ok=True)
-                  resized = img.resize((size, size), resampling)
-                  resized.save(os.path.join(out_dir, "ic_launcher.png"))
-                  resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
+                  legacy = Image.new("RGBA", (size, size), (2, 14, 33, 255))
+                  inner_sz = max(1, int(size * 0.84))
+                  pad = (size - inner_sz) // 2
+                  resized = img.resize((inner_sz, inner_sz), resampling)
+                  legacy.paste(resized, (pad, pad), resized)
+                  legacy.save(os.path.join(out_dir, "ic_launcher.png"))
+                  legacy.save(os.path.join(out_dir, "ic_launcher_round.png"))
 
-              # Adaptive icon foreground (432x432 with safe padding) + background color #040D16
-              fg_canvas = Image.new("RGBA", (432, 432), (4, 13, 22, 0))
-              fg_inner = img.resize((300, 300), resampling)
-              fg_canvas.paste(fg_inner, (66, 66), fg_inner)
+              # Adaptive icon foreground (432x432 transparent canvas with centered emblem) + #020E21 background layer
+              fg_canvas = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+              fg_inner = img.resize((288, 288), resampling)
+              fg_canvas.paste(fg_inner, (72, 72), fg_inner)
               drawable_dir = os.path.join(res_dir, "drawable")
               os.makedirs(drawable_dir, exist_ok=True)
               fg_canvas.save(os.path.join(drawable_dir, "ic_launcher_foreground.png"))
@@ -116,10 +131,10 @@ jobs:
               values_dir = os.path.join(res_dir, "values")
               os.makedirs(values_dir, exist_ok=True)
               with open(os.path.join(values_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
-                  f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#040D16</color>\n</resources>\n')
+                  f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#020E21</color>\n</resources>\n')
               print("Generated Android APK launcher icons from", icon_src)
           else:
-              print("Warning: public/app-icon.png not found; keeping default launcher icon")
+              print("Warning: launcher logo source not found; keeping default launcher icon")
           PY
 
           # Patch Android compileSdk to 37 and disable release lint (avoids AGP lint crash on API 37)

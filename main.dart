@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -170,15 +169,13 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       final String content = (decoded['content'] as String?) ?? '{}';
       final Uint8List bytes = Uint8List.fromList(utf8.encode(content));
 
-      final String? savedPath = await FilePicker.saveFile(
+      final Uri? savedUri = await FilePicker.saveFile(
         dialogTitle: 'Save NeuroMint Backup',
         fileName: fileName,
         bytes: bytes,
-        type: FileType.custom,
-        allowedExtensions: <String>['json'],
       );
 
-      final bool saved = savedPath != null && savedPath.isNotEmpty;
+      final bool saved = savedUri != null;
       if (controller != null) {
         await controller.runJavaScript(
           'window.__nmExportDone && window.__nmExportDone(${saved ? 'true' : 'false'});',
@@ -266,7 +263,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
 
   Future<void> _checkCustomSplash() async {
     try {
-      await rootBundle.load('assets/web/assets/aistudio/5233600830991180041_b0d5424f.jpg');
+      await rootBundle.load('assets/web/assets/aistudio/Gemini_Generated_Image_r7tskwr7tskwr7ts_06b435de.jpeg');
       if (mounted) setState(() => _hasCustomSplash = true);
     } catch (_) {
       try {
@@ -344,14 +341,14 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           ),
           if (_hasCustomSplash)
             Image.asset(
-              'assets/web/assets/aistudio/5233600830991180041_b0d5424f.jpg',
+              'assets/web/assets/aistudio/Gemini_Generated_Image_r7tskwr7tskwr7ts_06b435de.jpeg',
               fit: BoxFit.cover,
               alignment: Alignment.topCenter,
-              errorBuilder: (BuildContext _, Object __, StackTrace? ___) => Image.asset(
+              errorBuilder: (BuildContext _, Object _, StackTrace? _) => Image.asset(
                 'assets/web/splash-bg.jpg',
                 fit: BoxFit.cover,
                 alignment: Alignment.topCenter,
-                errorBuilder: (BuildContext _, Object __, StackTrace? ___) => const SizedBox.shrink(),
+                errorBuilder: (BuildContext _, Object _, StackTrace? _) => const SizedBox.shrink(),
               ),
             ),
           if (!_hasCustomSplash)

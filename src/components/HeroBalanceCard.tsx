@@ -11,6 +11,7 @@ import {
 import { I18N, pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, UiStyle } from '../types';
 import { convertCurrency, formatMoney, getCurrencySymbol } from '../utils/currency';
+import type { PlanBalanceSummary } from '../utils/forecastMath';
 
 export interface HeroBalanceCardProps {
   lang: LangCode;
@@ -22,6 +23,8 @@ export interface HeroBalanceCardProps {
   totalExpenseUAH: number;
   healthyLimits: boolean;
   onCycleCurrency: () => void;
+  mode?: 'balance' | 'plan';
+  planSummary?: PlanBalanceSummary;
 }
 
 export const HeroBalanceCard = React.memo(function HeroBalanceCard({
@@ -34,9 +37,14 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
   totalExpenseUAH,
   healthyLimits,
   onCycleCurrency,
+  mode = 'balance',
+  planSummary,
 }: HeroBalanceCardProps) {
   const dict = I18N[lang] || I18N.ru;
-  const netUAH = totalIncomeUAH - totalExpenseUAH;
+  const isPlanMode = mode === 'plan' && Boolean(planSummary);
+  const netUAH = isPlanMode && planSummary
+    ? planSummary.adjustedPlanBalanceUAH
+    : totalIncomeUAH - totalExpenseUAH;
   const [flipped, setFlipped] = useState(false);
   const [speechText, setSpeechText] = useState<string>('');
   const [creatureTick, setCreatureTick] = useState(0);
@@ -166,11 +174,12 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
     : '';
 
   const activeSpec = getActiveCreatureSpec(uiStyle, runtimeRef.current.poolIdx);
+  const planGoalDeltaUAH = isPlanMode && planSummary ? planSummary.allocatedGoalsUAH : 0;
 
   return (
     <section
       className={`balance-flip-scene mb-3 select-none ${flipped ? 'is-flipped' : ''}`}
-      aria-label={dict.netBalance}
+      aria-label={isPlanMode ? pickLang(lang, 'Plan Balance', 'Баланс плана', 'Баланс плану') : dict.netBalance}
     >
       <div className="balance-flip-inner">
         {/* FRONT FACE */}
@@ -184,11 +193,24 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
         >
           <div className="flex items-start justify-between gap-2 mb-4">
             <div className="min-w-0">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-white/75 flex items-center gap-1.5">
-                <span>{dict.netBalance}</span>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-white/75 flex items-center flex-wrap gap-x-2 gap-y-0.5">
+                <span>
+                  {isPlanMode
+                    ? pickLang(lang, 'Plan Balance', 'Баланс плана', 'Баланс плану')
+                    : dict.netBalance}
+                </span>
+                {planGoalDeltaUAH > 0.5 && (
+                  <span
+                    data-testid="hero-plan-goal-delta"
+                    className="normal-case tracking-normal text-[11px] font-extrabold text-cyan-300/95 tabular-nums"
+                  >
+                    🎯 −{formatMoney(planGoalDeltaUAH, lang, displayCurrency, rates, false)}
+                  </span>
+                )}
               </div>
               <div
                 id="hero-net-balance"
+                data-testid={isPlanMode ? 'hero-plan-balance' : 'hero-net-balance'}
                 className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums leading-tight mt-0.5 break-all text-white"
               >
                 {formatMoney(netUAH, lang, displayCurrency, rates, true)}

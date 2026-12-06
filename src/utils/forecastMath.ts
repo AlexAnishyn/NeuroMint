@@ -364,6 +364,47 @@ export function computeAvailableForGoalUAH(
   return Math.max(0, net - otherAllocated);
 }
 
+export interface PlanBalanceSummary {
+  /** Base period net balance identical to default Operations/Analytics card (income - expense) */
+  basePeriodNetUAH: number;
+  /** Total amount currently allocated across all goals */
+  allocatedGoalsUAH: number;
+  /** Total target amount across all goals */
+  goalsTargetUAH: number;
+  /** Remaining amount needed to reach all goal targets */
+  goalsRemainingUAH: number;
+  /** Plan balance = default period net adjusted by goal allocations */
+  adjustedPlanBalanceUAH: number;
+}
+
+export function computePlanBalanceSummary(
+  periodIncomeUAH: number,
+  periodExpenseUAH: number,
+  goals: SavingsGoal[],
+  defaultCurrency: CurrencyCode,
+  rates: ExchangeRates
+): PlanBalanceSummary {
+  const basePeriodNetUAH = periodIncomeUAH - periodExpenseUAH;
+  let allocated = 0;
+  let targetTotal = 0;
+  let remainingTotal = 0;
+  goals.forEach((g) => {
+    const curr = g.currency || defaultCurrency;
+    const savedU = Math.max(0, toUAH(Number(g.saved) || 0, curr, rates));
+    const targetU = Math.max(0, toUAH(Number(g.target) || 0, curr, rates));
+    allocated += savedU;
+    targetTotal += targetU;
+    remainingTotal += Math.max(0, targetU - savedU);
+  });
+  return {
+    basePeriodNetUAH,
+    allocatedGoalsUAH: allocated,
+    goalsTargetUAH: targetTotal,
+    goalsRemainingUAH: remainingTotal,
+    adjustedPlanBalanceUAH: basePeriodNetUAH - allocated,
+  };
+}
+
 export function evaluateGoalStatus(
   goal: SavingsGoal,
   transactions: Transaction[],

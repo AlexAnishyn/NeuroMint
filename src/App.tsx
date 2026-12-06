@@ -46,7 +46,7 @@ import type {
 } from './types';
 import { pad2 } from './utils/analyticsMath';
 import { availableCurrenciesForCountry, convertCurrency, formatMoney, toUAH, txAmountUAH } from './utils/currency';
-import { computeAvailableForGoalUAH, getPlanMonth, limitsAreHealthy } from './utils/forecastMath';
+import { computeAvailableForGoalUAH, computePlanBalanceSummary, getPlanMonth, limitsAreHealthy } from './utils/forecastMath';
 import { parseSpreadsheetBuffer, type SmartImportResult } from './utils/smartSpreadsheetParser';
 
 function safeStorageGet(key: string): string | null {
@@ -416,6 +416,11 @@ export default function App() {
         rates
       ),
     [limits, transactions, planMonth.year, planMonth.month, defaultCurrency, rates]
+  );
+
+  const planBalanceSummary = useMemo(
+    () => computePlanBalanceSummary(totalIncomeUAH, totalExpenseUAH, goals, defaultCurrency, rates),
+    [totalIncomeUAH, totalExpenseUAH, goals, defaultCurrency, rates]
   );
 
   // Always default new transactions to actual today's date
@@ -915,7 +920,7 @@ export default function App() {
 
       {/* Main Responsive Shell */}
       <div className="max-w-lg mx-auto px-3 pt-1">
-        {/* HERO BALANCE CARD (3D Flip to Interactive Creatures) */}
+        {/* HERO BALANCE CARD (Switches to Plan Balance on Plan tab; Operations & Analytics unchanged) */}
         <HeroBalanceCard
           lang={lang}
           uiStyle={uiStyle}
@@ -926,6 +931,8 @@ export default function App() {
           totalExpenseUAH={totalExpenseUAH}
           healthyLimits={healthyLimits}
           onCycleCurrency={handleCycleCurrency}
+          mode={activeTab === 'plan' ? 'plan' : 'balance'}
+          planSummary={planBalanceSummary}
         />
 
         {/* MAIN 3-TAB NAVIGATION (Stage 1: NO duplicate calendar button below this!) */}
