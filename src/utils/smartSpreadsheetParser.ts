@@ -71,7 +71,8 @@ export function parseSmartDate(
   val: unknown,
   hintYear: number,
   hintMonth: number | null,
-  allowBareDay = false
+  allowBareDay = false,
+  allowSerialNumber = true
 ): string | null {
   if (val === null || val === undefined || val === '') return null;
 
@@ -83,8 +84,9 @@ export function parseSmartDate(
   }
 
   if (typeof val === 'number' && Number.isFinite(val)) {
-    // Excel serial date range (2000-01-01 is 36526, 2060-01-01 is 58440)
-    if (val >= 36526 && val <= 60000) {
+    // Excel serial date range (2000-01-01 is 36526, 2060-01-01 is 58440) — only when allowed
+    // so large salary amounts like 45000 UAH are never mistaken for serial dates!
+    if (allowSerialNumber && val >= 36526 && val <= 60000) {
       const epochMs = Date.UTC(1899, 11, 30) + Math.floor(val) * 86400000;
       const dt = new Date(epochMs);
       const y = dt.getUTCFullYear();
@@ -177,6 +179,32 @@ export function parseSmartDate(
     }
   }
 
+  return null;
+}
+
+/**
+ * Extracts a date even when embedded inside a short group banner string like "Расходы 05.11.2026" or "За 12 ноября".
+ */
+function extractEmbeddedBannerDate(
+  val: unknown,
+  hintYear: number,
+  hintMonth: number | null
+): string | null {
+  const direct = parseSmartDate(val, hintYear, hintMonth, false, false);
+  if (direct) return direct;
+  if (typeof val !== 'string') return null;
+  const s = val.trim();
+  if (!s || s.length > 64) return null;
+  const mFull = s.match(/(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[./\-]\d{1,2}[./\-]\d{2,4}|\d{1,2}[./]\d{1,2})/);
+  if (mFull) {
+    const iso = parseSmartDate(mFull[1], hintYear, hintMonth, false, false);
+    if (iso) return iso;
+  }
+  const mText = s.match(/(\d{1,2}\s+[а-яёіїєґa-z]+\.?(?:[\s,]+\d{2,4})?)/i);
+  if (mText) {
+    const iso = parseSmartDate(mText[1], hintYear, hintMonth, false, false);
+    if (iso) return iso;
+  }
   return null;
 }
 
@@ -312,10 +340,32 @@ function isHeaderKeywordRow(row: unknown[]): boolean {
 function inferTypeFromText(text: string): TxType | null {
   const s = String(text || '').trim().toLowerCase();
   if (!s) return null;
-  if (/(доход|дохід|приход|надходж|поступл|зачисл|income|credit|inflow|salary|зарплат|прибыл|\+$)/i.test(s)) {
+  if (
+    /(доход|дохід|приход|надходж|поступл|зачисл|income|credit|inflow|salary|зарплат|офиц[иа]алк|офіціалк|аванс|прибыл|выплат|виплат|\+$)/i.test(
+      s
+    )
+  ) {
+    return 'income';
+  }
+  if (
+    !/(снял|сняти|комисси|комісі|купил|покуп|оплат|трат|расход|витрат)/i.test(s) &&
+    /(?:^|[^а-яёіїєґa-z])(?:нал(?:\.|ичк[ауие]?|ичными|ом)?|готівк[ауи]?|на\s+карту|на\s+картку)(?=$|[^а-яёіїєґa-z])/i.test(s)
+  ) {
     return 'income';
   }
   if (/(расход|витрат|списан|уход|трат|оплат|покуп|expense|debit|outflow|spent|-$)/i.test(s)) {
+    return 'expense';
+  }
+  return null;
+}
+
+function isPureSectionBanner(text: string): TxType | null {
+  const s = String(text || '').trim().toLowerCase();
+  if (!s || s.length > 42) return null;
+  if (/^(?:доход[ыі]?|дохід|поступлени[яе]|приход[ы]?|надходження|incomes?|earnings?)(?:\s|$|:|-)/i.test(s)) {
+    return 'income';
+  }
+  if (/^(?:расход[ы]?|витрат[иа]?|трат[ы]?|expenses?|spending)(?:\s|$|:|-)/i.test(s)) {
     return 'expense';
   }
   return null;
@@ -562,40 +612,88 @@ function tryParseMatrixSheet(
   return null;
 }
 
-function parseRowsSheet(
-  rows: unknown[][],
-  sheetName: string,
+/**
+ * Detects side-by-side table blocks separated by one or more completely empty divider columns
+ * (e.g. Expenses in cols A-C, blank col D, Incomes in cols E-G).
+ */
+function splitSideBySideBands(rows: unknown[][], defaultCurrency: CurrencyCode): Array<{ startCol: number; endCol: number }> | null {
+  const maxCols = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  if (maxCols < 5) return null;
+
+  const colFilledCount = new Array<number>(maxCols).fill(0);
+  const colHasAmt = new Array<boolean>(maxCols).fill(false);
+
+  for (const row of rows) {
+    for (let c = 0; c < maxCols; c++) {
+      const cell = row[c];
+      if (cell !== null && cell !== undefined && String(cell).trim() !== '') {
+        colFilledCount[c] += 1;
+        if (parseSmartAmount(cell, defaultCurrency)) colHasAmt[c] = true;
+      }
+    }
+  }
+
+  // Group contiguous populated column runs separated by empty columns
+  const bands: Array<{ startCol: number; endCol: number }> = [];
+  let start = -1;
+  for (let c = 0; c < maxCols; c++) {
+    const empty = colFilledCount[c] === 0;
+    if (!empty && start < 0) {
+      start = c;
+    } else if (empty && start >= 0) {
+      bands.push({ startCol: start, endCol: c - 1 });
+      start = -1;
+    }
+  }
+  if (start >= 0) {
+    bands.push({ startCol: start, endCol: maxCols - 1 });
+  }
+
+  if (bands.length < 2) return null;
+  // Every band that looks like a standalone table must have width >= 2 and at least one numeric amount
+  const validBands = bands.filter((b) => {
+    if (b.endCol - b.startCol + 1 < 2) return false;
+    for (let c = b.startCol; c <= b.endCol; c++) {
+      if (colHasAmt[c]) return true;
+    }
+    return false;
+  });
+
+  return validBands.length >= 2 ? validBands : null;
+}
+
+function parseSingleBandSheet(
+  nonEmptyRows: unknown[][],
+  hintYear: number,
+  hintMonth: number | null,
+  fallbackDate: string,
   options: SmartImportOptions,
-  sheetIdx: number
+  idPrefix: string
 ): {
   transactions: Transaction[];
   layout: SmartImportResult['detectedLayout'];
   skippedRows: number;
 } {
-  const now = options.now || new Date();
-  const fallbackDate = todayIso(now);
-  const { year: hintYear, month: hintMonth } = inferPeriodFromSheetName(sheetName, now);
-  const idPrefix = `tx_xls_${Date.now()}_${sheetIdx}`;
-
-  const nonEmptyRows = rows.filter(
-    (r) => Array.isArray(r) && r.some((c) => c !== null && c !== undefined && String(c).trim() !== '')
-  );
-  if (nonEmptyRows.length === 0) {
-    return { transactions: [], layout: 'none', skippedRows: 0 };
-  }
-
-  // 1. Check if this sheet is a Matrix/Calendar layout first
-  const matrixRes = tryParseMatrixSheet(nonEmptyRows, sheetName, hintYear, hintMonth, options, idPrefix);
-  if (matrixRes) {
-    return { transactions: matrixRes.transactions, layout: matrixRes.layout, skippedRows: 0 };
-  }
-
-  // 2. Find header row (if present) within the first 8 rows
+  // Find header row (if present) within the first 8 rows
   let headerRowIdx = -1;
   for (let i = 0; i < Math.min(8, nonEmptyRows.length); i++) {
     if (isHeaderKeywordRow(nonEmptyRows[i])) {
       headerRowIdx = i;
       break;
+    }
+  }
+
+  // Scan rows BEFORE headerRowIdx for initial section banner ("Доходы" / "Расходы") or banner date
+  let currentSectionType: TxType | null = null;
+  let lastValidDate = fallbackDate;
+  if (headerRowIdx > 0) {
+    for (let i = 0; i < headerRowIdx; i++) {
+      for (const cell of nonEmptyRows[i]) {
+        const sec = isPureSectionBanner(String(cell ?? ''));
+        if (sec) currentSectionType = sec;
+        const dt = extractEmbeddedBannerDate(cell, hintYear, hintMonth);
+        if (dt) lastValidDate = dt;
+      }
     }
   }
 
@@ -613,22 +711,35 @@ function parseRowsSheet(
           currencyCol: -1,
         };
 
+  const explicitDateHeader = colMap.dateCol >= 0;
   const dataRows = headerRowIdx >= 0 ? nonEmptyRows.slice(headerRowIdx + 1) : nonEmptyRows;
 
-  // 3. Heuristic column discovery when header is absent or partial
+  // Heuristic column discovery when header is absent or partial
   const maxCols = dataRows.reduce((m, r) => Math.max(m, r.length), 0);
   if (colMap.dateCol < 0 || (colMap.amountCol < 0 && colMap.incomeCol < 0 && colMap.expenseCol < 0)) {
     const colDateScore = new Array<number>(maxCols).fill(0);
     const colAmtScore = new Array<number>(maxCols).fill(0);
     const colTextScore = new Array<number>(maxCols).fill(0);
-    const sample = dataRows.slice(0, 30);
+    const sample = dataRows.slice(0, 40);
 
     for (const row of sample) {
       if (isSummaryRow(row)) continue;
+      // Ignore pure group-banner rows (e.g. standalone date row "03.11.2026" above items in Col 0)
+      // so they do not misclassify the item-title column as a pure date column!
+      const hasSampleAmt = row.some(
+        (cell) =>
+          cell !== null &&
+          cell !== undefined &&
+          String(cell).trim() !== '' &&
+          !parseSmartDate(cell, hintYear, hintMonth, false, false) &&
+          parseSmartAmount(cell, options.defaultCurrency) !== null
+      );
+      if (!hasSampleAmt) continue;
       for (let c = 0; c < maxCols; c++) {
         const cell = row[c];
         if (cell === null || cell === undefined || String(cell).trim() === '') continue;
-        if (parseSmartDate(cell, hintYear, hintMonth, false)) {
+        // Disable raw-number serial guessing here so 40000..55000 salaries never score as dates
+        if (parseSmartDate(cell, hintYear, hintMonth, false, false)) {
           colDateScore[c] += 2;
         } else if (parseSmartAmount(cell, options.defaultCurrency)) {
           colAmtScore[c] += 2;
@@ -642,7 +753,7 @@ function parseRowsSheet(
       let bestC = -1;
       let bestS = 0;
       for (let c = 0; c < maxCols; c++) {
-        if (colDateScore[c] > bestS) {
+        if (colDateScore[c] > bestS && colDateScore[c] >= colAmtScore[c]) {
           bestS = colDateScore[c];
           bestC = c;
         }
@@ -689,23 +800,100 @@ function parseRowsSheet(
   const isSplitColumns = colMap.incomeCol >= 0 || colMap.expenseCol >= 0;
   const transactions: Transaction[] = [];
   let skippedRows = 0;
-  let lastValidDate = fallbackDate;
 
   dataRows.forEach((row, rIdx) => {
-    if (!row || row.length === 0 || isSummaryRow(row)) {
+    if (!row || row.length === 0) {
       skippedRows += 1;
       return;
     }
 
-    // Resolve date: primary date column, else scan any cell for date, else inherit previous row's date (for grouped day sheets!) or today
+    // Check if this row is a pure banner row (section title like "Доходы" / "Расходы" or a standalone date above a group)
+    const rowHasAmount = row.some((cell, idx) => {
+      if (idx === colMap.dateCol && explicitDateHeader) return false;
+      if (parseSmartDate(cell, hintYear, hintMonth, false, false)) return false;
+      return parseSmartAmount(cell, options.defaultCurrency) !== null;
+    });
+
+    if (!rowHasAmount) {
+      let updatedMeta = false;
+      for (const cell of row) {
+        const txt = String(cell ?? '').trim();
+        if (!txt) continue;
+        const sec = isPureSectionBanner(txt);
+        if (sec) {
+          currentSectionType = sec;
+          updatedMeta = true;
+        }
+        const bannerDate = extractEmbeddedBannerDate(cell, hintYear, hintMonth);
+        if (bannerDate) {
+          lastValidDate = bannerDate;
+          updatedMeta = true;
+        }
+      }
+      if (updatedMeta || isSummaryRow(row)) {
+        skippedRows += 1;
+        return;
+      }
+    }
+
+    if (isSummaryRow(row)) {
+      skippedRows += 1;
+      return;
+    }
+
+    // Resolve currency column if present
+    let rowCurrency = options.defaultCurrency;
+    if (colMap.currencyCol >= 0) {
+      const cFromCol = detectCurrencyFromText(String(row[colMap.currencyCol] ?? ''));
+      if (cFromCol) rowCurrency = cFromCol;
+    }
+
+    // Resolve amount column index for single-amount rows first so date scanning can check to the right & left of it
+    let usedAmtCol = colMap.amountCol;
+    let amtParsed =
+      !isSplitColumns && colMap.amountCol >= 0 ? parseSmartAmount(row[colMap.amountCol], rowCurrency) : null;
+    if (!isSplitColumns && !amtParsed) {
+      for (let c = 0; c < row.length; c++) {
+        if (c === colMap.dateCol || c === colMap.typeCol || c === colMap.currencyCol) continue;
+        if (parseSmartDate(row[c], hintYear, hintMonth, false, false)) continue;
+        const cand = parseSmartAmount(row[c], rowCurrency);
+        if (cand) {
+          amtParsed = cand;
+          usedAmtCol = c;
+          break;
+        }
+      }
+    }
+
+    // Resolve date:
+    // 1) primary date column (can be left OR right of amount),
+    // 2) scan cells directly to the RIGHT of amount (e.g. [Описание | Сумма | Дата]),
+    // 3) scan any other non-amount cell in the row,
+    // 4) inherit nearest group banner date from above (`lastValidDate`).
     let dateIso: string | null = null;
     if (colMap.dateCol >= 0) {
-      dateIso = parseSmartDate(row[colMap.dateCol], hintYear, hintMonth, hintMonth !== null);
+      dateIso = parseSmartDate(
+        row[colMap.dateCol],
+        hintYear,
+        hintMonth,
+        hintMonth !== null && explicitDateHeader,
+        explicitDateHeader
+      );
+    }
+    if (!dateIso && usedAmtCol >= 0) {
+      for (let c = usedAmtCol + 1; c < row.length; c++) {
+        if (c === colMap.incomeCol || c === colMap.expenseCol) continue;
+        const candidate = parseSmartDate(row[c], hintYear, hintMonth, false, false);
+        if (candidate) {
+          dateIso = candidate;
+          break;
+        }
+      }
     }
     if (!dateIso) {
       for (let c = 0; c < row.length; c++) {
-        if (c === colMap.amountCol || c === colMap.incomeCol || c === colMap.expenseCol) continue;
-        const candidate = parseSmartDate(row[c], hintYear, hintMonth, false);
+        if (c === usedAmtCol || c === colMap.amountCol || c === colMap.incomeCol || c === colMap.expenseCol) continue;
+        const candidate = parseSmartDate(row[c], hintYear, hintMonth, false, false);
         if (candidate) {
           dateIso = candidate;
           break;
@@ -718,22 +906,14 @@ function parseRowsSheet(
       dateIso = lastValidDate;
     }
 
-    // Resolve currency column if present
-    let rowCurrency = options.defaultCurrency;
-    if (colMap.currencyCol >= 0) {
-      const cFromCol = detectCurrencyFromText(String(row[colMap.currencyCol] ?? ''));
-      if (cFromCol) rowCurrency = cFromCol;
-    }
-
     // Resolve category & title text
     const rawCat = colMap.categoryCol >= 0 ? String(row[colMap.categoryCol] ?? '').trim() : '';
     let rawTitle = colMap.titleCol >= 0 ? String(row[colMap.titleCol] ?? '').trim() : '';
     if (!rawTitle && rawCat) rawTitle = rawCat;
     if (!rawTitle) {
-      // Grab first non-numeric, non-date descriptive text cell
       for (let c = 0; c < row.length; c++) {
         if (
-          c === colMap.dateCol ||
+          c === usedAmtCol ||
           c === colMap.amountCol ||
           c === colMap.incomeCol ||
           c === colMap.expenseCol ||
@@ -743,7 +923,11 @@ function parseRowsSheet(
           continue;
         }
         const txt = String(row[c] ?? '').trim();
-        if (txt.length >= 2 && !parseSmartDate(txt, hintYear, hintMonth, false) && !parseSmartAmount(txt, rowCurrency)) {
+        if (
+          txt.length >= 2 &&
+          !parseSmartDate(txt, hintYear, hintMonth, false, false) &&
+          !parseSmartAmount(txt, rowCurrency)
+        ) {
           rawTitle = txt;
           break;
         }
@@ -794,17 +978,6 @@ function parseRowsSheet(
     }
 
     // Case 2: Single Amount column
-    let amtParsed = colMap.amountCol >= 0 ? parseSmartAmount(row[colMap.amountCol], rowCurrency) : null;
-    if (!amtParsed) {
-      for (let c = 0; c < row.length; c++) {
-        if (c === colMap.dateCol || c === colMap.typeCol || c === colMap.currencyCol) continue;
-        const cand = parseSmartAmount(row[c], rowCurrency);
-        if (cand) {
-          amtParsed = cand;
-          break;
-        }
-      }
-    }
     if (!amtParsed || Math.abs(amtParsed.amount) === 0) {
       skippedRows += 1;
       return;
@@ -816,6 +989,9 @@ function parseRowsSheet(
     if (!explicitType) {
       if (amtParsed.explicitSign === '-') explicitType = 'expense';
       else if (amtParsed.explicitSign === '+') explicitType = 'income';
+    }
+    if (!explicitType && currentSectionType) {
+      explicitType = currentSectionType;
     }
     if (!explicitType) {
       const catOrTitleType = inferTypeFromText(`${rawCat} ${rawTitle}`);
@@ -840,6 +1016,67 @@ function parseRowsSheet(
     layout: transactions.length === 0 ? 'none' : isSplitColumns ? 'split_columns' : 'transactional',
     skippedRows,
   };
+}
+
+function parseRowsSheet(
+  rows: unknown[][],
+  sheetName: string,
+  options: SmartImportOptions,
+  sheetIdx: number
+): {
+  transactions: Transaction[];
+  layout: SmartImportResult['detectedLayout'];
+  skippedRows: number;
+} {
+  const now = options.now || new Date();
+  const fallbackDate = todayIso(now);
+  const { year: hintYear, month: hintMonth } = inferPeriodFromSheetName(sheetName, now);
+  const idPrefix = `tx_xls_${Date.now()}_${sheetIdx}`;
+
+  const nonEmptyRows = rows.filter(
+    (r) => Array.isArray(r) && r.some((c) => c !== null && c !== undefined && String(c).trim() !== '')
+  );
+  if (nonEmptyRows.length === 0) {
+    return { transactions: [], layout: 'none', skippedRows: 0 };
+  }
+
+  // 1. Check if this sheet is a Matrix/Calendar layout first
+  const matrixRes = tryParseMatrixSheet(nonEmptyRows, sheetName, hintYear, hintMonth, options, idPrefix);
+  if (matrixRes) {
+    return { transactions: matrixRes.transactions, layout: matrixRes.layout, skippedRows: 0 };
+  }
+
+  // 2. Check if this sheet has side-by-side table blocks (e.g. Expenses on left, blank divider col, Incomes on right)
+  const bands = splitSideBySideBands(nonEmptyRows, options.defaultCurrency);
+  if (bands) {
+    const combinedTx: Transaction[] = [];
+    let totalSkipped = 0;
+    bands.forEach((band, bIdx) => {
+      const slicedRows = nonEmptyRows
+        .map((r) => r.slice(band.startCol, band.endCol + 1))
+        .filter((r) => r.some((c) => c !== null && c !== undefined && String(c).trim() !== ''));
+      const res = parseSingleBandSheet(
+        slicedRows,
+        hintYear,
+        hintMonth,
+        fallbackDate,
+        options,
+        `${idPrefix}_b${bIdx}`
+      );
+      combinedTx.push(...res.transactions);
+      totalSkipped += res.skippedRows;
+    });
+    if (combinedTx.length > 0) {
+      return {
+        transactions: combinedTx,
+        layout: 'split_columns',
+        skippedRows: totalSkipped,
+      };
+    }
+  }
+
+  // 3. Single-band parsing (supports dates above groups, dates right of amounts, section banners)
+  return parseSingleBandSheet(nonEmptyRows, hintYear, hintMonth, fallbackDate, options, idPrefix);
 }
 
 /**

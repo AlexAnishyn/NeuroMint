@@ -24,7 +24,7 @@ export interface HeroBalanceCardProps {
   onCycleCurrency: () => void;
 }
 
-export function HeroBalanceCard({
+export const HeroBalanceCard = React.memo(function HeroBalanceCard({
   lang,
   uiStyle,
   displayCurrency,
@@ -47,6 +47,8 @@ export function HeroBalanceCard({
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const speechTimerRef = useRef<number | null>(null);
   const didHoldRef = useRef(false);
+  const netUAHRef = useRef(netUAH);
+  netUAHRef.current = netUAH;
 
   // Reset pool index smoothly when theme changes
   useEffect(() => {
@@ -54,18 +56,25 @@ export function HeroBalanceCard({
     setCreatureTick((n) => n + 1);
   }, [uiStyle]);
 
-  // Animation loop when flipped
+  // Animation loop when flipped (throttled ~30fps when idle, full 60fps while holding)
   useEffect(() => {
     if (!flipped) return;
     let rafId = 0;
+    let lastDraw = 0;
     const rt = runtimeRef.current;
     rt.lastNow = performance.now();
 
     const loop = (now: number) => {
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const spec = getActiveCreatureSpec(uiStyle, rt.poolIdx);
-        drawCreatureFrame(canvas, rt, spec, now, healthyLimits, uiStyle);
+      if (!document.hidden) {
+        const minInterval = rt.isHolding || rt.holdIntensity > 0.08 ? 14 : 32;
+        if (now - lastDraw >= minInterval) {
+          lastDraw = now;
+          const canvas = canvasRef.current;
+          if (canvas) {
+            const spec = getActiveCreatureSpec(uiStyle, rt.poolIdx);
+            drawCreatureFrame(canvas, rt, spec, now, healthyLimits, uiStyle, netUAHRef.current);
+          }
+        }
       }
       rafId = requestAnimationFrame(loop);
     };
@@ -79,7 +88,7 @@ export function HeroBalanceCard({
     };
   }, [flipped, uiStyle, healthyLimits, creatureTick]);
 
-  const showSpeech = (msg: string, durationMs = 2600) => {
+  const showSpeech = (msg: string, durationMs = 2800) => {
     setSpeechText(msg);
     if (speechTimerRef.current) window.clearTimeout(speechTimerRef.current);
     speechTimerRef.current = window.setTimeout(() => {
@@ -95,17 +104,13 @@ export function HeroBalanceCard({
     rt.lastNow = performance.now();
     rt.particles = [];
     rt.isHolding = false;
+    if (speechTimerRef.current) {
+      window.clearTimeout(speechTimerRef.current);
+      speechTimerRef.current = null;
+    }
+    setSpeechText('');
     setFlipped(true);
     setCreatureTick((n) => n + 1);
-    showSpeech(
-      pickLang(
-        lang,
-        'Hold to play · Tap to return',
-        'Удерживай, чтобы поиграть · Тап — назад',
-        'Утримуй, щоб погратися · Тап — назад'
-      ),
-      2100
-    );
   };
 
   const updatePointerCoords = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -128,7 +133,7 @@ export function HeroBalanceCard({
       const rt = runtimeRef.current;
       const spec = getActiveCreatureSpec(uiStyle, rt.poolIdx);
       const reaction = triggerHoldStart(rt, spec.kind);
-      const line = getCreatureHoldSpeech(spec.kind, reaction, lang, uiStyle);
+      const line = getCreatureHoldSpeech(spec.kind, reaction, lang, uiStyle, netUAHRef.current);
       showSpeech(line, 3000);
     }, 150);
   };
@@ -274,4 +279,4 @@ export function HeroBalanceCard({
       </div>
     </section>
   );
-}
+});

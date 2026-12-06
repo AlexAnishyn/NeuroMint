@@ -654,7 +654,7 @@ export function analyzeCommentForTransaction(
       category: fallbackType === 'income' ? '💰 Зарплата' : '📦 Прочие расходы',
     };
   }
-  if (/(зарплат|аванс|зп|оклад|преми|премі|бонус|выплат|виплат|salary|paycheck|wage|payroll)/i.test(lower)) {
+  if (/(зарплат|аванс|(?:^|[^а-яёіїєґa-z])з\/?п(?=$|[^а-яёіїєґa-z])|оклад|офиц[иа]алк|офіціалк|преми|премі|бонус|выплат|виплат|получк|salary|paycheck|wage|payroll)/i.test(lower)) {
     return { matched: true, type: 'income', category: '💰 Зарплата' };
   }
   if (/(фриланс|фріланс|заказ|замовлен|проект|клиент|клієнт|подработ|підробіт|гонорар|freelance|upwork|client)/i.test(lower)) {
@@ -690,6 +690,14 @@ export function analyzeCommentForTransaction(
   }
   if (/(копилк|скарбничк|цель|ціль|цели|цілі|накоплен|заощадж|savings|goal)/i.test(lower)) {
     return { matched: true, type: 'expense', category: '🎯 Цели' };
+  }
+  // Colloquial cash / card payout income phrasing (e.g. "нал Вячеслав", "наличка", "на карту", "прислал", "перевод от")
+  // Checked AFTER explicit expense categories and excluded when paired with cash-withdrawal / spending verbs.
+  if (
+    !/(снял|сняти|комисси|комісі|купил|покуп|оплат|трат|расход|витрат|отдал|вернул\s+долг)/i.test(lower) &&
+    /(?:^|[^а-яёіїєґa-z])(?:нал(?:\.|ичк[ауие]?|ичными|ом)?|готівк[ауи]?|на\s+карту|на\s+картку|перевод\s+от|переказ\s+від|прислал|скинул|поступлен|надходжен|приход|доход|дохід|зачислен|расч[её]т)(?=$|[^а-яёіїєґa-z])/i.test(lower)
+  ) {
+    return { matched: true, type: 'income', category: '💰 Зарплата' };
   }
   return {
     matched: false,

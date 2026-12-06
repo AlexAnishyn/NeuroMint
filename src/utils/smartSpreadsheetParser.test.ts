@@ -121,3 +121,71 @@ test('parses Excel serial dates and accounting amounts accurately', () => {
   assert.equal(amt.currency, 'EUR');
   assert.equal(amt.explicitSign, '-');
 });
+
+test('recognizes Russian colloquial incomes (офицалка на карту, нал Вячеслав) with dates on the right and large 45000 salary numbers', () => {
+  const wb = XLSX.utils.book_new();
+  const sheetData = [
+    ['офицалка на карту', 45000, '05.11.2026'],
+    ['нал Вячеслав', 18500, '10.11.2026'],
+    ['Сильпо продукты', 1240, '11.11.2026'],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(sheetData);
+  XLSX.utils.book_append_sheet(wb, ws, 'Ноябрь 2026');
+  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+  const res = parseSpreadsheetBuffer(buf, 'income_right_dates.xlsx', OPTS);
+  assert.equal(res.transactions.length, 3);
+
+  assert.equal(res.transactions[0].type, 'income');
+  assert.equal(res.transactions[0].amount, 45000);
+  assert.equal(res.transactions[0].date, '2026-11-05');
+
+  assert.equal(res.transactions[1].type, 'income');
+  assert.equal(res.transactions[1].amount, 18500);
+  assert.equal(res.transactions[1].date, '2026-11-10');
+
+  assert.equal(res.transactions[2].type, 'expense');
+  assert.equal(res.transactions[2].amount, 1240);
+  assert.equal(res.transactions[2].date, '2026-11-11');
+});
+
+test('parses side-by-side Expenses (date above groups) and Incomes (date to the right of amounts) blocks', () => {
+  const wb = XLSX.utils.book_new();
+  const sheetData = [
+    ['Расходы', '', '', 'Доходы', '', ''],
+    ['03.11.2026', '', '', 'офицалка на карту', 42000, '05.11.2026'],
+    ['Продукты', 950, '', 'нал Вячеслав', 15000, '12.11.2026'],
+    ['Кофе', 160, '', '', '', ''],
+    ['07.11.2026', '', '', '', '', ''],
+    ['Бензин', 2100, '', '', '', ''],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(sheetData);
+  XLSX.utils.book_append_sheet(wb, ws, 'Ноябрь 2026');
+  const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+  const res = parseSpreadsheetBuffer(buf, 'side_by_side.xlsx', OPTS);
+  assert.equal(res.transactions.length, 5);
+
+  const groceries = res.transactions.find((t) => t.title === 'Продукты');
+  assert.ok(groceries);
+  assert.equal(groceries.type, 'expense');
+  assert.equal(groceries.date, '2026-11-03');
+
+  const fuel = res.transactions.find((t) => t.title === 'Бензин');
+  assert.ok(fuel);
+  assert.equal(fuel.type, 'expense');
+  assert.equal(fuel.date, '2026-11-07');
+
+  const official = res.transactions.find((t) => t.title === 'офицалка на карту');
+  assert.ok(official);
+  assert.equal(official.type, 'income');
+  assert.equal(official.amount, 42000);
+  assert.equal(official.date, '2026-11-05');
+
+  const cash = res.transactions.find((t) => t.title === 'нал Вячеслав');
+  assert.ok(cash);
+  assert.equal(cash.type, 'income');
+  assert.equal(cash.amount, 15000);
+  assert.equal(cash.date, '2026-11-12');
+});
+

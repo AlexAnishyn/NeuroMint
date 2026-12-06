@@ -38,12 +38,15 @@ export const THEME_CREATURE_POOLS: Record<UiStyle, CreatureSpec[]> = {
   base: [
     { artStyle: 'pixar', kind: 'pixar_fox', env: 'autumn_forest', loc: 'ground', speed: 1.65, hasWings: false, wingStyle: null, temperament: 'twitchy', pattern: 'zigzag_dash', bulk: 1.04 },
     { artStyle: 'pixar', kind: 'base_corgi', env: 'sunny_park', loc: 'ground', speed: 1.55, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'playful_trot', bulk: 1.06 },
+    { artStyle: 'pixar', kind: 'base_axolotl', env: 'enchanted_glade', loc: 'ground', speed: 1.35, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'playful_trot', bulk: 1.06 },
     { artStyle: 'pixar', kind: 'base_red_panda', env: 'bamboo_grove', loc: 'ground', speed: 1.3, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'bamboo_stroll', bulk: 1.06 },
+    { artStyle: 'pixar', kind: 'base_capybara', env: 'sunny_park', loc: 'ground', speed: 0.95, hasWings: false, wingStyle: null, temperament: 'lazy', pattern: 'cozy_waddle', bulk: 1.08 },
     { artStyle: 'disney', kind: 'disney_fawn', env: 'enchanted_glade', loc: 'ground', speed: 1.15, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'graceful_leap', bulk: 1.08 },
     { artStyle: 'pikachu', kind: 'pikachu_spark', env: 'thunder_meadow', loc: 'ground', speed: 1.85, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'electric_hop', bulk: 1.0 },
   ],
   minimal: [
     { artStyle: 'pixar', kind: 'pixar_astro_bot', env: 'orbital_station', loc: 'air', speed: 1.4, hasWings: true, wingStyle: 'jet', temperament: 'glide', pattern: 'orbital_hover', bulk: 1.02 },
+    { artStyle: 'pixar', kind: 'minimal_zen_golem', env: 'minimal_dawn', loc: 'air', speed: 1.15, hasWings: false, wingStyle: null, temperament: 'glide', pattern: 'orbital_hover', bulk: 1.06 },
     { artStyle: 'disney', kind: 'minimal_origami_crane', env: 'minimal_dawn', loc: 'air', speed: 1.25, hasWings: true, wingStyle: 'origami', temperament: 'glide', pattern: 'paper_glide', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'minimal_arctic_fox', env: 'aurora_tundra', loc: 'ground', speed: 1.5, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'snow_dash', bulk: 1.04 },
     { artStyle: 'pikachu', kind: 'pikachu_cyber', env: 'neon_grid', loc: 'ground', speed: 1.7, hasWings: false, wingStyle: null, temperament: 'twitchy', pattern: 'step_scan', bulk: 1.0 },
@@ -59,6 +62,7 @@ export const THEME_CREATURE_POOLS: Record<UiStyle, CreatureSpec[]> = {
   ],
   neomorph: [
     { artStyle: 'pixar', kind: 'pixar_chubby_cat', env: 'cozy_roof', loc: 'ground', speed: 0.95, hasWings: false, wingStyle: null, temperament: 'lazy', pattern: 'lazy_roll', bulk: 1.14 },
+    { artStyle: 'pixar', kind: 'neo_plush_bear', env: 'cozy_roof', loc: 'ground', speed: 1.1, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'cozy_waddle', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'neo_koala', env: 'eucalyptus_mist', loc: 'ground', speed: 0.85, hasWings: false, wingStyle: null, temperament: 'lazy', pattern: 'cozy_waddle', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'neo_shiba', env: 'sunny_park', loc: 'ground', speed: 1.5, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'happy_trot', bulk: 1.06 },
     { artStyle: 'disney', kind: 'disney_bunny', env: 'enchanted_glade', loc: 'ground', speed: 1.65, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'high_bounce', bulk: 1.02 },
@@ -66,12 +70,15 @@ export const THEME_CREATURE_POOLS: Record<UiStyle, CreatureSpec[]> = {
   ],
   organic: [
     { artStyle: 'disney', kind: 'disney_owl', env: 'moonlit_forest', loc: 'air', speed: 1.25, hasWings: true, wingStyle: 'feather', temperament: 'glide', pattern: 'figure_eight', bulk: 1.06 },
+    { artStyle: 'pixar', kind: 'organic_moss_spirit', env: 'enchanted_glade', loc: 'ground', speed: 1.2, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'leaf_swirl', bulk: 1.06 },
     { artStyle: 'pixar', kind: 'pixar_hedgehog', env: 'autumn_forest', loc: 'ground', speed: 1.05, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'scurry_pause', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'organic_squirrel', env: 'autumn_forest', loc: 'ground', speed: 1.55, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'acorn_scurry', bulk: 1.05 },
     { artStyle: 'disney', kind: 'organic_frog', env: 'lily_pond', loc: 'ground', speed: 1.35, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'lily_hop', bulk: 1.05 },
     { artStyle: 'pikachu', kind: 'pikachu_leaf', env: 'enchanted_glade', loc: 'ground', speed: 1.35, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'leaf_swirl', bulk: 1.0 },
   ],
   gothic: [
+    { artStyle: 'disney', kind: 'gothic_skeleton_knight', env: 'gothic_spire', loc: 'ground', speed: 1.1, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'prowl_stalk', bulk: 1.06 },
+    { artStyle: 'disney', kind: 'gothic_lantern_ghost', env: 'moonlit_forest', loc: 'air', speed: 1.15, hasWings: false, wingStyle: null, temperament: 'glide', pattern: 'lunar_flutter', bulk: 1.06 },
     { artStyle: 'disney', kind: 'gothic_vampire_bat', env: 'crystal_cave', loc: 'air', speed: 1.85, hasWings: true, wingStyle: 'bat', temperament: 'twitchy', pattern: 'swoop_dive', bulk: 1.05 },
     { artStyle: 'disney', kind: 'gothic_raven', env: 'gothic_spire', loc: 'air', speed: 1.4, hasWings: true, wingStyle: 'feather', temperament: 'glide', pattern: 'spire_glide', bulk: 1.06 },
     { artStyle: 'disney', kind: 'gothic_moth', env: 'moonlit_forest', loc: 'air', speed: 1.3, hasWings: true, wingStyle: 'moth', temperament: 'glide', pattern: 'lunar_flutter', bulk: 1.05 },
@@ -88,7 +95,7 @@ interface Particle {
   life: number;
   size: number;
   color: string;
-  kind: 'dot' | 'heart' | 'leaf' | 'drop' | 'pixel' | 'star' | 'bubble' | 'spark' | 'ring';
+  kind: 'dot' | 'heart' | 'leaf' | 'drop' | 'pixel' | 'star' | 'bubble' | 'spark' | 'ring' | 'coin' | 'bill';
 }
 
 interface PoseState {
@@ -202,20 +209,26 @@ export function getCreatureHoldSpeech(
   kind: string,
   style: HoldReactionStyle,
   lang: LangCode,
-  uiStyle?: UiStyle
+  uiStyle?: UiStyle,
+  netBalanceUAH = 0
 ): string {
-  return resolveCreatureSpeech(kind, style, lang, uiStyle);
+  return resolveCreatureSpeech(kind, style, lang, uiStyle, netBalanceUAH);
 }
 
 function spawnFx(runtime: CreatureRuntime, x: number, y: number, kind: Particle['kind'], color: string, count = 1): void {
+  const isMoney = kind === 'coin' || kind === 'bill';
   for (let i = 0; i < count; i++) {
     runtime.particles.push({
-      x: x + (Math.random() - 0.5) * 14,
+      x: x + (Math.random() - 0.5) * (isMoney ? 28 : 14),
       y: y + (Math.random() - 0.5) * 10,
-      vx: (Math.random() - 0.5) * (kind === 'bubble' || kind === 'ring' ? 18 : 54),
-      vy: kind === 'bubble' || kind === 'ring' ? -(20 + Math.random() * 26) : -(16 + Math.random() * 48),
-      life: 1,
-      size: kind === 'ring' ? 4.2 + Math.random() * 2.4 : 2.4 + Math.random() * 3.1,
+      vx: (Math.random() - 0.5) * (isMoney ? 115 : kind === 'bubble' || kind === 'ring' ? 18 : 54),
+      vy: isMoney
+        ? -(48 + Math.random() * 64)
+        : kind === 'bubble' || kind === 'ring'
+          ? -(20 + Math.random() * 26)
+          : -(16 + Math.random() * 48),
+      life: isMoney ? 1.25 : 1,
+      size: isMoney ? 4.8 + Math.random() * 2.2 : kind === 'ring' ? 4.2 + Math.random() * 2.4 : 2.4 + Math.random() * 3.1,
       color,
       kind,
     });
@@ -225,12 +238,129 @@ function spawnFx(runtime: CreatureRuntime, x: number, y: number, kind: Particle[
   }
 }
 
+function drawPiggyBankProp(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  scale: number,
+  t: number,
+  hold: number
+): void {
+  ctx.save();
+  const pop = Math.min(1, hold * 1.4);
+  const bob = Math.sin(t * 4.2) * 1.4;
+  ctx.translate(px, py + bob);
+  ctx.scale(scale * pop, scale * pop);
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(0, 12.5, 13, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Back ears & legs
+  ctx.fillStyle = '#f472b6';
+  ctx.beginPath();
+  ctx.ellipse(-6, -8, 3.6, 5.2, -0.35, 0, Math.PI * 2);
+  ctx.ellipse(5, -8, 3.6, 5.2, 0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#db2777';
+  ctx.beginPath();
+  ctx.roundRect(-9.5, 6.5, 4.4, 5.5, 2);
+  ctx.roundRect(4.5, 6.5, 4.4, 5.5, 2);
+  ctx.fill();
+
+  // Glossy pink piggy body
+  const pg = ctx.createRadialGradient(-4, -3, 2, 0, 1, 14);
+  pg.addColorStop(0, '#fbcfe8');
+  pg.addColorStop(0.55, '#f472b6');
+  pg.addColorStop(1, '#be185d');
+  ctx.fillStyle = pg;
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 13.5, 10.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Snout
+  ctx.fillStyle = '#f9a8d4';
+  ctx.beginPath();
+  ctx.ellipse(12.2, 1.5, 3.4, 4.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#9d174d';
+  ctx.beginPath();
+  ctx.arc(11.6, 0.5, 0.9, 0, Math.PI * 2);
+  ctx.arc(13.2, 0.5, 0.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cute eye
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.arc(6.8, -2.4, 1.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(6.4, -2.9, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Coin slot on top
+  ctx.fillStyle = '#500724';
+  ctx.beginPath();
+  ctx.roundRect(-4.2, -7.2, 8.4, 2.2, 1);
+  ctx.fill();
+
+  // Dropping gold coin above slot
+  const dropPhase = (t * 1.9) % 1;
+  const coinY = -22 + dropPhase * 15;
+  const coinAlpha = dropPhase > 0.85 ? (1 - dropPhase) / 0.15 : 1;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, coinAlpha);
+  ctx.fillStyle = '#fbbf24';
+  ctx.strokeStyle = '#b45309';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(0, coinY, 4.2 * (0.65 + 0.35 * Math.abs(Math.cos(t * 7))), 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+}
+
 function paintParticle(ctx: CanvasRenderingContext2D, p: Particle): void {
   ctx.save();
-  ctx.globalAlpha = Math.max(0, p.life);
+  ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
   ctx.fillStyle = p.color;
   ctx.strokeStyle = p.color;
-  if (p.kind === 'heart') {
+  if (p.kind === 'coin') {
+    ctx.translate(p.x, p.y);
+    const spinX = 0.45 + 0.55 * Math.abs(Math.cos(p.life * 11));
+    ctx.fillStyle = '#fbbf24';
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, p.size * spinX, p.size, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.ellipse(-p.size * 0.25 * spinX, -p.size * 0.28, p.size * 0.26 * spinX, p.size * 0.26, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.kind === 'bill') {
+    ctx.translate(p.x, p.y);
+    ctx.rotate((1 - p.life) * 3.4);
+    const bw = p.size * 2.3;
+    const bh = p.size * 1.25;
+    ctx.fillStyle = '#10b981';
+    ctx.strokeStyle = '#065f46';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#d1fae5';
+    ctx.beginPath();
+    ctx.arc(0, 0, bh * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.kind === 'heart') {
     ctx.font = `900 ${Math.round(p.size * 3.6)}px Inter, sans-serif`;
     ctx.fillText('♥', p.x, p.y);
   } else if (p.kind === 'leaf') {
@@ -283,7 +413,8 @@ function computeMotion(
   runtime: CreatureRuntime,
   t: number,
   h: number,
-  moodTone: CreatureMoodTone
+  moodTone: CreatureMoodTone,
+  netBalanceUAH = 0
 ): { nx: number; ny: number; lift: number; squat: number; spinTrigger: boolean; pose: PoseState } {
   const k = spec.kind;
   const pose = emptyPose();
@@ -408,6 +539,24 @@ function computeMotion(
       pose.fx = 'ring';
       pose.fxColor = 'rgba(225, 29, 72, 0.78)';
       pose.fxEvery = 0.44;
+    } else if (r === 'balance_react') {
+      const wealthy = netBalanceUAH >= 1000;
+      nx = Math.max(-0.66, Math.min(0.66, wealthy ? px * 0.3 : -0.22));
+      ny = spec.loc === 'air' ? -0.12 + Math.sin(holdAge * 2.2) * 0.08 : 0;
+      pose.bodyTilt = wealthy ? Math.sin(holdAge * 3) * 0.08 : -0.04;
+      pose.flapMul = wealthy ? 1.4 : 1.05;
+      pose.follow = 0.34;
+      pose.fx = wealthy ? (Math.floor(holdAge * 6) % 2 === 0 ? 'coin' : 'bill') : 'coin';
+      pose.fxColor = '#fbbf24';
+      pose.fxEvery = wealthy ? 0.14 : 0.42;
+    } else if (r === 'finance_app') {
+      nx = Math.max(-0.76, Math.min(0.76, px * 0.36 + Math.sin(holdAge * 1.8) * 0.14));
+      ny = spec.loc === 'air' ? -0.14 + Math.cos(holdAge * 1.8) * 0.1 : 0;
+      pose.flapMul = 1.2;
+      pose.follow = 0.36;
+      pose.fx = Math.floor(holdAge * 4) % 2 === 0 ? 'coin' : 'star';
+      pose.fxColor = '#d4af37';
+      pose.fxEvery = 0.24;
     } else {
       // Austere golden-moonlight vigil
       nx = Math.max(-0.78, Math.min(0.78, px * 0.35 + Math.sin(holdAge * 1.5) * 0.18));
@@ -480,6 +629,42 @@ function computeMotion(
     pose.fx = moodTone === 'minimal' ? 'ring' : moodTone === 'gothic_contrast' ? 'star' : 'heart';
     pose.fxColor = themeFxColor('#fb7185');
     pose.fxEvery = 0.28;
+  } else if (r === 'balance_react') {
+    const wealthy = netBalanceUAH >= 1000;
+    if (wealthy) {
+      const ang = holdAge * 4.2;
+      nx = Math.max(-0.84, Math.min(0.84, px * 0.55 + Math.sin(ang) * 0.24));
+      ny = isSea || spec.loc === 'air' ? Math.cos(ang) * 0.22 : 0;
+      lift = !isSea && spec.loc === 'ground' ? -Math.abs(Math.sin(holdAge * 6.2)) * h * 0.12 : 0;
+      pose.bodyTilt = Math.sin(ang) * 0.16;
+      pose.gait = 1.65;
+      pose.flapMul = 1.6;
+      pose.follow = 0.22;
+      pose.fx = Math.floor(holdAge * 7) % 3 === 0 ? 'bill' : 'coin';
+      pose.fxColor = '#fbbf24';
+      pose.fxEvery = 0.11;
+    } else {
+      // Cozy pose next to the piggy bank
+      nx = -0.24;
+      ny = isSea || spec.loc === 'air' ? Math.sin(holdAge * 2.2) * 0.08 : 0;
+      pose.bodyTilt = Math.sin(holdAge * 2.5) * 0.07;
+      pose.gait = 0.4;
+      pose.follow = 0.34;
+      pose.fx = 'coin';
+      pose.fxColor = '#fbbf24';
+      pose.fxEvery = 0.45;
+    }
+  } else if (r === 'finance_app') {
+    const ang = holdAge * 3.1;
+    nx = Math.max(-0.86, Math.min(0.86, px * 0.62 + Math.sin(ang) * 0.22));
+    ny = isSea || spec.loc === 'air' ? Math.cos(ang) * 0.24 : 0;
+    lift = !isSea && spec.loc === 'ground' ? -Math.abs(Math.sin(ang * 1.8)) * h * 0.09 : 0;
+    pose.bodyTilt = Math.sin(ang * 1.5) * 0.14;
+    pose.flapMul = 1.45;
+    pose.follow = 0.24;
+    pose.fx = Math.floor(holdAge * 5) % 2 === 0 ? 'coin' : 'star';
+    pose.fxColor = '#fbbf24';
+    pose.fxEvery = 0.18;
   } else {
     const ang = holdAge * 2.8;
     nx = Math.max(-0.88, Math.min(0.88, px * 0.65 + Math.sin(ang) * 0.3));
@@ -513,13 +698,14 @@ export function drawCreatureFrame(
   spec: CreatureSpec,
   now: number,
   healthyLimits: boolean,
-  uiStyle?: UiStyle
+  uiStyle?: UiStyle,
+  netBalanceUAH = 0
 ): void {
   const face = canvas.parentElement;
   if (!face) return;
   const w = Math.max(2, face.clientWidth);
   const h = Math.max(2, face.clientHeight);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, w < 460 ? 1.5 : 2);
   if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
     canvas.width = Math.floor(w * dpr);
     canvas.height = Math.floor(h * dpr);
@@ -542,7 +728,7 @@ export function drawCreatureFrame(
   ctx.clearRect(0, 0, w, h);
   drawHabitatBackground(ctx, w, h, spec.env || 'enchanted_glade', t);
 
-  const motion = computeMotion(spec, runtime, t, h, moodTone);
+  const motion = computeMotion(spec, runtime, t, h, moodTone, netBalanceUAH);
   runtime.pose = motion.pose;
   if (motion.spinTrigger) runtime.spinAngle = Math.PI * 2;
 
@@ -650,11 +836,24 @@ export function drawCreatureFrame(
   }
   ctx.restore();
 
+  // Animated piggy bank prop on low/zero/negative balance during balance_react hold
+  if (hold > 0.12 && runtime.holdReaction === 'balance_react' && netBalanceUAH < 1000) {
+    const piggyX = Math.min(w * 0.78, Math.max(w * 0.64, cx + w * 0.23));
+    const piggyY = Math.min(h * 0.78, cy + Math.min(w, h) * 0.14);
+    drawPiggyBankProp(ctx, piggyX, piggyY, Math.min(w, h) / 96, t, hold);
+  }
+
   if (motion.pose.fx) {
     runtime.fxAcc += dt;
     if (runtime.fxAcc >= motion.pose.fxEvery) {
       runtime.fxAcc = 0;
-      spawnFx(runtime, cx, cy - Math.min(w, h) * 0.1, motion.pose.fx, motion.pose.fxColor, hold > 0.3 ? 2 : 1);
+      const burstCount =
+        runtime.holdReaction === 'balance_react' && netBalanceUAH >= 1000
+          ? 3
+          : hold > 0.3
+            ? 2
+            : 1;
+      spawnFx(runtime, cx, cy - Math.min(w, h) * 0.1, motion.pose.fx, motion.pose.fxColor, burstCount);
     }
   }
   if (!runtime.isHolding && healthyLimits) {
@@ -675,7 +874,13 @@ export function drawCreatureFrame(
     const p = runtime.particles[i];
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    p.life -= dt * 1.35;
+    if (p.kind === 'coin') {
+      p.vy += 170 * dt;
+    } else if (p.kind === 'bill') {
+      p.vy += 45 * dt;
+      p.vx += Math.sin(p.life * 10) * 18 * dt;
+    }
+    p.life -= dt * (p.kind === 'coin' || p.kind === 'bill' ? 0.95 : 1.35);
     if (p.life <= 0) {
       runtime.particles.splice(i, 1);
       continue;

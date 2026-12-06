@@ -18,6 +18,7 @@ import type {
   PeriodGrouping,
   Transaction,
   TxType,
+  UiStyle,
 } from '../types';
 import {
   buildDrilldownData,
@@ -29,6 +30,7 @@ import { formatCompactChartNumber, formatMoney, fromUAH, txAmountUAH } from '../
 
 export interface AnalyticsTabProps {
   lang: LangCode;
+  uiStyle: UiStyle;
   displayCurrency: CurrencyCode;
   rates: ExchangeRates;
   allTransactions: Transaction[];
@@ -45,8 +47,113 @@ export interface AnalyticsTabProps {
   onToggleChartNumbers: () => void;
 }
 
-export function AnalyticsTab({
+interface DrillVisualTheme {
+  stageClass: string;
+  orbA: string;
+  orbB: string;
+  gridColor: string;
+  gridOpacity: number;
+  haloOpacity: number;
+  areaTopOpacity: number;
+  areaMidOpacity: number;
+  strokeWidth: number;
+  dotCore: string;
+}
+
+function getDrillVisualTheme(style: UiStyle, isIncome: boolean): DrillVisualTheme {
+  if (style === 'gothic') {
+    return {
+      stageClass:
+        'bg-gradient-to-br from-[#1f0a19] via-[#170914] to-[#26111c] border border-amber-400/35 shadow-[inset_0_1px_0_rgba(250,204,21,0.18)]',
+      orbA: '#d4af37',
+      orbB: isIncome ? '#10b981' : '#e11d48',
+      gridColor: '#d4af37',
+      gridOpacity: 0.22,
+      haloOpacity: 0.34,
+      areaTopOpacity: 0.44,
+      areaMidOpacity: 0.16,
+      strokeWidth: 3.1,
+      dotCore: '#170914',
+    };
+  }
+  if (style === 'glass') {
+    return {
+      stageClass:
+        'bg-gradient-to-br from-indigo-500/16 via-cyan-400/12 to-fuchsia-500/16 border border-indigo-400/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]',
+      orbA: '#38bdf8',
+      orbB: isIncome ? '#34d399' : '#c084fc',
+      gridColor: '#6366f1',
+      gridOpacity: 0.18,
+      haloOpacity: 0.32,
+      areaTopOpacity: 0.42,
+      areaMidOpacity: 0.14,
+      strokeWidth: 3.2,
+      dotCore: '#ffffff',
+    };
+  }
+  if (style === 'organic') {
+    return {
+      stageClass:
+        'bg-gradient-to-br from-emerald-500/12 via-amber-400/10 to-teal-500/10 border border-emerald-700/25 dark:border-emerald-400/25',
+      orbA: '#22c55e',
+      orbB: '#d97706',
+      gridColor: '#2e6f40',
+      gridOpacity: 0.18,
+      haloOpacity: 0.26,
+      areaTopOpacity: 0.38,
+      areaMidOpacity: 0.12,
+      strokeWidth: 3.1,
+      dotCore: '#fcfaf4',
+    };
+  }
+  if (style === 'neomorph') {
+    return {
+      stageClass:
+        'bg-gradient-to-br from-indigo-500/10 via-sky-400/8 to-rose-400/10 border border-indigo-400/30 shadow-[inset_3px_3px_8px_rgba(15,23,42,0.10),inset_-3px_-3px_8px_rgba(255,255,255,0.45)] dark:shadow-[inset_3px_3px_8px_rgba(0,0,0,0.45)]',
+      orbA: '#6366f1',
+      orbB: isIncome ? '#10b981' : '#f43f5e',
+      gridColor: '#6366f1',
+      gridOpacity: 0.16,
+      haloOpacity: 0.28,
+      areaTopOpacity: 0.38,
+      areaMidOpacity: 0.12,
+      strokeWidth: 3.2,
+      dotCore: '#ffffff',
+    };
+  }
+  if (style === 'minimal') {
+    return {
+      stageClass:
+        'bg-gradient-to-br from-blue-500/8 via-slate-500/5 to-cyan-500/8 border border-blue-500/25',
+      orbA: '#2563eb',
+      orbB: isIncome ? '#0d9488' : '#6366f1',
+      gridColor: '#2563eb',
+      gridOpacity: 0.16,
+      haloOpacity: 0.22,
+      areaTopOpacity: 0.32,
+      areaMidOpacity: 0.1,
+      strokeWidth: 2.9,
+      dotCore: '#ffffff',
+    };
+  }
+  return {
+    stageClass:
+      'bg-gradient-to-br from-indigo-500/12 via-sky-500/8 to-emerald-500/10 border border-indigo-500/25 dark:border-indigo-400/25',
+    orbA: '#6366f1',
+    orbB: isIncome ? '#10b981' : '#ec4899',
+    gridColor: '#6366f1',
+    gridOpacity: 0.16,
+    haloOpacity: 0.28,
+    areaTopOpacity: 0.4,
+    areaMidOpacity: 0.13,
+    strokeWidth: 3.1,
+    dotCore: '#ffffff',
+  };
+}
+
+export const AnalyticsTab = React.memo(function AnalyticsTab({
   lang,
+  uiStyle,
   displayCurrency,
   rates,
   allTransactions,
@@ -70,17 +177,21 @@ export function AnalyticsTab({
   const [drill, setDrill] = useState<AnalyticsDrillState | null>(null);
   const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 0, ease: 0 });
 
-  // Original 1250ms cubic ease-out RAF animation for bars, lines, category fills, and counters
+  // Fast, mobile-friendly 520ms cubic ease-out animation (~30fps throttled React commits)
   useEffect(() => {
     let rafId = 0;
-    const duration = 1250;
+    const duration = 520;
     const t0 = performance.now();
-    setAnim({ raw: 0, ease: 0 });
+    let lastCommit = 0;
+    setAnim({ raw: 0.12, ease: 0.32 });
 
     const tick = (now: number) => {
       const raw = Math.min(1, Math.max(0, (now - t0) / duration));
-      const ease = 1 - Math.pow(1 - raw, 3);
-      setAnim({ raw, ease });
+      if (raw >= 1 || now - lastCommit >= 32) {
+        lastCommit = now;
+        const ease = 1 - Math.pow(1 - raw, 3);
+        setAnim({ raw, ease });
+      }
       if (raw < 1) {
         rafId = requestAnimationFrame(tick);
       }
@@ -274,151 +385,209 @@ export function AnalyticsTab({
             </div>
           </div>
 
-          {/* Upgraded Multi-Line SVG Chart (tap to open Fullscreen!) */}
-          <div
-            role="button"
-            tabIndex={0}
-            data-testid="analytics-drill-chart"
-            aria-label={pickLang(lang, 'Open fullscreen chart', 'Открыть график на весь экран', 'Відкрити графік на весь екран')}
-            onClick={openDrillFullscreen}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                openDrillFullscreen();
-              }
-            }}
-            className="app-subsurface p-2 relative cursor-pointer group"
-          >
-            <span className="absolute top-2 right-2 z-10 w-6 h-6 rounded-lg bg-slate-900/10 dark:bg-white/10 text-muted flex items-center justify-center opacity-70 group-hover:opacity-100 pointer-events-none">
-              <Maximize2 className="w-3.5 h-3.5" />
-            </span>
+          {/* Upgraded Colorful Style-Adaptive Multi-Line SVG Chart (tap to open Fullscreen!) */}
+          {(() => {
+            const dTheme = getDrillVisualTheme(uiStyle, drill.type === 'income');
+            return (
+              <div
+                role="button"
+                tabIndex={0}
+                data-testid="analytics-drill-chart"
+                data-drill-style={uiStyle}
+                aria-label={pickLang(lang, 'Open fullscreen chart', 'Открыть график на весь экран', 'Відкрити графік на весь екран')}
+                onClick={openDrillFullscreen}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openDrillFullscreen();
+                  }
+                }}
+                className={`rounded-[var(--radius-sub)] p-2.5 relative cursor-pointer group overflow-hidden ${dTheme.stageClass}`}
+              >
+                <span className="absolute top-2 right-2 z-10 w-6 h-6 rounded-lg bg-slate-900/15 dark:bg-white/15 text-current flex items-center justify-center opacity-75 group-hover:opacity-100 pointer-events-none">
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </span>
 
-            <div className="chart-scroll-area w-full">
-              <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} className="block w-full min-w-full">
-                <defs>
-                  {series.map((s) => (
-                    <linearGradient key={s.id} id={`dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={s.color} stopOpacity="0.24" />
-                      <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
-                    </linearGradient>
-                  ))}
-                </defs>
+                <div className="chart-scroll-area w-full">
+                  <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} className="block w-full min-w-full">
+                    <defs>
+                      <radialGradient id="dl-ambient-a" cx="18%" cy="18%" r="60%">
+                        <stop offset="0%" stopColor={dTheme.orbA} stopOpacity="0.22" />
+                        <stop offset="100%" stopColor={dTheme.orbA} stopOpacity="0" />
+                      </radialGradient>
+                      <radialGradient id="dl-ambient-b" cx="85%" cy="82%" r="55%">
+                        <stop offset="0%" stopColor={dTheme.orbB} stopOpacity="0.2" />
+                        <stop offset="100%" stopColor={dTheme.orbB} stopOpacity="0" />
+                      </radialGradient>
+                      {series.map((s) => (
+                        <linearGradient key={s.id} id={`dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={s.color} stopOpacity={dTheme.areaTopOpacity} />
+                          <stop offset="55%" stopColor={s.color} stopOpacity={dTheme.areaMidOpacity} />
+                          <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
+                        </linearGradient>
+                      ))}
+                    </defs>
 
-                {[0, 0.33, 0.66, 1].map((frac) => {
-                  const gy = baseY - frac * plotH;
-                  const dispVal = fromUAH(maxVal * frac, displayCurrency, rates);
-                  return (
-                    <g key={frac}>
+                    {/* Ambient style-adaptive color washes */}
+                    <rect x={0} y={0} width={svgW} height={svgH} fill="url(#dl-ambient-a)" rx={12} />
+                    <rect x={0} y={0} width={svgW} height={svgH} fill="url(#dl-ambient-b)" rx={12} />
+
+                    {/* Subtle vertical month columns */}
+                    {months.map((lbl, idx) => (
                       <line
-                        x1={padL}
-                        y1={gy}
-                        x2={svgW - padR}
-                        y2={gy}
-                        stroke="currentColor"
-                        strokeOpacity={frac === 0 ? 0.16 : 0.09}
+                        key={`v-${lbl}-${idx}`}
+                        x1={xFor(idx)}
+                        y1={padT}
+                        x2={xFor(idx)}
+                        y2={baseY}
+                        stroke={dTheme.gridColor}
+                        strokeOpacity={dTheme.gridOpacity * 0.45}
                         strokeWidth={1}
-                        strokeDasharray={frac === 0 ? undefined : '3 4'}
                       />
+                    ))}
+
+                    {[0, 0.33, 0.66, 1].map((frac) => {
+                      const gy = baseY - frac * plotH;
+                      const dispVal = fromUAH(maxVal * frac, displayCurrency, rates);
+                      return (
+                        <g key={frac}>
+                          <line
+                            x1={padL}
+                            y1={gy}
+                            x2={svgW - padR}
+                            y2={gy}
+                            stroke={dTheme.gridColor}
+                            strokeOpacity={frac === 0 ? dTheme.gridOpacity * 1.45 : dTheme.gridOpacity}
+                            strokeWidth={frac === 0 ? 1.25 : 1}
+                            strokeDasharray={frac === 0 ? undefined : '4 4'}
+                          />
+                          <text
+                            x={padL - 6}
+                            y={gy + 3}
+                            textAnchor="end"
+                            fill="currentColor"
+                            fillOpacity="0.65"
+                            fontSize="9"
+                            fontWeight="800"
+                          >
+                            {frac === 0 ? '0' : formatCompactChartNumber(dispVal, displayCurrency)}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Nominative month labels (e.g. "август", NEVER "августа") */}
+                    {months.map((lbl, idx) => (
                       <text
-                        x={padL - 6}
-                        y={gy + 3}
-                        textAnchor="end"
+                        key={`${lbl}-${idx}`}
+                        x={xFor(idx)}
+                        y={baseY + 20}
+                        textAnchor="middle"
                         fill="currentColor"
-                        fillOpacity="0.55"
-                        fontSize="9"
-                        fontWeight="700"
+                        fillOpacity="0.82"
+                        fontSize="10"
+                        fontWeight="800"
                       >
-                        {frac === 0 ? '0' : formatCompactChartNumber(dispVal, displayCurrency)}
+                        {lbl}
                       </text>
-                    </g>
-                  );
-                })}
+                    ))}
 
-                {/* Nominative month labels (e.g. "август", NEVER "августа") */}
-                {months.map((lbl, idx) => (
-                  <text
-                    key={`${lbl}-${idx}`}
-                    x={xFor(idx)}
-                    y={baseY + 20}
-                    textAnchor="middle"
-                    fill="currentColor"
-                    fillOpacity="0.72"
-                    fontSize="10"
-                    fontWeight="700"
-                  >
-                    {lbl}
-                  </text>
-                ))}
+                    {series.map((s) => {
+                      const isFocused = drill.focus === s.id;
+                      const isDimmed = Boolean(drill.focus && !isFocused);
+                      const pts = s.values.map((v, i) => ({ x: xFor(i), y: yFor(v), valUAH: v }));
+                      const pathD = buildSmoothLinePath(pts, baseY);
+                      const areaD =
+                        pts.length >= 2
+                          ? `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
+                          : '';
+                      const gradId = `dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`;
+                      const peakVal = Math.max(...s.values);
 
-                {series.map((s) => {
-                  const isFocused = drill.focus === s.id;
-                  const isDimmed = Boolean(drill.focus && !isFocused);
-                  const pts = s.values.map((v, i) => ({ x: xFor(i), y: yFor(v), valUAH: v }));
-                  const pathD = buildSmoothLinePath(pts, baseY);
-                  const areaD =
-                    pts.length >= 2
-                      ? `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
-                      : '';
-                  const gradId = `dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`;
-
-                  return (
-                    <g
-                      key={s.id}
-                      style={{ opacity: isDimmed ? 0.18 : 1, transition: 'opacity 0.25s ease' }}
-                    >
-                      {areaD && (!drill.focus || isFocused) && (
-                        <path
-                          d={areaD}
-                          fill={`url(#${gradId})`}
-                          style={{ opacity: anim.ease * (series.length === 1 || isFocused ? 0.85 : 0.3) }}
-                        />
-                      )}
-                      <path
-                        d={pathD}
-                        fill="none"
-                        stroke={s.color}
-                        strokeWidth={isFocused ? 3.2 : 2.5}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        pathLength={1000}
-                        strokeDasharray={1000}
-                        strokeDashoffset={1000 * (1 - anim.ease)}
-                      />
-                      {pts.map((pt, pIdx) => {
-                        const dispVal = fromUAH(pt.valUAH, displayCurrency, rates);
-                        const dotOpacity =
-                          pts.length <= 1 || anim.raw >= (pIdx / pts.length) * 0.82 ? 1 : 0;
-                        return (
-                          <g key={pIdx} style={{ opacity: dotOpacity, transition: 'opacity 0.18s ease' }}>
-                            <circle
-                              cx={pt.x}
-                              cy={pt.y}
-                              r={isFocused ? 4 : 3.2}
-                              fill="#ffffff"
-                              stroke={s.color}
-                              strokeWidth={2}
+                      return (
+                        <g
+                          key={s.id}
+                          style={{ opacity: isDimmed ? 0.16 : 1, transition: 'opacity 0.25s ease' }}
+                        >
+                          {areaD && (!drill.focus || isFocused) && (
+                            <path
+                              d={areaD}
+                              fill={`url(#${gradId})`}
+                              style={{ opacity: anim.ease * (series.length === 1 || isFocused ? 0.95 : 0.48) }}
                             />
-                            {showChartNumbers && pt.valUAH > 0 && !isDimmed && (
-                              <text
-                                x={pt.x}
-                                y={Math.max(12, pt.y - 8)}
-                                textAnchor="middle"
-                                fill="currentColor"
-                                fontSize="9.5"
-                                fontWeight="800"
-                              >
-                                {formatCompactChartNumber(dispVal, displayCurrency)}
-                              </text>
-                            )}
-                          </g>
-                        );
-                      })}
-                    </g>
-                  );
-                })}
-              </svg>
-            </div>
-          </div>
+                          )}
+                          {/* Soft luminous underlay ribbon */}
+                          <path
+                            d={pathD}
+                            fill="none"
+                            stroke={s.color}
+                            strokeOpacity={dTheme.haloOpacity}
+                            strokeWidth={isFocused ? 9.5 : 7.2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            pathLength={1000}
+                            strokeDasharray={1000}
+                            strokeDashoffset={1000 * (1 - anim.ease)}
+                          />
+                          {/* Crisp primary curve */}
+                          <path
+                            d={pathD}
+                            fill="none"
+                            stroke={s.color}
+                            strokeWidth={isFocused ? dTheme.strokeWidth + 0.7 : dTheme.strokeWidth}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            pathLength={1000}
+                            strokeDasharray={1000}
+                            strokeDashoffset={1000 * (1 - anim.ease)}
+                          />
+                          {pts.map((pt, pIdx) => {
+                            const dispVal = fromUAH(pt.valUAH, displayCurrency, rates);
+                            const dotOpacity =
+                              pts.length <= 1 || anim.raw >= (pIdx / pts.length) * 0.75 ? 1 : 0;
+                            const isPeak = peakVal > 0 && pt.valUAH === peakVal;
+                            return (
+                              <g key={pIdx} style={{ opacity: dotOpacity, transition: 'opacity 0.18s ease' }}>
+                                {pt.valUAH > 0 && (
+                                  <circle
+                                    cx={pt.x}
+                                    cy={pt.y}
+                                    r={isPeak ? 8.5 : 6.2}
+                                    fill={s.color}
+                                    fillOpacity={isPeak ? 0.26 : 0.14}
+                                  />
+                                )}
+                                <circle
+                                  cx={pt.x}
+                                  cy={pt.y}
+                                  r={isPeak ? 4.8 : isFocused ? 4.2 : 3.5}
+                                  fill={dTheme.dotCore}
+                                  stroke={s.color}
+                                  strokeWidth={2.4}
+                                />
+                                {showChartNumbers && pt.valUAH > 0 && !isDimmed && (
+                                  <text
+                                    x={pt.x}
+                                    y={Math.max(12, pt.y - 10)}
+                                    textAnchor="middle"
+                                    fill="currentColor"
+                                    fontSize="9.5"
+                                    fontWeight="800"
+                                  >
+                                    {formatCompactChartNumber(dispVal, displayCurrency)}
+                                  </text>
+                                )}
+                              </g>
+                            );
+                          })}
+                        </g>
+                      );
+                    })}
+                  </svg>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Interactive Legend Chips */}
           <div className="flex flex-wrap gap-1.5">
@@ -926,4 +1095,4 @@ export function AnalyticsTab({
       )}
     </section>
   );
-}
+});

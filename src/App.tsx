@@ -47,7 +47,7 @@ import type {
 import { pad2 } from './utils/analyticsMath';
 import { availableCurrenciesForCountry, convertCurrency, formatMoney, toUAH, txAmountUAH } from './utils/currency';
 import { computeAvailableForGoalUAH, getPlanMonth, limitsAreHealthy } from './utils/forecastMath';
-import { parseSpreadsheetBuffer, parseSpreadsheetText, type SmartImportResult } from './utils/smartSpreadsheetParser';
+import { parseSpreadsheetBuffer, type SmartImportResult } from './utils/smartSpreadsheetParser';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -227,11 +227,23 @@ export default function App() {
     };
   }, [launchSplashVisible, forceSplash]);
 
-  // Dynamic header brand fit check (keeps NeuroMint visible at 100% scale; hides cleanly only at high zoom or extreme narrow widths)
+  // Signal native Android wrapper once React has mounted so the native splash fades cleanly with zero white flash
+  useEffect(() => {
+    try {
+      const w = window as unknown as {
+        NeuroMintReady?: { postMessage?: (msg: string) => void };
+      };
+      w.NeuroMintReady?.postMessage?.('ready');
+    } catch {
+      // ignore in browser
+    }
+  }, []);
+
+  // Dynamic header title fit check (NM logo stays ALWAYS visible & scaled; only text title hides when tight or high zoom)
   const headerRowRef = useRef<HTMLDivElement | null>(null);
   const headerBrandRef = useRef<HTMLDivElement | null>(null);
   const headerControlsRef = useRef<HTMLDivElement | null>(null);
-  const brandNaturalWidthRef = useRef<number>(108);
+  const titleNaturalWidthRef = useRef<number>(96);
   const [hideHeaderTitle, setHideHeaderTitle] = useState<boolean>(false);
 
   // Toast
@@ -329,7 +341,7 @@ export default function App() {
     return `${dict.months[activeMonth]} ${activeYear}`;
   }, [isAllTime, activeRangeStart, activeRangeEnd, activeMonth, activeYear, dict.months, lang]);
 
-  // Measure header fit so NeuroMint always fits at 100% and hides cleanly at high zoom (115%+) so full calendar period fits
+  // Measure header fit so logo + title fit comfortably at 100%, while at high zoom (115%+) only the title hides and the scaled logo stays visible alongside the full calendar period
   useEffect(() => {
     const measureHeaderFit = () => {
       if (uiScale >= 115) {
@@ -341,16 +353,19 @@ export default function App() {
       const brand = headerBrandRef.current;
       if (!row || !controls) return;
 
-      if (brand && brand.offsetWidth > 0) {
-        brandNaturalWidthRef.current = brand.scrollWidth;
+      const titleEl = brand?.querySelector('#header-app-title') as HTMLElement | null;
+      const logoEl = brand?.querySelector('.header-brand-logo') as HTMLElement | null;
+      const logoW = logoEl ? logoEl.offsetWidth : Math.round(28 * (uiScale / 100));
+      if (titleEl && titleEl.offsetWidth > 0) {
+        titleNaturalWidthRef.current = titleEl.scrollWidth;
       } else {
-        brandNaturalWidthRef.current = Math.round(108 * (uiScale / 100));
+        titleNaturalWidthRef.current = Math.round(96 * (uiScale / 100));
       }
 
       const cs = window.getComputedStyle(row);
       const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
       const availableW = row.clientWidth - padX;
-      const neededW = brandNaturalWidthRef.current + controls.scrollWidth + 6;
+      const neededW = logoW + 6 + titleNaturalWidthRef.current + controls.scrollWidth + 8;
       setHideHeaderTitle(neededW > availableW + 2);
     };
 
@@ -591,6 +606,40 @@ export default function App() {
       const jsonStr = getExportJsonString();
       const today = new Date();
       const fileName = `neuromint-backup-${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}.json`;
+
+      const win = window as unknown as {
+        NeuroMintExport?: { postMessage?: (msg: string) => void };
+        __nmExportDone?: (saved: boolean) => void;
+      };
+
+      // Android APK native save via Flutter FilePicker.saveFile bridge
+      if (win.NeuroMintExport && typeof win.NeuroMintExport.postMessage === 'function') {
+        win.__nmExportDone = (saved: boolean) => {
+          if (saved) {
+            showToast(
+              pickLang(
+                lang,
+                'Backup saved (.json)',
+                'Резервная копия сохранена (.json)',
+                'Резервну копію збережено (.json)'
+              )
+            );
+          } else {
+            showToast(
+              pickLang(
+                lang,
+                'Export canceled',
+                'Сохранение отменено',
+                'Збереження скасовано'
+              )
+            );
+          }
+        };
+        win.NeuroMintExport.postMessage(JSON.stringify({ fileName, content: jsonStr }));
+        return;
+      }
+
+      // Standard web browser download
       const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -603,32 +652,16 @@ export default function App() {
         a.remove();
         URL.revokeObjectURL(url);
       }, 1000);
-      showToast(pickLang(lang, 'Backup downloaded (.json)', 'Резервная копия сохранена (.json)', 'Резервну копію збережено (.json)'));
+      showToast(
+        pickLang(
+          lang,
+          'Backup downloaded (.json)',
+          'Резервная копия сохранена (.json)',
+          'Резервну копію збережено (.json)'
+        )
+      );
     } catch {
-      showToast(pickLang(lang, 'Export failed — try Copy JSON', 'Ошибка экспорта — используйте Копир. JSON', 'Помилка експорту — скористайтесь Копіюв. JSON'));
-    }
-  };
-
-  const handleCopyJson = async (): Promise<boolean> => {
-    const jsonStr = getExportJsonString();
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(jsonStr);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = jsonStr;
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-      }
-      showToast(pickLang(lang, 'JSON copied to clipboard', 'JSON скопирован в буфер', 'JSON скопійовано в буфер'));
-      return true;
-    } catch {
-      showToast(pickLang(lang, 'Could not copy JSON', 'Не удалось скопировать JSON', 'Не вдалося скопіювати JSON'));
-      return false;
+      showToast(pickLang(lang, 'Export failed', 'Ошибка экспорта', 'Помилка експорту'));
     }
   };
 
@@ -723,14 +756,6 @@ export default function App() {
     });
   };
 
-  const handleParseSpreadsheetText = (raw: string): SmartImportResult => {
-    return parseSpreadsheetText(raw, {
-      defaultCurrency,
-      rates,
-      now: new Date(),
-    });
-  };
-
   const handleCommitImportedTransactions = (imported: Transaction[]) => {
     if (!imported.length) return;
     setTransactions((prev) => [...imported, ...prev]);
@@ -809,9 +834,9 @@ export default function App() {
           <div
             ref={headerBrandRef}
             data-testid="header-brand-wrap"
-            className="flex items-center gap-1 shrink-0"
+            className="flex items-center gap-1.5 shrink-0"
           >
-            <NeuroMintLogo className="w-[21px] h-[21px] shrink-0 drop-shadow-[0_1px_2px_rgba(4,13,22,0.35)]" />
+            <NeuroMintLogo className="header-brand-logo drop-shadow-[0_1px_2px_rgba(4,13,22,0.35)]" />
             <h1 id="header-app-title" className="tracking-wide whitespace-nowrap">
               NeuroMint
             </h1>
@@ -956,6 +981,7 @@ export default function App() {
           {activeTab === 'analytics' && (
             <AnalyticsTab
               lang={lang}
+              uiStyle={uiStyle}
               displayCurrency={displayCurrency}
               rates={rates}
               allTransactions={transactions}
@@ -1134,11 +1160,8 @@ export default function App() {
         onChangeUiScale={setUiScale}
         onChangeUiStyle={setUiStyle}
         onExportJson={handleExportJson}
-        onCopyJson={handleCopyJson}
         onImportJsonFile={handleImportJsonFile}
-        onImportJsonText={handleImportJsonText}
         onParseSpreadsheetFile={handleParseSpreadsheetFile}
-        onParseSpreadsheetText={handleParseSpreadsheetText}
         onCommitImportedTransactions={handleCommitImportedTransactions}
         onToast={showToast}
         onClose={() => setSettingsOpen(false)}
@@ -1166,11 +1189,12 @@ export default function App() {
         onClose={() => setDatePickerReq(null)}
       />
 
-      {/* Toast Notification */}
+      {/* Toast Notification — responsive wrapping so warnings never overflow screen width at 125% scale */}
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[140] px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-extrabold shadow-xl border border-white/15 backdrop-blur-md whitespace-nowrap"
+          data-testid="app-toast"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[140] w-max max-w-[calc(100vw-1.5rem)] px-4 py-2.5 rounded-2xl bg-slate-900/94 text-white text-xs font-extrabold shadow-xl border border-white/15 text-center break-words leading-snug"
         >
           {toastMsg}
         </div>

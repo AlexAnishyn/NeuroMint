@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -131,13 +133,64 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
   final _LocalWebServer _localServer = _LocalWebServer();
   WebViewController? _controller;
   bool _isLoading = true;
+  bool _hideSplashMounted = false;
   bool _hasCustomSplash = false;
-  double _loadProgress = 0.12;
+  double _loadProgress = 0.14;
+  Timer? _readyFallbackTimer;
 
   @override
   void initState() {
     super.initState();
     _initApp();
+  }
+
+  void _dismissNativeSplash() {
+    _readyFallbackTimer?.cancel();
+    if (!mounted || !_isLoading) return;
+    setState(() {
+      _loadProgress = 1.0;
+      _isLoading = false;
+    });
+    Future<void>.delayed(const Duration(milliseconds: 280), () {
+      if (mounted) {
+        setState(() => _hideSplashMounted = true);
+      }
+    });
+  }
+
+  Future<void> _handleNativeJsonExport(String rawMessage) async {
+    final controller = _controller;
+    try {
+      final dynamic decoded = jsonDecode(rawMessage);
+      if (decoded is! Map<String, dynamic>) return;
+      final String fileName =
+          (decoded['fileName'] as String?)?.trim().isNotEmpty == true
+              ? (decoded['fileName'] as String).trim()
+              : 'neuromint-backup.json';
+      final String content = (decoded['content'] as String?) ?? '{}';
+      final Uint8List bytes = Uint8List.fromList(utf8.encode(content));
+
+      final String? savedPath = await FilePicker.saveFile(
+        dialogTitle: 'Save NeuroMint Backup',
+        fileName: fileName,
+        bytes: bytes,
+        type: FileType.custom,
+        allowedExtensions: <String>['json'],
+      );
+
+      final bool saved = savedPath != null && savedPath.isNotEmpty;
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmExportDone && window.__nmExportDone(${saved ? 'true' : 'false'});',
+        );
+      }
+    } catch (_) {
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmExportDone && window.__nmExportDone(false);',
+        );
+      }
+    }
   }
 
   Future<void> _initApp() async {
@@ -152,22 +205,32 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
     )
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFF040D16))
+      ..addJavaScriptChannel(
+        'NeuroMintReady',
+        onMessageReceived: (_) {
+          // React has painted its first frame — fade out native splash with zero white flash
+          Future<void>.delayed(const Duration(milliseconds: 90), _dismissNativeSplash);
+        },
+      )
+      ..addJavaScriptChannel(
+        'NeuroMintExport',
+        onMessageReceived: (JavaScriptMessage msg) {
+          _handleNativeJsonExport(msg.message);
+        },
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (int progress) {
-            if (mounted) {
+            if (mounted && _isLoading) {
               setState(() {
-                _loadProgress = (progress / 100.0).clamp(0.12, 1.0).toDouble();
+                _loadProgress = (progress / 100.0).clamp(0.14, 0.94).toDouble();
               });
             }
           },
           onPageFinished: (_) {
-            if (mounted) {
-              setState(() {
-                _loadProgress = 1.0;
-                _isLoading = false;
-              });
-            }
+            // Safety fallback in case React ready signal is delayed
+            _readyFallbackTimer?.cancel();
+            _readyFallbackTimer = Timer(const Duration(milliseconds: 1100), _dismissNativeSplash);
           },
         ),
       );
@@ -217,6 +280,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
 
   @override
   void dispose() {
+    _readyFallbackTimer?.cancel();
     _localServer.stop();
     super.dispose();
   }
@@ -241,7 +305,18 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
             children: [
               if (_controller != null)
                 WebViewWidget(controller: _controller!),
-              if (_isLoading) _buildNativeSplash(),
+              if (!_hideSplashMounted)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    ignoring: !_isLoading,
+                    child: AnimatedOpacity(
+                      opacity: _isLoading ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOut,
+                      child: _buildNativeSplash(),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -251,10 +326,9 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
 
   Widget _buildNativeSplash() {
     final pct = (_loadProgress * 100).round();
-    return Positioned.fill(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
+    return Stack(
+      fit: StackFit.expand,
+      children: [
           Container(
             decoration: const BoxDecoration(
               gradient: LinearGradient(
@@ -273,11 +347,11 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
               'assets/web/assets/aistudio/5233600830991180041_b0d5424f.jpg',
               fit: BoxFit.cover,
               alignment: Alignment.topCenter,
-              errorBuilder: (_, __, ___) => Image.asset(
+              errorBuilder: (BuildContext _, Object __, StackTrace? ___) => Image.asset(
                 'assets/web/splash-bg.jpg',
                 fit: BoxFit.cover,
                 alignment: Alignment.topCenter,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                errorBuilder: (BuildContext _, Object __, StackTrace? ___) => const SizedBox.shrink(),
               ),
             ),
           if (!_hasCustomSplash)
@@ -365,7 +439,6 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
             ),
           ),
         ],
-      ),
     );
   }
 }

@@ -1676,7 +1676,431 @@ export function drawLandOrAirCreature(
   }
 
   // =========================================================================
-  // 20. PIKACHU VARIANTS (Spark / Cyber / Leaf — iconic lightning tail, nose dot, leaf sprout / visor)
+  // 20. GOTHIC SKELETON KNIGHT (Non-animal — hooded velvet cloak, ivory skull, golden eyes & crest)
+  // =========================================================================
+  if (k === 'gothic_skeleton_knight') {
+    const hover = Math.sin(t * 2.2) * 1.4;
+    ctx.save();
+    ctx.translate(0, hover);
+    // Flowing midnight cloak & hood
+    const cloak = ctx.createLinearGradient(0, -24, 0, 32);
+    cloak.addColorStop(0, '#1e1028');
+    cloak.addColorStop(0.55, '#120818');
+    cloak.addColorStop(1, '#07030a');
+    ctx.fillStyle = cloak;
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.bezierCurveTo(18, -22, 22, 4, 21, 30);
+    ctx.quadraticCurveTo(10, 26, 0, 31);
+    ctx.quadraticCurveTo(-10, 26, -21, 30);
+    ctx.bezierCurveTo(-22, 4, -18, -22, 0, -24);
+    ctx.closePath();
+    ctx.fill();
+    // Gold cloak hem trim
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Inner shadow of hood
+    ctx.fillStyle = '#050208';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.4, -5, 13.5, 14.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ivory skull
+    const skull = ctx.createRadialGradient(-3 + shift, -9, 2, shift, -5, 13);
+    skull.addColorStop(0, '#fffbeb');
+    skull.addColorStop(0.7, '#e2e8f0');
+    skull.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = skull;
+    ctx.beginPath();
+    ctx.arc(shift, -7.5, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(-6.8 + shift, -2, 13.6, 8.8, 3.5);
+    ctx.fill();
+
+    // Deep sockets + glowing golden-amber soul eyes
+    ctx.fillStyle = '#09040e';
+    ctx.beginPath();
+    ctx.ellipse(-4 + shift, -6.5, 3.2, 3.4, -0.15, 0, Math.PI * 2);
+    ctx.ellipse(4 + shift, -6.5, 3.2, 3.4, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    if (blink < 0.65) {
+      const eyeGlow = hold > 0.25 ? '#fde047' : '#f59e0b';
+      ctx.fillStyle = eyeGlow;
+      ctx.beginPath();
+      ctx.arc(-4 + shift + lx * 0.25, -6.5 + ly * 0.2, 1.55, 0, Math.PI * 2);
+      ctx.arc(4 + shift + lx * 0.25, -6.5 + ly * 0.2, 1.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Skull nose cavity & subtle teeth ticks
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(shift, -3);
+    ctx.lineTo(shift - 1.7, 0);
+    ctx.lineTo(shift + 1.7, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.1;
+    [-3.2, 0, 3.2].forEach((tx) => {
+      ctx.beginPath();
+      ctx.moveTo(shift + tx, 2.5);
+      ctx.lineTo(shift + tx, 6);
+      ctx.stroke();
+    });
+
+    // Ornate gilded ribcage / breastplate crest
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    [13, 17.5, 22].forEach((ry, i) => {
+      ctx.beginPath();
+      ctx.arc(shift * 0.35, ry, 7.5 - i * 1.4, 0.22, Math.PI - 0.22);
+      ctx.stroke();
+    });
+    // Ruby medallion clasp
+    ctx.fillStyle = '#be123c';
+    ctx.beginPath();
+    ctx.arc(shift * 0.35, 9.5, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // 21. GOTHIC LANTERN GHOST (Non-animal — translucent twilight phantom + glowing amber lantern)
+  // =========================================================================
+  if (k === 'gothic_lantern_ghost') {
+    const floatY = Math.sin(t * 2.4) * 3.2;
+    const wave = Math.sin(t * 4.2) * 2.2;
+    ctx.save();
+    ctx.translate(0, floatY);
+    // Translucent phantom shroud
+    const veil = ctx.createLinearGradient(0, -22, 0, 30);
+    veil.addColorStop(0, 'rgba(226, 232, 240, 0.94)');
+    veil.addColorStop(0.45, 'rgba(196, 181, 253, 0.82)');
+    veil.addColorStop(1, 'rgba(76, 29, 149, 0.22)');
+    ctx.fillStyle = veil;
+    ctx.beginPath();
+    ctx.moveTo(0, -22);
+    ctx.bezierCurveTo(16, -22, 19, -2, 18, 22);
+    ctx.quadraticCurveTo(12, 29 + wave, 6, 23 - wave * 0.6);
+    ctx.quadraticCurveTo(0, 30 - wave, -6, 23 + wave * 0.6);
+    ctx.quadraticCurveTo(-12, 29 + wave, -18, 22);
+    ctx.bezierCurveTo(-19, -2, -16, -22, 0, -22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Pale glowing eyes (deadpan gothic gaze)
+    if (blink < 0.65) {
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(-5.5 + shift, -6.5, 3.1, 3.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(5.5 + shift, -6.5, 3.1, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(-5.5 + shift + lx * 0.2, -6.8 + ly * 0.2, 1.35, 0, Math.PI * 2);
+      ctx.arc(5.5 + shift + lx * 0.2, -6.8 + ly * 0.2, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    nmCuteMouth(ctx, shift, 0.6, '#312e81', reaction, hold, 'gothic_strict');
+
+    // Swinging iron lantern held at the right side
+    const swing = Math.sin(t * 2.8) * 0.14;
+    ctx.save();
+    ctx.translate(18, 2);
+    ctx.rotate(swing);
+    const halo = ctx.createRadialGradient(0, 8, 1, 0, 8, 14);
+    halo.addColorStop(0, 'rgba(251, 191, 36, 0.68)');
+    halo.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 8, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(0, 2);
+    ctx.stroke();
+    ctx.fillStyle = '#1e1b4b';
+    ctx.beginPath();
+    ctx.roundRect(-4.5, 2, 9, 11.5, 2);
+    ctx.fill();
+    ctx.stroke();
+    // Flickering amber flame inside lantern
+    const flick = 1 + Math.sin(t * 14) * 0.18;
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 2.1 * flick, 3.2 * flick, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // 22. BASE AXOLOTL (Pastel blush-pink axolotl with 6 feathery coral gill fronds)
+  // =========================================================================
+  if (k === 'base_axolotl') {
+    const gillSway = Math.sin(t * 3.4) * 0.12;
+    // Translucent tail fin
+    ctx.save();
+    ctx.translate(-15 * (1 - turn.frontFactor * 0.45), 18);
+    ctx.rotate(Math.sin(t * 3.6) * 0.22);
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.65)';
+    ctx.beginPath();
+    ctx.ellipse(-8, 0, 12, 5.5, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 6 feathery external gill fronds
+    [-1, 1].forEach((dir) => {
+      [-0.45, 0, 0.42].forEach((ang, idx) => {
+        ctx.save();
+        ctx.translate(dir * 14, -5 + idx * 3.8);
+        ctx.rotate(dir * (ang + gillSway));
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath();
+        ctx.ellipse(dir * 7, 0, 7.2, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    });
+
+    const ag = ctx.createRadialGradient(-4, -6, 4, 0, 10, 32);
+    ag.addColorStop(0, '#fff1f2');
+    ag.addColorStop(0.55, '#fbcfe8');
+    ag.addColorStop(1, '#f472b6');
+    nmPlushTorso(ctx, -16, 27, 19.5, 20, ag);
+    // Soft pale belly patch
+    ctx.fillStyle = 'rgba(255,255,255,0.58)';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.35, 16, 10, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmLegs(ctx, t, g, 4, 10, 28, 5.2, 3.8, '#f472b6', '#fbcfe8', hold > 0.3);
+    nmEye(ctx, -6.8 + shift, -5, 4.9, '#0f172a', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 6.8 + shift, -5, 4.9, '#0f172a', lx, ly, blink, false, reaction, hold);
+    nmBlush(ctx, -11 + shift, 0.5, 4.2, 3.0, 0.72);
+    nmBlush(ctx, 11 + shift, 0.5, 4.2, 3.0, 0.72);
+    nmCuteMouth(ctx, shift, 2.8, '#be185d', reaction, hold);
+    return;
+  }
+
+  // =========================================================================
+  // 23. BASE CAPYBARA (Chill warm-chestnut capybara with a bright yuzu orange on its head)
+  // =========================================================================
+  if (k === 'base_capybara') {
+    nmRoundedEar(ctx, -12, -14, 5.4, 8, -0.35, '#78350f', '#b45309');
+    nmRoundedEar(ctx, 12, -14, 5.4, 8, 0.35, '#78350f', '#b45309');
+    const cg = ctx.createRadialGradient(-5, -5, 4, 0, 10, 34);
+    cg.addColorStop(0, '#d97706');
+    cg.addColorStop(0.55, '#92400e');
+    cg.addColorStop(1, '#451a03');
+    nmPlushTorso(ctx, -16, 28, 19, 22, cg);
+    // Warm blocky capybara snout
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath();
+    ctx.roundRect(-8.5 + shift, -2.5, 17, 10.5, 5);
+    ctx.fill();
+    nmLegs(ctx, t, g, 4, 11, 29, 6.0, 4.2, '#451a03', '#78350f', hold > 0.3);
+    // Serene chill eyes
+    nmEye(ctx, -6.8 + shift, -6.5, 4.1, '#1e293b', lx, ly, Math.max(blink, 0.18), false, reaction, hold);
+    nmEye(ctx, 6.8 + shift, -6.5, 4.1, '#1e293b', lx, ly, Math.max(blink, 0.18), false, reaction, hold);
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath();
+    ctx.ellipse(shift, 0.8, 2.8, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmCuteMouth(ctx, shift, 4.6, '#292524', reaction, hold);
+    // Iconic tiny yuzu orange balanced on top of head
+    const yuzuBob = Math.sin(t * 2.4) * 0.6;
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.arc(shift * 0.4, -20.5 + yuzuBob, 5.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fdba74';
+    ctx.beginPath();
+    ctx.arc(shift * 0.4 - 1.6, -22 + yuzuBob, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#16a34a';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.4 + 3.6, -25.2 + yuzuBob, 3.6, 1.8, -0.45, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  // =========================================================================
+  // 24. MINIMAL ZEN GOLEM (Non-animal — sleek floating slate monolith + cyan orbit ring)
+  // =========================================================================
+  if (k === 'minimal_zen_golem') {
+    const hover = Math.sin(t * 2.2) * 2.8;
+    ctx.save();
+    ctx.translate(0, hover);
+    // Back half of cyan orbit ring
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 24, 7.5, -0.18, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    // Sculpted floating monolith torso
+    const mg = ctx.createLinearGradient(-14, -20, 14, 24);
+    mg.addColorStop(0, '#f8fafc');
+    mg.addColorStop(0.55, '#cbd5e1');
+    mg.addColorStop(1, '#64748b');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.roundRect(-14.5, -18, 29, 38, 12);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Minimalist glass visor + calm glowing cyan eyes
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.roundRect(-10.5 + shift * 0.7, -10.5, 21, 9.5, 4.6);
+    ctx.fill();
+    if (blink < 0.65) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(-4.5 + shift * 0.7 + lx * 0.25, -5.8 + ly * 0.18, 2.2, 0, Math.PI * 2);
+      ctx.arc(4.5 + shift * 0.7 + lx * 0.25, -5.8 + ly * 0.18, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Glowing floating diamond core
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(shift * 0.3, 4.5);
+    ctx.lineTo(shift * 0.3 + 4.2, 9.5);
+    ctx.lineTo(shift * 0.3, 14.5);
+    ctx.lineTo(shift * 0.3 - 4.2, 9.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Front half of cyan orbit ring + orbiting dot
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 24, 7.5, -0.18, 0, Math.PI);
+    ctx.stroke();
+    const orbX = Math.cos(t * 2.6) * 23;
+    const orbY = 6 + Math.sin(t * 2.6) * 7.2;
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(orbX, orbY, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // 25. NEO PLUSH BEAR (Sculpted soft clay caramel teddy bear with cream muzzle & heart)
+  // =========================================================================
+  if (k === 'neo_plush_bear') {
+    nmRoundedEar(ctx, -13, -15, 7.6, 8.5, -0.3, '#b45309', '#fde68a');
+    nmRoundedEar(ctx, 13, -15, 7.6, 8.5, 0.3, '#b45309', '#fde68a');
+    const bg = ctx.createRadialGradient(-5, -6, 4, 0, 10, 34);
+    bg.addColorStop(0, '#fcd34d');
+    bg.addColorStop(0.55, '#d97706');
+    bg.addColorStop(1, '#92400e');
+    nmPlushTorso(ctx, -17, 28, 19, 21.5, bg);
+    // Soft cream belly medallion
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.35, 16, 10.5, 9.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Tiny clay heart badge
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.arc(shift * 0.35 - 2.1, 14.8, 2.3, 0, Math.PI * 2);
+    ctx.arc(shift * 0.35 + 2.1, 14.8, 2.3, 0, Math.PI * 2);
+    ctx.moveTo(shift * 0.35 - 4.2, 15.6);
+    ctx.lineTo(shift * 0.35, 19.6);
+    ctx.lineTo(shift * 0.35 + 4.2, 15.6);
+    ctx.fill();
+
+    nmLegs(ctx, t, g, 4, 10.5, 29, 6.2, 4.4, '#92400e', '#fef3c7', hold > 0.3);
+    // Cream muzzle patch
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.ellipse(shift, 1.5, 7.5, 5.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmEye(ctx, -6.6 + shift, -5.5, 4.8, '#292524', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 6.6 + shift, -5.5, 4.8, '#292524', lx, ly, blink, false, reaction, hold);
+    nmBlush(ctx, -11.5 + shift, 0.5, 4.2, 3.0, 0.62);
+    nmBlush(ctx, 11.5 + shift, 0.5, 4.2, 3.0, 0.62);
+    ctx.fillStyle = '#451a03';
+    ctx.beginPath();
+    ctx.ellipse(shift, -0.4, 2.8, 2.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmCuteMouth(ctx, shift, 3.4, '#451a03', reaction, hold);
+    return;
+  }
+
+  // =========================================================================
+  // 26. ORGANIC MOSS SPIRIT (Non-animal — woodland kodama spirit with twin sprouting fern leaves)
+  // =========================================================================
+  if (k === 'organic_moss_spirit') {
+    const leafSway = Math.sin(t * 2.8) * 0.16;
+    // Sprouting twin fern leaves atop head
+    ctx.save();
+    ctx.translate(shift * 0.3, -18);
+    ctx.strokeStyle = '#15803d';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(0, 2);
+    ctx.quadraticCurveTo(1, -6, 0, -10);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(0, -9);
+    ctx.rotate(-0.55 + leafSway);
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath();
+    ctx.ellipse(-5.5, 0, 6.5, 3.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(0, -9);
+    ctx.rotate(0.55 - leafSway);
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.ellipse(5.5, 0, 6.5, 3.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+
+    const og = ctx.createRadialGradient(-5, -6, 4, 0, 10, 32);
+    og.addColorStop(0, '#ecfdf5');
+    og.addColorStop(0.55, '#86efac');
+    og.addColorStop(1, '#15803d');
+    nmPlushTorso(ctx, -16, 27, 17.5, 20.5, og);
+    // Soft mossy speckles
+    ctx.fillStyle = 'rgba(21, 128, 61, 0.25)';
+    ctx.beginPath();
+    ctx.arc(-8, 13, 3.2, 0, Math.PI * 2);
+    ctx.arc(9, 17, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    nmLegs(ctx, t, g, 2, 11, 28, 5.4, 3.8, '#166534', '#bbf7d0', hold > 0.3);
+    nmEye(ctx, -6.2 + shift, -4.5, 5.2, '#059669', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 6.2 + shift, -4.5, 5.2, '#059669', lx, ly, blink, false, reaction, hold);
+    nmBlush(ctx, -10.8 + shift, 1.5, 4.0, 2.8, 0.58);
+    nmBlush(ctx, 10.8 + shift, 1.5, 4.0, 2.8, 0.58);
+    nmCuteMouth(ctx, shift, 3.5, '#14532d', reaction, hold);
+    return;
+  }
+
+  // =========================================================================
+  // 27. PIKACHU VARIANTS (Spark / Cyber / Leaf — iconic lightning tail, nose dot, leaf sprout / visor)
   // =========================================================================
   const leaf = k === 'pikachu_leaf';
   const cyber = k === 'pikachu_cyber';

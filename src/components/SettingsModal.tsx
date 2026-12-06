@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
-  ClipboardPaste,
-  Copy,
   Download,
   FileSpreadsheet,
   Sparkles,
@@ -43,11 +41,8 @@ export interface SettingsModalProps {
   onChangeUiScale: (scale: number) => void;
   onChangeUiStyle: (style: UiStyle) => void;
   onExportJson: () => void;
-  onCopyJson: () => Promise<boolean>;
   onImportJsonFile: (file: File) => void;
-  onImportJsonText: (raw: string) => boolean;
   onParseSpreadsheetFile: (file: File) => Promise<SmartImportResult>;
-  onParseSpreadsheetText: (raw: string) => SmartImportResult;
   onCommitImportedTransactions: (txs: Transaction[]) => void;
   onToast: (msg: string) => void;
   onClose: () => void;
@@ -111,11 +106,8 @@ export function SettingsModal({
   onChangeUiScale,
   onChangeUiStyle,
   onExportJson,
-  onCopyJson,
   onImportJsonFile,
-  onImportJsonText,
   onParseSpreadsheetFile,
-  onParseSpreadsheetText,
   onCommitImportedTransactions,
   onToast,
   onClose,
@@ -124,9 +116,6 @@ export function SettingsModal({
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const sheetInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [copiedJson, setCopiedJson] = useState(false);
-  const [pasteMode, setPasteMode] = useState<'none' | 'table' | 'json'>('none');
-  const [pasteValue, setPasteValue] = useState('');
   const [parsingSheet, setParsingSheet] = useState(false);
   const [pendingImport, setPendingImport] = useState<{
     sourceName: string;
@@ -135,10 +124,7 @@ export function SettingsModal({
 
   useEffect(() => {
     if (!open) {
-      setPasteMode('none');
-      setPasteValue('');
       setPendingImport(null);
-      setCopiedJson(false);
       setParsingSheet(false);
     }
   }, [open]);
@@ -157,14 +143,6 @@ export function SettingsModal({
     { id: 'gothic', label: dict.styleGothic },
   ];
 
-  const handleCopyJsonClick = async () => {
-    const ok = await onCopyJson();
-    if (ok) {
-      setCopiedJson(true);
-      window.setTimeout(() => setCopiedJson(false), 2000);
-    }
-  };
-
   const handleSheetFileSelected = async (file: File) => {
     setParsingSheet(true);
     try {
@@ -180,7 +158,6 @@ export function SettingsModal({
         );
       } else {
         setPendingImport({ sourceName: file.name, result });
-        setPasteMode('none');
       }
     } catch {
       onToast(
@@ -194,37 +171,6 @@ export function SettingsModal({
     } finally {
       setParsingSheet(false);
     }
-  };
-
-  const handleAnalyzePasted = () => {
-    const raw = pasteValue.trim();
-    if (!raw) return;
-    if (pasteMode === 'json') {
-      const ok = onImportJsonText(raw);
-      if (ok) {
-        setPasteMode('none');
-        setPasteValue('');
-      }
-      return;
-    }
-    const result = onParseSpreadsheetText(raw);
-    if (result.transactions.length === 0) {
-      onToast(
-        pickLang(
-          lang,
-          'No amounts detected in pasted table',
-          'В вставленном тексте не найдены суммы',
-          'У вставленому тексті не знайдено сум'
-        )
-      );
-      return;
-    }
-    setPendingImport({
-      sourceName: pickLang(lang, 'Pasted table', 'Вставленная таблица', 'Вставлена таблиця'),
-      result,
-    });
-    setPasteMode('none');
-    setPasteValue('');
   };
 
   const handleConfirmSmartImport = () => {
@@ -489,106 +435,6 @@ export function SettingsModal({
                 : dict.csv}
             </span>
           </button>
-
-          {/* Compact fallback actions for clipboard / WebView */}
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              data-testid="settings-copy-json"
-              onClick={handleCopyJsonClick}
-              className="app-subsurface py-1.5 px-2 text-[10px] font-extrabold flex items-center justify-center gap-1 text-muted hover:opacity-90 cursor-pointer"
-            >
-              {copiedJson ? <Check className="w-3 h-3 text-emerald-500 shrink-0" /> : <Copy className="w-3 h-3 shrink-0" />}
-              <span className="truncate">
-                {copiedJson
-                  ? pickLang(lang, 'Copied', 'Скопировано', 'Скопійовано')
-                  : pickLang(lang, 'Copy JSON', 'Копир. JSON', 'Копіюв. JSON')}
-              </span>
-            </button>
-            <button
-              type="button"
-              data-testid="settings-paste-table-toggle"
-              onClick={() => {
-                setPasteMode((m) => (m === 'table' ? 'none' : 'table'));
-                setPasteValue('');
-              }}
-              className={`app-subsurface py-1.5 px-2 text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer ${
-                pasteMode === 'table' ? 'ring-1 ring-teal-500 text-teal-600 dark:text-teal-300' : 'text-muted'
-              }`}
-            >
-              <ClipboardPaste className="w-3 h-3 shrink-0" />
-              <span className="truncate">
-                {pickLang(lang, 'Paste table', 'Вставить табл.', 'Вставити табл.')}
-              </span>
-            </button>
-            <button
-              type="button"
-              data-testid="settings-paste-json-toggle"
-              onClick={() => {
-                setPasteMode((m) => (m === 'json' ? 'none' : 'json'));
-                setPasteValue('');
-              }}
-              className={`app-subsurface py-1.5 px-2 text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer ${
-                pasteMode === 'json' ? 'ring-1 ring-indigo-500 text-indigo-600 dark:text-indigo-300' : 'text-muted'
-              }`}
-            >
-              <ClipboardPaste className="w-3 h-3 shrink-0" />
-              <span className="truncate">
-                {pickLang(lang, 'Paste JSON', 'Вставить JSON', 'Вставити JSON')}
-              </span>
-            </button>
-          </div>
-
-          {/* Paste fallback textarea */}
-          {pasteMode !== 'none' && (
-            <div className="app-subsurface p-2.5 space-y-2 border border-indigo-500/20">
-              <textarea
-                rows={4}
-                data-testid="settings-paste-textarea"
-                value={pasteValue}
-                onChange={(e) => setPasteValue(e.target.value)}
-                placeholder={
-                  pasteMode === 'json'
-                    ? pickLang(
-                        lang,
-                        'Paste NeuroMint JSON backup here...',
-                        'Вставьте резервную копию JSON сюда...',
-                        'Вставте резервну копію JSON сюди...'
-                      )
-                    : pickLang(
-                        lang,
-                        'Paste cells copied from Excel / Google Sheets (dates, comments, amounts)...',
-                        'Вставьте ячейки из Excel / Google Таблиц (даты, статьи, суммы)...',
-                        'Вставте клітинки з Excel / Google Таблиць (дати, статті, суми)...'
-                      )
-                }
-                className="app-input w-full px-2.5 py-2 text-[11px] font-mono resize-y"
-              />
-              <div className="flex items-center justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPasteMode('none');
-                    setPasteValue('');
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-muted"
-                >
-                  {pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
-                </button>
-                <button
-                  type="button"
-                  data-testid="settings-paste-apply"
-                  onClick={handleAnalyzePasted}
-                  disabled={!pasteValue.trim()}
-                  className="px-3 py-1.5 rounded-lg text-[11px] font-black bg-indigo-600 text-white disabled:opacity-40"
-                >
-                  {pasteMode === 'json'
-                    ? pickLang(lang, 'Import JSON', 'Импортировать JSON', 'Імпортувати JSON')
-                    : pickLang(lang, 'Parse table', 'Распознать таблицу', 'Розпізнати таблицю')}
-                </button>
-              </div>
-            </div>
-          )}
 
           {/* Smart Excel Preview Confirmation Card */}
           {pendingImport && previewStats && (

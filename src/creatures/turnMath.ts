@@ -1,4 +1,11 @@
-export type HoldReactionStyle = 'playful' | 'shy' | 'acrobatic' | 'affectionate' | 'sparkle';
+export type HoldReactionStyle =
+  | 'playful'
+  | 'shy'
+  | 'acrobatic'
+  | 'affectionate'
+  | 'sparkle'
+  | 'finance_app'
+  | 'balance_react';
 
 export interface TurnState {
   yaw: number; // continuous [-1, 1]: +1 right, 0 front-facing, -1 left
@@ -82,7 +89,9 @@ export function computeTurnTransform(yaw: number): TurnTransform {
 
 const ALL_REACTION_STYLES: HoldReactionStyle[] = [
   'playful',
+  'finance_app',
   'affectionate',
+  'balance_react',
   'acrobatic',
   'shy',
   'sparkle',
@@ -90,40 +99,47 @@ const ALL_REACTION_STYLES: HoldReactionStyle[] = [
 
 const CREATURE_REACTION_ORDERS: Record<string, HoldReactionStyle[]> = {
   // Base / Standard
-  pixar_fox: ['playful', 'acrobatic', 'affectionate', 'shy', 'sparkle'],
-  base_corgi: ['playful', 'affectionate', 'acrobatic', 'sparkle', 'shy'],
-  base_red_panda: ['shy', 'playful', 'affectionate', 'sparkle', 'acrobatic'],
-  disney_fawn: ['shy', 'affectionate', 'playful', 'sparkle', 'acrobatic'],
-  pikachu_spark: ['sparkle', 'playful', 'acrobatic', 'affectionate', 'shy'],
+  pixar_fox: ['playful', 'finance_app', 'balance_react', 'acrobatic', 'affectionate', 'shy', 'sparkle'],
+  base_corgi: ['playful', 'balance_react', 'affectionate', 'finance_app', 'acrobatic', 'sparkle', 'shy'],
+  base_red_panda: ['shy', 'finance_app', 'playful', 'balance_react', 'affectionate', 'sparkle', 'acrobatic'],
+  disney_fawn: ['shy', 'balance_react', 'affectionate', 'finance_app', 'playful', 'sparkle', 'acrobatic'],
+  pikachu_spark: ['sparkle', 'finance_app', 'balance_react', 'playful', 'acrobatic', 'affectionate', 'shy'],
+  base_axolotl: ['affectionate', 'balance_react', 'playful', 'finance_app', 'sparkle', 'shy', 'acrobatic'],
+  base_capybara: ['shy', 'balance_react', 'finance_app', 'affectionate', 'playful', 'sparkle', 'acrobatic'],
   // Minimal
-  pixar_astro_bot: ['sparkle', 'acrobatic', 'playful', 'shy', 'affectionate'],
-  minimal_origami_crane: ['acrobatic', 'shy', 'sparkle', 'playful', 'affectionate'],
-  minimal_arctic_fox: ['shy', 'sparkle', 'acrobatic', 'playful', 'affectionate'],
-  pikachu_cyber: ['sparkle', 'acrobatic', 'playful', 'shy', 'affectionate'],
-  disney_owl: ['shy', 'sparkle', 'acrobatic', 'affectionate', 'playful'],
+  pixar_astro_bot: ['sparkle', 'finance_app', 'balance_react', 'acrobatic', 'playful', 'shy', 'affectionate'],
+  minimal_origami_crane: ['acrobatic', 'balance_react', 'shy', 'finance_app', 'sparkle', 'playful', 'affectionate'],
+  minimal_arctic_fox: ['shy', 'finance_app', 'sparkle', 'balance_react', 'acrobatic', 'playful', 'affectionate'],
+  pikachu_cyber: ['sparkle', 'finance_app', 'acrobatic', 'balance_react', 'playful', 'shy', 'affectionate'],
+  disney_owl: ['shy', 'finance_app', 'balance_react', 'sparkle', 'acrobatic', 'affectionate', 'playful'],
+  minimal_zen_golem: ['finance_app', 'balance_react', 'sparkle', 'shy', 'acrobatic', 'playful', 'affectionate'],
   // Liquid Glass
-  sea_fish: ['playful', 'acrobatic', 'sparkle', 'shy', 'affectionate'],
-  glass_jellyfish: ['sparkle', 'shy', 'acrobatic', 'affectionate', 'playful'],
-  sea_squid: ['sparkle', 'acrobatic', 'shy', 'playful', 'affectionate'],
-  sea_moray: ['shy', 'playful', 'affectionate', 'acrobatic', 'sparkle'],
-  sea_mermaid: ['affectionate', 'sparkle', 'acrobatic', 'playful', 'shy'],
-  pixar_cloud_sprite: ['affectionate', 'sparkle', 'shy', 'playful', 'acrobatic'],
+  sea_fish: ['playful', 'balance_react', 'acrobatic', 'finance_app', 'sparkle', 'shy', 'affectionate'],
+  glass_jellyfish: ['sparkle', 'finance_app', 'shy', 'balance_react', 'acrobatic', 'affectionate', 'playful'],
+  sea_squid: ['sparkle', 'balance_react', 'acrobatic', 'finance_app', 'shy', 'playful', 'affectionate'],
+  sea_moray: ['shy', 'finance_app', 'playful', 'balance_react', 'affectionate', 'acrobatic', 'sparkle'],
+  sea_mermaid: ['affectionate', 'balance_react', 'sparkle', 'finance_app', 'acrobatic', 'playful', 'shy'],
+  pixar_cloud_sprite: ['affectionate', 'finance_app', 'balance_react', 'sparkle', 'shy', 'playful', 'acrobatic'],
   // Neomorph
-  pixar_chubby_cat: ['affectionate', 'shy', 'playful', 'acrobatic', 'sparkle'],
-  neo_koala: ['shy', 'affectionate', 'sparkle', 'playful', 'acrobatic'],
-  neo_shiba: ['playful', 'shy', 'acrobatic', 'affectionate', 'sparkle'],
-  disney_bunny: ['acrobatic', 'playful', 'affectionate', 'shy', 'sparkle'],
+  pixar_chubby_cat: ['affectionate', 'balance_react', 'shy', 'finance_app', 'playful', 'acrobatic', 'sparkle'],
+  neo_koala: ['shy', 'balance_react', 'affectionate', 'finance_app', 'sparkle', 'playful', 'acrobatic'],
+  neo_shiba: ['playful', 'finance_app', 'balance_react', 'shy', 'acrobatic', 'affectionate', 'sparkle'],
+  disney_bunny: ['acrobatic', 'balance_react', 'playful', 'finance_app', 'affectionate', 'shy', 'sparkle'],
+  neo_plush_bear: ['affectionate', 'balance_react', 'finance_app', 'playful', 'shy', 'sparkle', 'acrobatic'],
   // Organic
-  pixar_hedgehog: ['shy', 'affectionate', 'playful', 'sparkle', 'acrobatic'],
-  organic_squirrel: ['playful', 'acrobatic', 'sparkle', 'affectionate', 'shy'],
-  organic_frog: ['acrobatic', 'playful', 'shy', 'sparkle', 'affectionate'],
-  pikachu_leaf: ['playful', 'sparkle', 'affectionate', 'shy', 'acrobatic'],
+  pixar_hedgehog: ['shy', 'balance_react', 'affectionate', 'finance_app', 'playful', 'sparkle', 'acrobatic'],
+  organic_squirrel: ['playful', 'balance_react', 'acrobatic', 'finance_app', 'sparkle', 'affectionate', 'shy'],
+  organic_frog: ['acrobatic', 'finance_app', 'playful', 'balance_react', 'shy', 'sparkle', 'affectionate'],
+  pikachu_leaf: ['playful', 'finance_app', 'sparkle', 'balance_react', 'affectionate', 'shy', 'acrobatic'],
+  organic_moss_spirit: ['sparkle', 'balance_react', 'finance_app', 'shy', 'affectionate', 'playful', 'acrobatic'],
   // Gothic
-  gothic_vampire_bat: ['shy', 'acrobatic', 'sparkle', 'playful', 'affectionate'],
-  gothic_raven: ['sparkle', 'shy', 'playful', 'acrobatic', 'affectionate'],
-  gothic_moth: ['shy', 'sparkle', 'acrobatic', 'affectionate', 'playful'],
-  gothic_skeleton_pup: ['playful', 'affectionate', 'acrobatic', 'shy', 'sparkle'],
-  gothic_black_cat: ['shy', 'playful', 'affectionate', 'sparkle', 'acrobatic'],
+  gothic_vampire_bat: ['shy', 'balance_react', 'acrobatic', 'finance_app', 'sparkle', 'playful', 'affectionate'],
+  gothic_raven: ['sparkle', 'finance_app', 'balance_react', 'shy', 'playful', 'acrobatic', 'affectionate'],
+  gothic_moth: ['shy', 'balance_react', 'sparkle', 'finance_app', 'acrobatic', 'affectionate', 'playful'],
+  gothic_skeleton_pup: ['playful', 'balance_react', 'affectionate', 'finance_app', 'acrobatic', 'shy', 'sparkle'],
+  gothic_black_cat: ['shy', 'finance_app', 'balance_react', 'playful', 'affectionate', 'sparkle', 'acrobatic'],
+  gothic_skeleton_knight: ['finance_app', 'balance_react', 'sparkle', 'acrobatic', 'shy', 'playful', 'affectionate'],
+  gothic_lantern_ghost: ['balance_react', 'finance_app', 'shy', 'sparkle', 'acrobatic', 'playful', 'affectionate'],
 };
 
 /**

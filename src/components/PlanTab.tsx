@@ -110,13 +110,13 @@ function ForecastMetricEmblem({
   return (
     <span
       data-testid={`forecast-emblem-${id}`}
-      className={`w-6 h-6 rounded-lg shrink-0 inline-flex items-center justify-center ${st.badgeBg} ${st.badgeRing}`}
+      className={`w-8 h-8 rounded-xl shrink-0 inline-flex items-center justify-center shadow-sm ${st.badgeBg} ${st.badgeRing}`}
       aria-hidden="true"
     >
       {id === 'status' && (
         /* Compass Horizon / Trajectory Beacon */
-        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
-          <circle cx="12" cy="12" r="8.5" fill={st.fillSoft} stroke={st.stroke} strokeWidth="1.7" />
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
+          <circle cx="12" cy="12" r="8.5" fill={st.fillSoft} stroke={st.stroke} strokeWidth="1.75" />
           <path
             d="M15.6 8.4L13.3 13.3L8.4 15.6L10.7 10.7L15.6 8.4Z"
             fill={st.stroke}
@@ -124,58 +124,58 @@ function ForecastMetricEmblem({
             strokeWidth="1.1"
             strokeLinejoin="round"
           />
-          <circle cx="12" cy="12" r="1.2" fill="#ffffff" />
+          <circle cx="12" cy="12" r="1.25" fill="#ffffff" />
         </svg>
       )}
       {id === 'reserve' && (
         /* Layered Shield Vault / Safety Cushion */
-        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
           <path
             d="M12 3.2L18.8 6.1V11.6C18.8 15.9 15.9 19.4 12 20.8C8.1 19.4 5.2 15.9 5.2 11.6V6.1L12 3.2Z"
             fill={st.fillSoft}
             stroke={st.stroke}
-            strokeWidth="1.7"
+            strokeWidth="1.75"
             strokeLinejoin="round"
           />
-          <ellipse cx="12" cy="10.2" rx="3.4" ry="1.5" stroke={st.stroke} strokeWidth="1.4" />
-          <path d="M8.6 10.2V13.4C8.6 14.2 10.1 14.9 12 14.9C13.9 14.9 15.4 14.2 15.4 13.4V10.2" stroke={st.stroke} strokeWidth="1.4" />
+          <ellipse cx="12" cy="10.2" rx="3.4" ry="1.5" stroke={st.stroke} strokeWidth="1.45" />
+          <path d="M8.6 10.2V13.4C8.6 14.2 10.1 14.9 12 14.9C13.9 14.9 15.4 14.2 15.4 13.4V10.2" stroke={st.stroke} strokeWidth="1.45" />
         </svg>
       )}
       {id === 'pace' && (
         /* Precision Velocity Dial / Speedometer */
-        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
           <path
             d="M4.5 16.5A8.5 8.5 0 1 1 19.5 16.5"
             fill={st.fillSoft}
             stroke={st.stroke}
-            strokeWidth="1.7"
+            strokeWidth="1.75"
             strokeLinecap="round"
           />
-          <path d="M7.2 12H8.6M12 7.2V8.6M16.8 12H15.4" stroke={st.stroke} strokeWidth="1.4" strokeLinecap="round" />
-          <path d="M12 15.2L15.8 10.6" stroke={st.stroke} strokeWidth="2" strokeLinecap="round" />
-          <circle cx="12" cy="15.4" r="1.7" fill={st.stroke} />
+          <path d="M7.2 12H8.6M12 7.2V8.6M16.8 12H15.4" stroke={st.stroke} strokeWidth="1.45" strokeLinecap="round" />
+          <path d="M12 15.2L15.8 10.6" stroke={st.stroke} strokeWidth="2.05" strokeLinecap="round" />
+          <circle cx="12" cy="15.4" r="1.75" fill={st.stroke} />
         </svg>
       )}
       {id === 'deviation' && (
         /* Trend Delta Waveform / Variance Scale */
-        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none">
-          <rect x="3.5" y="4.5" width="17" height="15" rx="3.5" fill={st.fillSoft} stroke={st.stroke} strokeWidth="1.5" />
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="3.5" fill={st.fillSoft} stroke={st.stroke} strokeWidth="1.55" />
           <path d="M6.5 12H17.5" stroke={st.stroke} strokeOpacity="0.45" strokeWidth="1.2" strokeDasharray="2 2" />
           <path
             d="M6.8 15.2L10.3 11.2L13.3 13.6L17.2 8.8"
             stroke={st.stroke}
-            strokeWidth="1.9"
+            strokeWidth="1.95"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          <circle cx="17.2" cy="8.8" r="1.5" fill={st.stroke} />
+          <circle cx="17.2" cy="8.8" r="1.55" fill={st.stroke} />
         </svg>
       )}
     </span>
   );
 }
 
-export function PlanTab({
+export const PlanTab = React.memo(function PlanTab({
   lang,
   displayCurrency,
   defaultCurrency,
@@ -253,13 +253,13 @@ export function PlanTab({
                     type="button"
                     data-testid={`forecast-metric-btn-${metric.id}`}
                     onClick={() => setActiveHelpId((prev) => (prev === metric.id ? null : metric.id))}
-                    className="inline-flex items-center gap-1.5 text-left min-w-0 group"
+                    className="inline-flex items-center gap-1 text-left w-full min-w-0 group"
                   >
                     <ForecastMetricEmblem id={metric.id} tone={metric.tone} />
-                    <span className="text-xs font-extrabold underline decoration-dotted underline-offset-2 truncate group-hover:text-indigo-500">
+                    <span className="text-[11px] font-extrabold underline decoration-dotted underline-offset-2 truncate min-w-0 flex-1 group-hover:text-indigo-500">
                       {metric.label}
                     </span>
-                    <Info className="w-3.5 h-3.5 shrink-0 text-muted group-hover:text-indigo-500" />
+                    <Info className="w-3 h-3 shrink-0 text-muted group-hover:text-indigo-500" />
                   </button>
                 </div>
 
@@ -588,4 +588,4 @@ export function PlanTab({
       </div>
     </section>
   );
-}
+});

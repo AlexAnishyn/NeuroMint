@@ -10,7 +10,9 @@ export type CreatureMoodTone =
   | 'organic'
   | 'base';
 
-export type ReactionSpeechMap = Record<HoldReactionStyle, Record<LangCode, string>>;
+export type BaseReactionStyle = 'playful' | 'shy' | 'acrobatic' | 'affectionate' | 'sparkle';
+
+export type ReactionSpeechMap = Record<BaseReactionStyle, Record<LangCode, string>>;
 
 /**
  * Resolves the behavioral & visual tone of a creature within the active UI style.
@@ -950,14 +952,449 @@ export const CREATURE_INDIVIDUAL_SPEECH: Record<string, ReactionSpeechMap> = {
       en: 'Spectral glow nominal. Guarding your vault until midnight. 🕯️',
     },
   },
+  gothic_skeleton_knight: {
+    playful: {
+      ru: 'Шутки неуместны. Я на страже твоей казны со времён XV века. ⚔️',
+      uk: 'Жарти недоречні. Я на варті твоєї скарбниці ще з XV століття. ⚔️',
+      en: 'Amusement declined. I have guarded this treasury since the 15th century. ⚔️',
+    },
+    affectionate: {
+      ru: 'Клянусь мечом и плащом: ни одна лишняя трата не пройдёт. 🛡️',
+      uk: 'Клянуся мечем і плащем: жодна зайва витрата не пройде. 🛡️',
+      en: 'By cloak and crest: no reckless expense shall pass my watch. 🛡️',
+    },
+    acrobatic: {
+      ru: 'Бесшумный шаг рыцаря. Кости гремят только по приказу. 💀',
+      uk: 'Безшумний крок лицаря. Кістки гримлять лише за наказом. 💀',
+      en: 'Silent knightly stance. Bones rattle only on command. 💀',
+    },
+    shy: {
+      ru: 'Скрываюсь под капюшоном. Свет мне чужд. 🕯️',
+      uk: 'Ховаюся під капюшоном. Світло мені чуже. 🕯️',
+      en: 'Retreating beneath the hood. Daylight is overrated. 🕯️',
+    },
+    sparkle: {
+      ru: 'Золотой блеск доспехов отражает железную дисциплину. ✦',
+      uk: 'Золотий блиск обладунків відбиває залізну дисципліну. ✦',
+      en: 'Gilded armor reflects iron financial discipline. ✦',
+    },
+  },
+  gothic_lantern_ghost: {
+    playful: {
+      ru: 'Фонарь горит ровно. Суета здесь лишняя. 🏮',
+      uk: 'Ліхтар горить рівно. Метушня тут зайва. 🏮',
+      en: 'The lantern burns steady. Commotion is unnecessary. 🏮',
+    },
+    affectionate: {
+      ru: 'Освещаю путь сквозь туман расходов. Можешь идти спокойно. 🕯️',
+      uk: 'Освітлюю шлях крізь туман витрат. Можеш іти спокійно. 🕯️',
+      en: 'Lighting your path through the fog of expenses. Walk calmly. 🕯️',
+    },
+    acrobatic: {
+      ru: 'Парение сквозь стены — элементарная грация. 👻',
+      uk: 'Ширяння крізь стіни — елементарна грація. 👻',
+      en: 'Drifting through stone walls is basic composure. 👻',
+    },
+    shy: {
+      ru: 'Растворяюсь в сумерках. Зови только по делу. 🌙',
+      uk: 'Розчиняюся в сутінках. Клич лише у справі. 🌙',
+      en: 'Fading into dusk. Summon me only on serious business. 🌙',
+    },
+    sparkle: {
+      ru: 'Янтарный огонёк видит каждую скрытую копейку. ✦',
+      uk: 'Бурштиновий вогник бачить кожну приховану копійку. ✦',
+      en: 'This amber flame spots every hidden coin in the dark. ✦',
+    },
+  },
+  base_axolotl: {
+    playful: {
+      ru: 'Бульк! Розовые жабры машут в ритме твоих побед! 🌸',
+      uk: 'Бульк! Рожеві зябра махають у ритмі твоїх перемог! 🌸',
+      en: 'Bloop! Rosy gills waving to celebrate your wins! 🌸',
+    },
+    affectionate: {
+      ru: 'Улыбаюсь до самых ушей — обожаю, когда ты заглядываешь! 💖',
+      uk: 'Усміхаюся до самих вух — обожнюю, коли ти зазираєш! 💖',
+      en: 'Smiling ear to ear — love when you drop by! 💖',
+    },
+    acrobatic: {
+      ru: 'Плавный кувырок в кристальной воде! 🫧',
+      uk: 'Плавний перекид у кришталевій воді! 🫧',
+      en: 'Smooth somersault through crystal water! 🫧',
+    },
+    shy: {
+      ru: 'Прячу хвостик за камушек… но всё равно подглядываю! 🩷',
+      uk: 'Ховаю хвостик за камінчик… але все одно підглядаю! 🩷',
+      en: 'Hiding my tail behind a pebble… still peeking! 🩷',
+    },
+    sparkle: {
+      ru: 'Сияю свежестью — день точно будет удачным! ✨',
+      uk: 'Сяю свіжістю — день точно буде вдалим! ✨',
+      en: 'Glowing bright — today is going to be a great day! ✨',
+    },
+  },
+  base_capybara: {
+    playful: {
+      ru: 'Мандаринка на голове на месте. Полный дзен и спокойствие. 🍊',
+      uk: 'Мандаринка на голові на місці. Повний дзен і спокій. 🍊',
+      en: 'Yuzu balanced on head. Maximum chill achieved. 🍊',
+    },
+    affectionate: {
+      ru: 'Никуда не спешим. Просто греемся и бережём нервы. 🤎',
+      uk: 'Нікуди не поспішаємо. Просто гріємось і бережемо нерви. 🤎',
+      en: 'No rush at all. Just vibing and keeping stress at zero. 🤎',
+    },
+    acrobatic: {
+      ru: 'Осторожный прыжок — лишь бы не уронить апельсинку! 🍊',
+      uk: 'Обережний стрибок — аби не впустити апельсинку! 🍊',
+      en: 'Careful hop — must not drop the yuzu! 🍊',
+    },
+    shy: {
+      ru: 'Прикрыл глазки и отдыхаю в тёплой воде… 🌿',
+      uk: 'Прикрив оченята й відпочиваю в теплій воді… 🌿',
+      en: 'Closing my eyes for a cozy warm soak… 🌿',
+    },
+    sparkle: {
+      ru: 'Спокойный разум принимает лучшие финансовые решения. ✨',
+      uk: 'Спокійний розум приймає найкращі фінансові рішення. ✨',
+      en: 'A calm mind makes the smartest money choices. ✨',
+    },
+  },
+  minimal_zen_golem: {
+    playful: {
+      ru: 'Орбита стабильна. Лишних колебаний не обнаружено. 💠',
+      uk: 'Орбіта стабільна. Зайвих коливань не виявлено. 💠',
+      en: 'Orbit stable. Zero unnecessary variance detected. 💠',
+    },
+    affectionate: {
+      ru: 'Баланс синхронизирован. Чистая геометрия порядка. ✦',
+      uk: 'Баланс синхронізовано. Чиста геометрія порядку. ✦',
+      en: 'Balance synchronized. Pure geometry of order. ✦',
+    },
+    acrobatic: {
+      ru: 'Кристаллическое вращение на 360 градусов выполнено. ▫️',
+      uk: 'Кристалічне обертання на 360 градусів виконано. ▫️',
+      en: '360-degree crystalline rotation complete. ▫️',
+    },
+    shy: {
+      ru: 'Переход в тихий режим энергосбережения. ◽',
+      uk: 'Перехід у тихий режим енергозбереження. ◽',
+      en: 'Entering quiet low-power stillness. ◽',
+    },
+    sparkle: {
+      ru: 'Чистый сигнал. Чёткие цели без шума. ✧',
+      uk: 'Чистий сигнал. Чіткі цілі без шуму. ✧',
+      en: 'Clean signal. Sharp goals with zero noise. ✧',
+    },
+  },
+  neo_plush_bear: {
+    playful: {
+      ru: 'Мягкие лапки готовы обнять и поддержать твои планы! 🧸',
+      uk: 'Мʼякі лапки готові обійняти й підтримати твої плани! 🧸',
+      en: 'Soft paws ready to hug and cheer on your plans! 🧸',
+    },
+    affectionate: {
+      ru: 'Самые тёплые плюшевые объятия за отличный день! 🧡',
+      uk: 'Найтепліші плюшеві обійми за чудовий день! 🧡',
+      en: 'Warmest plush hugs for a wonderful day! 🧡',
+    },
+    acrobatic: {
+      ru: 'Уютный кувырок на мягкой подушке! ☁️',
+      uk: 'Затишний перекид на мʼякій подушці! ☁️',
+      en: 'Cozy tumble on a soft cushion! ☁️',
+    },
+    shy: {
+      ru: 'Прижал лапки к сердечку и тихонько улыбаюсь… 🍯',
+      uk: 'Притиснув лапки до сердечка й тихенько усміхаюся… 🍯',
+      en: 'Holding my paws to my heart with a shy smile… 🍯',
+    },
+    sparkle: {
+      ru: 'Немного медового уюта для твоего настроения! ✨',
+      uk: 'Трохи медового затишку для твого настрою! ✨',
+      en: 'A touch of honey-warm coziness for your mood! ✨',
+    },
+  },
+  organic_moss_spirit: {
+    playful: {
+      ru: 'Листочки на макушке ловят солнечный зайчик! 🌱',
+      uk: 'Листочки на маківці ловлять сонячного зайчика! 🌱',
+      en: 'Head sprouts catching a warm sunbeam! 🌱',
+    },
+    affectionate: {
+      ru: 'Лес бережёт тех, кто бережно растит свои мечты. 🌿',
+      uk: 'Ліс береже тих, хто дбайливо плекає свої мрії. 🌿',
+      en: 'The forest watches over those who nurture their dreams. 🌿',
+    },
+    acrobatic: {
+      ru: 'Лёгкий скачок по мягкому изумрудному мху! 🍃',
+      uk: 'Легкий стрибок по мʼякому смарагдовому моху! 🍃',
+      en: 'Light bounce across soft emerald moss! 🍃',
+    },
+    shy: {
+      ru: 'Притворился лесным камушком… тсс! 🪴',
+      uk: 'Прикинувся лісовим камінчиком… тсс! 🪴',
+      en: 'Pretending to be a mossy forest pebble… shh! 🪴',
+    },
+    sparkle: {
+      ru: 'Из маленького ростка вырастает целый сад достатка. ✨',
+      uk: 'Із маленького паростка виростає цілий сад достатку. ✨',
+      en: 'From a tiny sprout grows an entire garden of abundance. ✨',
+    },
+  },
 };
+
+const FINANCE_APP_SPEECH: Record<CreatureMoodTone, Array<Record<LangCode, string>>> = {
+  gothic_strict: [
+    {
+      ru: 'Каждая запись в NeuroMint — удар по хаосу. Одобряю. 🕯️',
+      uk: 'Кожен запис у NeuroMint — удар по хаосу. Схвалюю. 🕯️',
+      en: 'Every entry in NeuroMint strikes down chaos. Approved. 🕯️',
+    },
+    {
+      ru: 'Загляни в аналитику. Цифры не лгут, в отличие от импульсов. 📊',
+      uk: 'Зазирни в аналітику. Цифри не брешуть, на відміну від імпульсів. 📊',
+      en: 'Check analytics. Numbers never lie, unlike impulses. 📊',
+    },
+    {
+      ru: 'Строгий учёт расходов — редкая и благородная привычка. ✦',
+      uk: 'Суворий облік витрат — рідкісна й шляхетна звичка. ✦',
+      en: 'Strict expense tracking is a rare, noble discipline. ✦',
+    },
+  ],
+  gothic_contrast: [
+    {
+      ru: 'Записал расход в NeuroMint? Молодец… то есть, приемлемо. 🦴',
+      uk: 'Записав витрату в NeuroMint? Молодець… тобто, прийнятно. 🦴',
+      en: 'Logged your expense in NeuroMint? Good… I mean, acceptable. 🦴',
+    },
+    {
+      ru: 'Охраняю твои лимиты и графики. Ни одна лишняя трата не сбежит! 📊',
+      uk: 'Охороняю твої ліміти й графіки. Жодна зайва витрата не втече! 📊',
+      en: 'Guarding your limits and charts. No rogue spend escapes! 📊',
+    },
+  ],
+  minimal: [
+    {
+      ru: 'Чистый учёт — ясная голова. Продолжай фиксировать операции. 📊',
+      uk: 'Чистий облік — ясна голова. Продовжуй фіксувати операції. 📊',
+      en: 'Clean ledger, clear mind. Keep logging every move. 📊',
+    },
+    {
+      ru: 'Аналитика и лимиты работают на тебя. Ничего лишнего. ✦',
+      uk: 'Аналітика й ліміти працюють на тебе. Нічого зайвого. ✦',
+      en: 'Analytics and limits working smoothly. Zero clutter. ✦',
+    },
+  ],
+  glass: [
+    {
+      ru: 'Прозрачный бюджет сияет лучше любых сокровищ! 💎',
+      uk: 'Прозорий бюджет сяє краще за будь-які скарби! 💎',
+      en: 'A crystal-clear budget shines brighter than any treasure! 💎',
+    },
+    {
+      ru: 'Каждая запись в трекере делает денежный поток спокойным! 🌊',
+      uk: 'Кожен запис у трекері робить грошовий потік спокійним! 🌊',
+      en: 'Every logged entry keeps your cash flow calm and steady! 🌊',
+    },
+  ],
+  neomorph: [
+    {
+      ru: 'Уютный порядок в NeuroMint: все доходы и траты на своих местах! 🧸',
+      uk: 'Затишний порядок у NeuroMint: усі доходи й витрати на своїх місцях! 🧸',
+      en: 'Cozy order in NeuroMint: every income and spend neatly tucked! 🧸',
+    },
+    {
+      ru: 'Записывать траты вовремя — суперсила для спокойного сна! ✨',
+      uk: 'Записувати витрати вчасно — суперсила для спокійного сну! ✨',
+      en: 'Logging expenses on time is a superpower for peaceful sleep! ✨',
+    },
+  ],
+  organic: [
+    {
+      ru: 'Учёт финансов — как полив сада: заботишься сегодня, растёт завтра! 🌿',
+      uk: 'Облік фінансів — мов полив саду: дбаєш сьогодні, росте завтра! 🌿',
+      en: 'Tracking finances is like tending a garden — care today, flourish tomorrow! 🌿',
+    },
+    {
+      ru: 'Лимиты и цели в балансе — бюджет цветёт! 🌱',
+      uk: 'Ліміти й цілі в балансі — бюджет квітне! 🌱',
+      en: 'Limits and goals in harmony — your budget is blooming! 🌱',
+    },
+  ],
+  base: [
+    {
+      ru: 'Каждая записанная трата в NeuroMint приближает тебя к цели! 🎯',
+      uk: 'Кожна записана витрата в NeuroMint наближає тебе до мети! 🎯',
+      en: 'Every tracked expense in NeuroMint brings your goal closer! 🎯',
+    },
+    {
+      ru: 'Учёт под контролем — аналитика и прогноз в идеальной форме! 📊',
+      uk: 'Облік під контролем — аналітика й прогноз в ідеальній формі! 📊',
+      en: 'Finances on track — analytics and forecast looking sharp! 📊',
+    },
+    {
+      ru: 'Голосовой ввод, лимиты и цели — ты управляешь деньгами как профи! ✨',
+      uk: 'Голосове введення, ліміти й цілі — ти керуєш грошима як профі! ✨',
+      en: 'Voice input, limits & goals — managing money like a pro! ✨',
+    },
+  ],
+};
+
+const BALANCE_POSITIVE_SPEECH: Record<CreatureMoodTone, Array<Record<LangCode, string>>> = {
+  gothic_strict: [
+    {
+      ru: 'Казна полна. Золото звенит достойно и сдержанно. 🪙',
+      uk: 'Скарбниця повна. Золото дзвенить гідно й стримано. 🪙',
+      en: 'The vault is full. Gold chimes with proper restraint. 🪙',
+    },
+    {
+      ru: 'Уверенный плюс на счёте. Пожалуй, я впечатлён. 💰',
+      uk: 'Упевнений плюс на рахунку. Мабуть, я вражений. 💰',
+      en: 'A commanding positive balance. I am almost impressed. 💰',
+    },
+  ],
+  gothic_contrast: [
+    {
+      ru: 'Ого, сколько монет! Разбрасываю золотишко строго по уставу! 🪙',
+      uk: 'Ого, скільки монет! Розкидаю золоті монети суворо за статутом! 🪙',
+      en: 'Whoa, so many coins! Scattering gold strictly per crypt code! 🪙',
+    },
+  ],
+  minimal: [
+    {
+      ru: 'Уверенный профицит. Денежный дождь в идеальной пропорции. 🪙',
+      uk: 'Упевнений профіцит. Грошовий дощ в ідеальній пропорції. 🪙',
+      en: 'Solid surplus. A clean golden shower in perfect balance. 🪙',
+    },
+  ],
+  glass: [
+    {
+      ru: 'Баланс в плюсе — лови фонтан золотых монет и купюр! 💸',
+      uk: 'Баланс у плюсі — лови фонтан золотих монет і купюр! 💸',
+      en: 'Balance shining bright — catch this fountain of coins and bills! 💸',
+    },
+  ],
+  neomorph: [
+    {
+      ru: 'Красивый плюс на балансе! Устраиваем уютный денежный дождь! 🪙',
+      uk: 'Гарний плюс на балансі! Влаштовуємо затишний грошовий дощ! 🪙',
+      en: 'Lovely surplus on your balance! Time for a cozy coin shower! 🪙',
+    },
+  ],
+  organic: [
+    {
+      ru: 'Щедрый урожай на балансе — монеты сыплются как золотые листья! 🪙',
+      uk: 'Щедрий врожай на балансі — монети сиплються мов золоте листя! 🪙',
+      en: 'A rich harvest on your balance — coins falling like golden leaves! 🪙',
+    },
+  ],
+  base: [
+    {
+      ru: 'Баланс в отличном плюсе! Салют из монет и купюр! 💸',
+      uk: 'Баланс у чудовому плюсі! Салют із монет і купюр! 💸',
+      en: 'Awesome positive balance! Cue the coins & cash shower! 💸',
+    },
+    {
+      ru: 'Денежки водятся! Лови золотой дождь за отличную работу! 🪙',
+      uk: 'Грошики водяться! Лови золотий дощ за чудову роботу! 🪙',
+      en: 'Looking wealthy! Catch this golden coin shower! 🪙',
+    },
+  ],
+};
+
+const BALANCE_LOW_SPEECH: Record<CreatureMoodTone, Array<Record<LangCode, string>>> = {
+  gothic_strict: [
+    {
+      ru: 'Казна пустеет. Достаю копилку — пора копить с достоинством. 🐷',
+      uk: 'Скарбниця порожніє. Дістаю скарбничку — час збирати з гідністю. 🐷',
+      en: 'The vault runs thin. Fetching the piggy bank — time to save. 🐷',
+    },
+    {
+      ru: 'На балансе тишина. Начнём с первой монеты в копилку. 🪙',
+      uk: 'На балансі тиша. Почнемо з першої монети у скарбничку. 🪙',
+      en: 'A quiet balance. Let us drop the first coin into the bank. 🪙',
+    },
+  ],
+  gothic_contrast: [
+    {
+      ru: 'Притащил копилку! Даже по одной монетке скоро наберём сундук! 🐷',
+      uk: 'Притягнув скарбничку! Навіть по одній монетці скоро наберемо скриню! 🐷',
+      en: 'Brought the piggy bank! One coin at a time builds a treasure chest! 🐷',
+    },
+  ],
+  minimal: [
+    {
+      ru: 'Запас минимален. Ставим копилку — копить проще шаг за шагом. 🐷',
+      uk: 'Запас мінімальний. Ставимо скарбничку — збирати простіше крок за кроком. 🐷',
+      en: 'Reserve is low. Piggy bank ready — rebuild step by step. 🐷',
+    },
+  ],
+  glass: [
+    {
+      ru: 'Сейчас баланс скромный — достаём копилку и наполняем по капле! 🐷',
+      uk: 'Зараз баланс скромний — дістаємо скарбничку й наповнюємо по краплі! 🐷',
+      en: 'Balance is light right now — out comes the piggy bank! 🐷',
+    },
+  ],
+  neomorph: [
+    {
+      ru: 'Не переживай! Достал копилку — вместе быстро накопим подушку! 🐷',
+      uk: 'Не хвилюйся! Дістав скарбничку — разом швидко накопичимо подушку! 🐷',
+      en: 'No worries! Brought the piggy bank — let us save up together! 🐷',
+    },
+  ],
+  organic: [
+    {
+      ru: 'Пора посадить первые монетки в копилку — скоро всё вырастет! 🐷',
+      uk: 'Час покласти перші монетки у скарбничку — скоро все виросте! 🐷',
+      en: 'Time to plant the first coins in the piggy bank — it will grow! 🐷',
+    },
+  ],
+  base: [
+    {
+      ru: 'На балансе пока скромно — достаю копилку! Копим вместе! 🐷',
+      uk: 'На балансі поки скромно — дістаю скарбничку! Збираємо разом! 🐷',
+      en: 'Balance is running low — bringing out the piggy bank! Let us save! 🐷',
+    },
+    {
+      ru: 'Затягиваем поясок и кормим копилку — скоро снова в плюс! 🪙',
+      uk: 'Затягуємо пасок і годуємо скарбничку — скоро знову в плюс! 🪙',
+      en: 'Feeding the piggy bank today — back in the green soon! 🪙',
+    },
+  ],
+};
+
+function hashKindIndex(kind: string, len: number): number {
+  let h = 0;
+  for (let i = 0; i < kind.length; i++) {
+    h = (h * 31 + kind.charCodeAt(i)) >>> 0;
+  }
+  return len > 0 ? h % len : 0;
+}
 
 export function resolveCreatureSpeech(
   kind: string,
   reaction: HoldReactionStyle,
   lang: LangCode,
-  uiStyle?: UiStyle
+  uiStyle?: UiStyle,
+  netBalanceUAH = 0
 ): string {
+  const tone = getCreatureMoodTone(kind, uiStyle);
+
+  if (reaction === 'finance_app') {
+    const list = FINANCE_APP_SPEECH[tone] || FINANCE_APP_SPEECH.base;
+    const picked = list[hashKindIndex(kind, list.length)];
+    return picked[lang] || picked.ru;
+  }
+
+  if (reaction === 'balance_react') {
+    const isHealthyPositive = netBalanceUAH >= 1000;
+    const pool = isHealthyPositive ? BALANCE_POSITIVE_SPEECH : BALANCE_LOW_SPEECH;
+    const list = pool[tone] || pool.base;
+    const picked = list[hashKindIndex(kind, list.length)];
+    return picked[lang] || picked.ru;
+  }
+
   if (uiStyle) {
     const scoped = STYLE_SCOPED_SPEECH[`${uiStyle}:${kind}`]?.[reaction]?.[lang];
     if (scoped) return scoped;

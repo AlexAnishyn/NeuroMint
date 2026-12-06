@@ -32,30 +32,40 @@ test('updateSmoothTurnYaw smoothly turns from +1 to -1 without snapping or flat-
   assert.ok(maxFrontFactor > 0.8, `expected frontFactor > 0.8 during turn, got ${maxFrontFactor}`);
 });
 
-test('selectCreatureHoldReaction returns varied reactions across consecutive holds', () => {
-  const reactions = [1, 2, 3, 4, 5].map((n) => selectCreatureHoldReaction('sea_fish', n));
+test('selectCreatureHoldReaction returns all 7 varied reactions across consecutive holds', () => {
+  const reactions = [1, 2, 3, 4, 5, 6, 7].map((n) => selectCreatureHoldReaction('sea_fish', n));
   const unique = new Set(reactions);
-  assert.equal(unique.size, 5);
+  assert.equal(unique.size, 7);
+  assert.ok(unique.has('finance_app'));
+  assert.ok(unique.has('balance_react'));
 });
 
-test('THEME_CREATURE_POOLS provides at least 5 distinct themed creatures per UI style', () => {
+test('THEME_CREATURE_POOLS provides expanded themed creatures and non-animal entities per UI style', () => {
   const styles = Object.keys(THEME_CREATURE_POOLS) as Array<keyof typeof THEME_CREATURE_POOLS>;
   assert.equal(styles.length, 6);
   for (const style of styles) {
     const pool = THEME_CREATURE_POOLS[style];
-    assert.ok(pool.length >= 5, `expected >= 5 creatures for ${style}, got ${pool.length}`);
+    assert.ok(pool.length >= 6, `expected >= 6 creatures for ${style}, got ${pool.length}`);
     const uniqueKinds = new Set(pool.map((c) => c.kind));
     assert.equal(uniqueKinds.size, pool.length, `duplicate creature kind in ${style}`);
   }
   assert.ok(
-    THEME_CREATURE_POOLS.organic.some((c) => c.kind === 'pixar_hedgehog'),
-    'expected pixar_hedgehog in organic pool'
+    THEME_CREATURE_POOLS.gothic.some((c) => c.kind === 'gothic_skeleton_knight'),
+    'expected gothic_skeleton_knight in gothic pool'
+  );
+  assert.ok(
+    THEME_CREATURE_POOLS.gothic.some((c) => c.kind === 'gothic_lantern_ghost'),
+    'expected gothic_lantern_ghost in gothic pool'
+  );
+  assert.ok(
+    THEME_CREATURE_POOLS.organic.some((c) => c.kind === 'organic_moss_spirit'),
+    'expected organic_moss_spirit in organic pool'
   );
 });
 
-test('every creature across all 6 styles has individualized non-generic reactions in ru/uk/en and theme-authentic moods', () => {
+test('every creature across all 6 styles has individualized non-generic reactions including finance_app and balance_react', () => {
   const styles = Object.keys(THEME_CREATURE_POOLS) as Array<keyof typeof THEME_CREATURE_POOLS>;
-  const reactions: HoldReactionStyle[] = ['playful', 'affectionate', 'acrobatic', 'shy', 'sparkle'];
+  const baseReactions: HoldReactionStyle[] = ['playful', 'affectionate', 'acrobatic', 'shy', 'sparkle'];
   const langs: Array<'ru' | 'uk' | 'en'> = ['ru', 'uk', 'en'];
 
   for (const style of styles) {
@@ -65,14 +75,27 @@ test('every creature across all 6 styles has individualized non-generic reaction
         `missing individualized speech catalog for ${creature.kind}`
       );
       const seenRu = new Set<string>();
-      for (const r of reactions) {
+      for (const r of baseReactions) {
         for (const lang of langs) {
           const text = getCreatureHoldSpeech(creature.kind, r, lang, style);
           assert.ok(text.length > 8, `speech too short for ${style}:${creature.kind}:${r}:${lang}`);
           if (lang === 'ru') seenRu.add(text);
         }
       }
-      assert.equal(seenRu.size, 5, `expected 5 distinct Russian lines for ${style}:${creature.kind}`);
+      assert.equal(seenRu.size, 5, `expected 5 distinct Russian base lines for ${style}:${creature.kind}`);
+
+      // Verify finance_app and balance_react (positive vs low/negative) across all 3 languages
+      for (const lang of langs) {
+        const finText = getCreatureHoldSpeech(creature.kind, 'finance_app', lang, style, 5000);
+        const richText = getCreatureHoldSpeech(creature.kind, 'balance_react', lang, style, 25000);
+        const lowText = getCreatureHoldSpeech(creature.kind, 'balance_react', lang, style, 0);
+        const negText = getCreatureHoldSpeech(creature.kind, 'balance_react', lang, style, -500);
+        assert.ok(finText.length > 8);
+        assert.ok(richText.length > 8);
+        assert.ok(lowText.length > 8);
+        assert.equal(lowText, negText);
+        assert.notEqual(richText, lowText, `balance_react should differ for rich vs low balance (${creature.kind})`);
+      }
     }
   }
 
@@ -87,6 +110,8 @@ test('every creature across all 6 styles has individualized non-generic reaction
   );
 
   // Verify Gothic mood profile: strict Wednesday tone + skeleton pup contrast exception
+  assert.equal(getCreatureMoodTone('gothic_skeleton_knight', 'gothic'), 'gothic_strict');
+  assert.equal(getCreatureMoodTone('gothic_lantern_ghost', 'gothic'), 'gothic_strict');
   assert.equal(getCreatureMoodTone('gothic_vampire_bat', 'gothic'), 'gothic_strict');
   assert.equal(getCreatureMoodTone('gothic_raven', 'gothic'), 'gothic_strict');
   assert.equal(getCreatureMoodTone('gothic_moth', 'gothic'), 'gothic_strict');

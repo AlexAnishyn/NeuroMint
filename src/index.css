@@ -140,18 +140,18 @@ html[data-ui-style="glass"] {
   --bg-body-size: cover;
   --text-main: #0f172a;
   --text-muted: #334155;
-  --surface-bg: rgba(255, 255, 255, 0.78);
-  --surface-border: rgba(99, 102, 241, 0.28);
-  --surface-sub: rgba(255, 255, 255, 0.72);
-  --surface-shadow: 0 12px 32px -6px rgba(30, 41, 59, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --surface-backdrop: blur(22px) saturate(185%);
-  --surface-inset: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --input-bg: rgba(255, 255, 255, 0.92);
+  --surface-bg: rgba(255, 255, 255, 0.88);
+  --surface-border: rgba(99, 102, 241, 0.3);
+  --surface-sub: rgba(248, 250, 255, 0.84);
+  --surface-shadow: 0 10px 26px -6px rgba(30, 41, 59, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --surface-backdrop: none;
+  --surface-inset: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --input-bg: rgba(255, 255, 255, 0.94);
   --input-border: rgba(99, 102, 241, 0.38);
-  --pill-bg: rgba(255, 255, 255, 0.82);
+  --pill-bg: rgba(255, 255, 255, 0.88);
   --hero-bg: linear-gradient(135deg, rgba(15, 23, 42, 0.95) 0%, rgba(55, 48, 163, 0.93) 52%, rgba(14, 116, 144, 0.93) 100%);
   --hero-border: rgba(255, 255, 255, 0.45);
-  --bar-bg: rgba(238, 242, 255, 0.88);
+  --bar-bg: rgba(238, 242, 255, 0.92);
   --bar-border: rgba(99, 102, 241, 0.28);
   --radius-card: 28px;
   --radius-sub: 20px;
@@ -171,30 +171,29 @@ html.dark-mode[data-ui-style="glass"] {
     linear-gradient(145deg, #050816 0%, #0b1128 55%, #120b24 100%);
   --text-main: #f8fafc;
   --text-muted: #cbd5e1;
-  --surface-bg: rgba(15, 23, 42, 0.78);
-  --surface-border: rgba(148, 163, 184, 0.28);
-  --surface-sub: rgba(30, 41, 59, 0.72);
-  --surface-shadow: 0 14px 34px -6px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --surface-bg: rgba(15, 23, 42, 0.88);
+  --surface-border: rgba(148, 163, 184, 0.3);
+  --surface-sub: rgba(30, 41, 59, 0.84);
+  --surface-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   --surface-inset: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  --input-bg: rgba(15, 23, 42, 0.92);
+  --input-bg: rgba(15, 23, 42, 0.94);
   --input-border: rgba(129, 140, 248, 0.42);
-  --pill-bg: rgba(30, 41, 59, 0.84);
-  --bar-bg: rgba(11, 17, 40, 0.88);
+  --pill-bg: rgba(30, 41, 59, 0.88);
+  --bar-bg: rgba(11, 17, 40, 0.92);
   --bar-border: rgba(148, 163, 184, 0.24);
   --header-title-grad: linear-gradient(135deg, #38bdf8 0%, #a855f7 52%, #f472b6 100%);
 }
 
-/* Liquid Glass container polish: keep frames crisp, balanced, and never overflowing */
+/* Liquid Glass container polish: specular highlights without heavy per-card scroll blur */
 html[data-ui-style="glass"] .app-surface {
   border-width: 1.5px;
 }
 html[data-ui-style="glass"] .app-subsurface {
   border-width: 1.25px;
-  box-shadow: var(--surface-inset), 0 4px 14px -4px rgba(15, 23, 42, 0.08);
-  backdrop-filter: blur(14px) saturate(160%);
+  box-shadow: var(--surface-inset), 0 4px 12px -4px rgba(15, 23, 42, 0.08);
 }
 html.dark-mode[data-ui-style="glass"] .app-subsurface {
-  box-shadow: var(--surface-inset), 0 6px 18px -4px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--surface-inset), 0 6px 16px -4px rgba(0, 0, 0, 0.34);
 }
 
 html[data-ui-style="neomorph"] {
@@ -430,6 +429,10 @@ h1, h2, h3 {
 #main-balance.money-fit { font-size: clamp(1.05rem, 6.2vw, 2.2rem) !important; }
 #total-income.money-fit, #total-expense.money-fit { font-size: clamp(0.92rem, 4.4vw, 1.35rem) !important; }
 
+#root:empty {
+  min-height: 100vh;
+  background-color: #040d16;
+}
 html {
   font-size: calc(16px * var(--ui-scale));
   overflow-y: auto;
@@ -438,27 +441,32 @@ body {
   background-color: var(--bg-body);
   background-image: var(--bg-body-image);
   background-size: var(--bg-body-size);
-  background-attachment: fixed;
   color: var(--text-main);
   min-height: 100vh;
-  padding-top: calc(3.05rem + env(safe-area-inset-top));
+  padding-top: calc(3.02rem + env(safe-area-inset-top));
   padding-bottom: calc(6.8rem + env(safe-area-inset-bottom));
   overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 html.high-zoom-layout body {
-  padding-top: calc(3.25rem + env(safe-area-inset-top));
+  padding-top: calc(3.15rem + env(safe-area-inset-top));
   padding-bottom: calc(9.4rem + env(safe-area-inset-bottom));
 }
 
-/* Header */
+/* Header — tight top edge, larger proportional controls at 100%, logo ALWAYS visible & scaled */
 .app-header-bar {
   background-color: var(--bar-bg) !important;
   border-bottom: 1px solid var(--bar-border) !important;
   box-shadow: var(--bar-shadow);
   color: var(--text-main) !important;
-  backdrop-filter: blur(20px) saturate(180%);
-  padding-top: max(0.22rem, env(safe-area-inset-top));
+  backdrop-filter: blur(10px);
+  padding-top: max(0.18rem, env(safe-area-inset-top));
   padding-bottom: 0.28rem;
+}
+.header-brand-logo {
+  width: clamp(24px, calc(28px * var(--ui-scale)), 36px);
+  height: clamp(24px, calc(28px * var(--ui-scale)), 36px);
+  flex-shrink: 0;
 }
 #header-app-title {
   font-family: 'Philosopher', 'Marcellus', 'Playfair Display', Georgia, serif !important;
@@ -470,7 +478,7 @@ html.high-zoom-layout body {
   color: transparent !important;
   -webkit-text-stroke: 0.4px rgba(104, 64, 13, 0.35);
   filter: drop-shadow(0 0.75px 0 rgba(255, 248, 225, 0.85)) drop-shadow(0 1px 1px rgba(15, 23, 42, 0.14));
-  font-size: clamp(0.94rem, 3.9vw, 1.18rem) !important;
+  font-size: clamp(1.02rem, calc(1.14rem * var(--ui-scale)), 1.32rem) !important;
   line-height: 1 !important;
   display: inline-block;
   padding-top: 1px;
@@ -488,43 +496,42 @@ html[data-ui-style="gothic"] #header-app-title {
   color: var(--text-main) !important;
 }
 .header-cal-pill {
-  padding: 0.08rem !important;
+  padding: 0.1rem !important;
   max-width: 100%;
 }
 .header-cal-pill > button:first-child,
 .header-cal-pill > button:last-child {
-  width: 1.24rem !important;
-  height: 1.66rem !important;
-  font-size: 0.9rem !important;
+  width: clamp(20px, calc(23px * var(--ui-scale)), 28px) !important;
+  height: clamp(28px, calc(31px * var(--ui-scale)), 36px) !important;
+  font-size: clamp(14px, calc(16px * var(--ui-scale)), 19px) !important;
   flex-shrink: 0;
 }
 .header-cal-pill > button:nth-child(2) {
-  padding: 0.16rem 0.24rem !important;
-  gap: 0.18rem !important;
-  font-size: 0.68rem !important;
+  padding: 0.16rem 0.28rem !important;
+  gap: 0.22rem !important;
+  font-size: clamp(12px, calc(13px * var(--ui-scale)), 15.5px) !important;
   min-width: 0;
 }
 #top-period-label {
-  font-size: 0.68rem !important;
+  font-size: clamp(12px, calc(13px * var(--ui-scale)), 15px) !important;
   white-space: nowrap;
 }
 .header-settings-btn {
-  width: 1.82rem !important;
-  height: 1.82rem !important;
-  font-size: 0.9rem !important;
+  width: clamp(32px, calc(34px * var(--ui-scale)), 40px) !important;
+  height: clamp(32px, calc(34px * var(--ui-scale)), 40px) !important;
+  font-size: clamp(15px, calc(16.5px * var(--ui-scale)), 19px) !important;
 }
 
-html.high-zoom-layout .app-header-bar > .max-w-lg {
-  flex-wrap: nowrap;
-  justify-content: center;
-  gap: 0.3rem;
-}
-html.high-zoom-layout .app-header-bar > .max-w-lg > .flex:first-child,
-.app-header-bar.hide-header-title > .max-w-lg > .flex:first-child {
-  display: none !important;
-}
+/* At high zoom or tight width, hide ONLY the text title while keeping the scaled NM logo always visible */
+html.high-zoom-layout .app-header-bar > .max-w-lg,
 .app-header-bar.hide-header-title > .max-w-lg {
-  justify-content: center;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 0.28rem;
+}
+html.high-zoom-layout #header-app-title,
+.app-header-bar.hide-header-title #header-app-title {
+  display: none !important;
 }
 .app-header-bar.hide-header-title #header-calendar-btn,
 html.high-zoom-layout #header-calendar-btn {
@@ -532,7 +539,7 @@ html.high-zoom-layout #header-calendar-btn {
 }
 .app-header-bar.hide-header-title #top-period-label,
 html.high-zoom-layout #top-period-label {
-  font-size: clamp(11px, 3.25vw, 14px) !important;
+  font-size: clamp(11.5px, 3.3vw, 14.5px) !important;
   max-width: none !important;
   overflow: visible !important;
   text-overflow: clip !important;
@@ -540,23 +547,23 @@ html.high-zoom-layout #top-period-label {
 }
 html.high-zoom-layout .header-cal-pill > button:first-child,
 html.high-zoom-layout .header-cal-pill > button:last-child {
-  width: 1.32rem !important;
-  height: 1.72rem !important;
+  width: 22px !important;
+  height: 30px !important;
 }
 html.high-zoom-layout .header-cal-pill > button:nth-child(2) {
-  padding: 0.18rem 0.28rem !important;
+  padding: 0.14rem 0.24rem !important;
 }
 html.high-zoom-layout .header-settings-btn {
-  width: 1.9rem !important;
-  height: 1.9rem !important;
-  font-size: 0.94rem !important;
+  width: clamp(32px, calc(30px * var(--ui-scale)), 38px) !important;
+  height: clamp(32px, calc(30px * var(--ui-scale)), 38px) !important;
+  font-size: clamp(15px, calc(15px * var(--ui-scale)), 18px) !important;
 }
 
 /* Bottom bar — elevated comfortably above screen bottom edge */
 .bottom-bar-glass {
   background-color: var(--bar-bg) !important;
   border-top: 1px solid var(--bar-border) !important;
-  backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(10px);
   padding-top: 0.48rem;
   padding-bottom: max(1.15rem, calc(env(safe-area-inset-bottom) + 0.85rem));
   box-shadow: 0 -6px 22px rgba(15, 23, 42, 0.08);
@@ -657,8 +664,8 @@ html.high-zoom-layout .btn-action-voice {
   color: var(--text-main);
   border-radius: var(--radius-card) !important;
   box-shadow: var(--surface-shadow);
-  backdrop-filter: var(--surface-backdrop);
   overflow-wrap: break-word;
+  contain: layout style;
 }
 .app-subsurface {
   background-color: var(--surface-sub);
@@ -853,6 +860,20 @@ html[data-ui-style="glass"] #main-tabs button {
 @keyframes nmSplashShimmer {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(180%); }
+}
+@keyframes nmOnboardSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(48px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.nm-onboard-slide-up {
+  animation: nmOnboardSlideUp 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
 }
 
 #creature-canvas { width: 100%; height: 100%; display: block; }

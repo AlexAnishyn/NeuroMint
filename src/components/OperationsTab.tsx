@@ -16,7 +16,7 @@ export interface OperationsTabProps {
   onDeleteTransaction: (id: string) => void;
 }
 
-export function OperationsTab({
+export const OperationsTab = React.memo(function OperationsTab({
   lang,
   displayCurrency,
   defaultCurrency,
@@ -211,4 +211,4 @@ export function OperationsTab({
       )}
     </section>
   );
-}
+});
