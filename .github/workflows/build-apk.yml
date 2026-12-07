@@ -142,28 +142,36 @@ jobs:
           # Patch Android compileSdk to 37, disable release lint, and enable fast-install packaging & R8 shrinking
           python3 - <<'PY'
           import os, re
+          kts_patch = (
+              "compileSdk = 37\n\n"
+              "    lint {\n"
+              "        checkReleaseBuilds = false\n"
+              "        abortOnError = false\n"
+              "    }\n\n"
+              "    packaging {\n"
+              "        jniLibs {\n"
+              "            useLegacyPackaging = false\n"
+              "        }\n"
+              "    }"
+          )
+          groovy_patch = (
+              "compileSdk 37\n\n"
+              "    lint {\n"
+              "        checkReleaseBuilds false\n"
+              "        abortOnError false\n"
+              "    }\n\n"
+              "    packagingOptions {\n"
+              "        jniLibs {\n"
+              "            useLegacyPackaging false\n"
+              "        }\n"
+              "    }"
+          )
           for gradle_path in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
               if os.path.exists(gradle_path):
                   with open(gradle_path, "r", encoding="utf-8") as f:
                       g = f.read()
                   if gradle_path.endswith(".kts"):
-                      g = re.sub(
-                          r"compileSdk\s*=\s*[^\n]+",
-                          """compileSdk = 37
-
-    lint {
-        checkReleaseBuilds = false
-        abortOnError = false
-    }
-
-    packaging {
-        jniLibs {
-            useLegacyPackaging = false
-        }
-    }""",
-                          g,
-                          count=1,
-                      )
+                      g = re.sub(r"compileSdk\s*=\s*[^\n]+", kts_patch, g, count=1)
                       if "isMinifyEnabled" not in g:
                           g = re.sub(
                               r"(release\s*\{)",
@@ -172,23 +180,7 @@ jobs:
                               count=1,
                           )
                   else:
-                      g = re.sub(
-                          r"compileSdk\s+[^\n]+",
-                          """compileSdk 37
-
-    lint {
-        checkReleaseBuilds false
-        abortOnError false
-    }
-
-    packagingOptions {
-        jniLibs {
-            useLegacyPackaging false
-        }
-    }""",
-                          g,
-                          count=1,
-                      )
+                      g = re.sub(r"compileSdk\s+[^\n]+", groovy_patch, g, count=1)
                       if "minifyEnabled" not in g:
                           g = re.sub(
                               r"(release\s*\{)",
