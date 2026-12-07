@@ -8,7 +8,7 @@ import {
 } from '../data/constants';
 import type { CurrencyCode, LangCode } from '../types';
 
-export const SPLASH_IMAGE_URL = '/assets/aistudio/Gemini_Generated_Image_r7tskwr7tskwr7ts_06b435de.jpeg';
+export const SPLASH_IMAGE_URL = '/assets/splash-bg.jpg';
 
 export interface SplashLoaderProps {
   mode?: 'onboarding' | 'launch';

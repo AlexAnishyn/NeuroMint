@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Copy,
   Download,
+  ExternalLink,
   FileSpreadsheet,
+  LogOut,
   Sparkles,
   Upload,
   X,
@@ -24,6 +27,7 @@ import {
 } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import { formatMoney } from '../utils/currency';
+import type { CreatedGoogleSheetResult } from '../utils/googleSheetsTemplate';
 import type { SmartImportResult } from '../utils/smartSpreadsheetParser';
 
 export interface SettingsModalProps {
@@ -42,6 +46,13 @@ export interface SettingsModalProps {
   onChangeUiStyle: (style: UiStyle) => void;
   onExportJson: () => void;
   onImportJsonFile: (file: File) => void;
+  onDownloadExcelTemplate: () => void;
+  googleEmail: string | null;
+  googleHasToken: boolean;
+  googleSheetsBusy: boolean;
+  createdGoogleSheet: CreatedGoogleSheetResult | null;
+  onOpenGoogleSheetsTemplate: () => void;
+  onSignOutGoogleSheets: () => void;
   onParseSpreadsheetFile: (file: File) => Promise<SmartImportResult>;
   onCommitImportedTransactions: (txs: Transaction[]) => void;
   onToast: (msg: string) => void;
@@ -107,6 +118,13 @@ export const SettingsModal = React.memo(function SettingsModal({
   onChangeUiStyle,
   onExportJson,
   onImportJsonFile,
+  onDownloadExcelTemplate,
+  googleEmail,
+  googleHasToken,
+  googleSheetsBusy,
+  createdGoogleSheet,
+  onOpenGoogleSheetsTemplate,
+  onSignOutGoogleSheets,
   onParseSpreadsheetFile,
   onCommitImportedTransactions,
   onToast,
@@ -421,7 +439,7 @@ export const SettingsModal = React.memo(function SettingsModal({
             </button>
           </div>
 
-          {/* Primary Smart Excel Upload button */}
+          {/* Primary Smart Excel Upload & Sample Template Download */}
           <button
             type="button"
             data-testid="settings-import-excel"
@@ -434,6 +452,168 @@ export const SettingsModal = React.memo(function SettingsModal({
               {parsingSheet
                 ? pickLang(lang, 'Analyzing table...', 'Анализ таблицы...', 'Аналіз таблиці...')
                 : dict.csv}
+            </span>
+          </button>
+
+          {/* Open Excel template directly in Google Sheets */}
+          <div className="space-y-1.5 pt-0.5">
+            {!googleHasToken ? (
+              <button
+                type="button"
+                data-testid="settings-open-google-sheets"
+                disabled={googleSheetsBusy}
+                onClick={onOpenGoogleSheetsTemplate}
+                className="gsi-material-button w-full"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 48 48"
+                  aria-hidden="true"
+                  className="shrink-0"
+                >
+                  <path
+                    fill="#EA4335"
+                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                  />
+                </svg>
+                <span className="truncate">
+                  {googleSheetsBusy
+                    ? pickLang(
+                        lang,
+                        'Creating Google Sheet...',
+                        'Создаём Google Таблицу...',
+                        'Створюємо Google Таблицю...'
+                      )
+                    : pickLang(
+                        lang,
+                        'Open template in Google Sheets',
+                        'Открыть образец в Google Таблицах',
+                        'Відкрити зразок у Google Таблицях'
+                      )}
+                </span>
+              </button>
+            ) : (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  data-testid="settings-open-google-sheets"
+                  disabled={googleSheetsBusy}
+                  onClick={onOpenGoogleSheetsTemplate}
+                  className="w-full py-2.5 px-3 rounded-[var(--radius-sub)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
+                >
+                  <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
+                    {googleSheetsBusy
+                      ? pickLang(
+                          lang,
+                          'Creating Google Sheet...',
+                          'Создаём Google Таблицу...',
+                          'Створюємо Google Таблицю...'
+                        )
+                      : pickLang(
+                          lang,
+                          'Create & Open in Google Sheets',
+                          'Создать образец в Google Таблицах',
+                          'Створити зразок у Google Таблицях'
+                        )}
+                  </span>
+                </button>
+                {googleEmail && (
+                  <div className="flex items-center justify-between gap-2 px-1 text-[10px] font-bold text-muted">
+                    <span className="truncate">Google: {googleEmail}</span>
+                    <button
+                      type="button"
+                      data-testid="settings-google-signout"
+                      onClick={onSignOutGoogleSheets}
+                      className="inline-flex items-center gap-1 text-rose-500 hover:opacity-80 shrink-0 cursor-pointer"
+                    >
+                      <LogOut className="w-3 h-3" />
+                      <span>{pickLang(lang, 'Sign out', 'Выйти', 'Вийти')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {createdGoogleSheet && (
+              <div
+                data-testid="google-sheets-created-card"
+                className="app-subsurface p-2.5 space-y-2 border border-emerald-500/40"
+              >
+                <div className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 truncate">
+                  ✅ {createdGoogleSheet.title}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <a
+                    href={createdGoogleSheet.spreadsheetUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="google-sheets-open-link"
+                    className="flex-1 py-2 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {pickLang(
+                        lang,
+                        'Open in Google Sheets',
+                        'Открыть в Google Таблицах',
+                        'Відкрити у Google Таблицях'
+                      )}
+                    </span>
+                  </a>
+                  <button
+                    type="button"
+                    data-testid="google-sheets-copy-link"
+                    onClick={() => {
+                      if (navigator.clipboard?.writeText) {
+                        void navigator.clipboard.writeText(createdGoogleSheet.spreadsheetUrl);
+                        onToast(
+                          pickLang(
+                            lang,
+                            'Google Sheets link copied',
+                            'Ссылка на Google Таблицу скопирована',
+                            'Посилання на Google Таблицю скопійовано'
+                          )
+                        );
+                      }
+                    }}
+                    aria-label={pickLang(lang, 'Copy link', 'Копировать ссылку', 'Копіювати посилання')}
+                    className="p-2 rounded-[var(--radius-input)] app-surface border text-muted hover:opacity-85 shrink-0 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            data-testid="settings-download-excel-template"
+            onClick={onDownloadExcelTemplate}
+            className="w-full app-subsurface py-2 px-3 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-teal-500 shrink-0" />
+            <span className="truncate">
+              {pickLang(
+                lang,
+                'Download Excel file (.xlsx)',
+                'Скачать файлом Excel (.xlsx)',
+                'Завантажити файлом Excel (.xlsx)'
+              )}
             </span>
           </button>
 

@@ -223,8 +223,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
         const def = catalog.find((c) => c.id === catId);
         const { emoji, label } = extractCategoryEmojiAndText(catId, lang);
         const periodSubs = subsInCategory(periodTransactions, catId, txType, lang);
-        const allSubs = subsInCategory(allTransactions, catId, txType, lang);
-        const canDrill = amountUAH > 0 || periodSubs.size >= 1 || allSubs.size >= 1;
+        const canDrill = amountUAH > 0 || periodSubs.size >= 1;
         return {
           catId,
           emoji,
@@ -235,13 +234,13 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
           canDrill,
         };
       });
-  }, [typePeriodTx, txType, rates, lang, periodTransactions, allTransactions, totalTypeUAH]);
+  }, [typePeriodTx, txType, rates, lang, periodTransactions, totalTypeUAH]);
 
-  // All-incomes breakdown availability (whenever at least 1 income exists)
+  // All-incomes breakdown availability strictly for the selected calendar period
   const canDrillAllIncomes = useMemo(() => {
     if (txType !== 'income') return false;
-    return typePeriodTx.length > 0 || allTransactions.some((t) => t.type === 'income');
-  }, [txType, typePeriodTx, allTransactions]);
+    return typePeriodTx.length > 0;
+  }, [txType, typePeriodTx]);
 
   // Period buckets (Stage 7: day / week / month / year)
   const periodBuckets = useMemo(
@@ -359,7 +358,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
             </button>
           </div>
 
-          {/* Interactive Period Button (replaces static "За период в календаре") + All-Time total */}
+          {/* Period-strict summary cards: interactive period selector + share/count for selected period */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -370,17 +369,44 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                 <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{periodLabel}</span>
               </div>
-              <div className="font-black text-sm sm:text-base tabular-nums mt-1 truncate">
+              <div
+                data-testid="drill-period-total"
+                className="font-black text-sm sm:text-base tabular-nums mt-1 truncate"
+              >
                 {formatMoney(drillData.periodTotalUAH * anim.ease, lang, displayCurrency, rates, false)}
               </div>
             </button>
 
             <div className="app-subsurface p-2.5 min-w-0">
               <div className="text-[11px] font-extrabold text-muted truncate">
-                {pickLang(lang, 'All time', 'За всё время', 'За весь час')}
+                {pickLang(lang, 'In selected period', 'За выбранный период', 'За обраний період')}
               </div>
-              <div className="font-black text-sm sm:text-base tabular-nums mt-1 truncate">
-                {formatMoney(drillData.allTimeTotalUAH * anim.ease, lang, displayCurrency, rates, false)}
+              <div
+                data-testid="drill-period-meta"
+                className="font-black text-sm sm:text-base tabular-nums mt-1 truncate"
+              >
+                {(() => {
+                  const n = drillData.entryCount;
+                  const mod10 = n % 10;
+                  const mod100 = n % 100;
+                  const unit =
+                    lang === 'en'
+                      ? n === 1
+                        ? 'item'
+                        : 'items'
+                      : lang === 'uk'
+                        ? mod10 === 1 && mod100 !== 11
+                          ? 'запис'
+                          : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+                            ? 'записи'
+                            : 'записів'
+                        : mod10 === 1 && mod100 !== 11
+                          ? 'запись'
+                          : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+                            ? 'записи'
+                            : 'записей';
+                  return `${n} ${unit} · ${Math.round(drillData.periodSharePct)}%`;
+                })()}
               </div>
             </div>
           </div>
@@ -492,10 +518,18 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       </text>
                     ))}
 
-                    {series.map((s) => {
+                    {series.map((s, sIdx) => {
                       const isFocused = drill.focus === s.id;
                       const isDimmed = Boolean(drill.focus && !isFocused);
-                      const pts = s.values.map((v, i) => ({ x: xFor(i), y: yFor(v), valUAH: v }));
+                      const singleBucketSpread =
+                        months.length === 1 && series.length > 1
+                          ? (sIdx - (series.length - 1) / 2) * Math.min(34, plotW / Math.max(2, series.length + 1))
+                          : 0;
+                      const pts = s.values.map((v, i) => ({
+                        x: xFor(i) + singleBucketSpread,
+                        y: yFor(v),
+                        valUAH: v,
+                      }));
                       const pathD = buildSmoothLinePath(pts, baseY);
                       const areaD =
                         pts.length >= 2
@@ -509,6 +543,29 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                           key={s.id}
                           style={{ opacity: isDimmed ? 0.16 : 1, transition: 'opacity 0.25s ease' }}
                         >
+                          {pts.length === 1 && pts[0].valUAH > 0 && (
+                            <>
+                              <line
+                                x1={pts[0].x}
+                                y1={baseY}
+                                x2={pts[0].x}
+                                y2={baseY - (baseY - pts[0].y) * anim.ease}
+                                stroke={s.color}
+                                strokeOpacity={dTheme.haloOpacity}
+                                strokeWidth={11}
+                                strokeLinecap="round"
+                              />
+                              <line
+                                x1={pts[0].x}
+                                y1={baseY}
+                                x2={pts[0].x}
+                                y2={baseY - (baseY - pts[0].y) * anim.ease}
+                                stroke={s.color}
+                                strokeWidth={isFocused ? 5.2 : 4}
+                                strokeLinecap="round"
+                              />
+                            </>
+                          )}
                           {areaD && (!drill.focus || isFocused) && (
                             <path
                               d={areaD}
@@ -517,41 +574,47 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                             />
                           )}
                           {/* Soft luminous underlay ribbon */}
-                          <path
-                            d={pathD}
-                            fill="none"
-                            stroke={s.color}
-                            strokeOpacity={dTheme.haloOpacity}
-                            strokeWidth={isFocused ? 9.5 : 7.2}
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            pathLength={1000}
-                            strokeDasharray={1000}
-                            strokeDashoffset={1000 * (1 - anim.ease)}
-                          />
+                          {pts.length >= 2 && (
+                            <path
+                              d={pathD}
+                              fill="none"
+                              stroke={s.color}
+                              strokeOpacity={dTheme.haloOpacity}
+                              strokeWidth={isFocused ? 9.5 : 7.2}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              pathLength={1000}
+                              strokeDasharray={1000}
+                              strokeDashoffset={1000 * (1 - anim.ease)}
+                            />
+                          )}
                           {/* Crisp primary curve */}
-                          <path
-                            d={pathD}
-                            fill="none"
-                            stroke={s.color}
-                            strokeWidth={isFocused ? dTheme.strokeWidth + 0.7 : dTheme.strokeWidth}
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            pathLength={1000}
-                            strokeDasharray={1000}
-                            strokeDashoffset={1000 * (1 - anim.ease)}
-                          />
+                          {pts.length >= 2 && (
+                            <path
+                              d={pathD}
+                              fill="none"
+                              stroke={s.color}
+                              strokeWidth={isFocused ? dTheme.strokeWidth + 0.7 : dTheme.strokeWidth}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              pathLength={1000}
+                              strokeDasharray={1000}
+                              strokeDashoffset={1000 * (1 - anim.ease)}
+                            />
+                          )}
                           {pts.map((pt, pIdx) => {
                             const dispVal = fromUAH(pt.valUAH, displayCurrency, rates);
                             const dotOpacity =
                               pts.length <= 1 || anim.raw >= (pIdx / pts.length) * 0.75 ? 1 : 0;
                             const isPeak = peakVal > 0 && pt.valUAH === peakVal;
+                            const dotY =
+                              pts.length === 1 ? baseY - (baseY - pt.y) * anim.ease : pt.y;
                             return (
                               <g key={pIdx} style={{ opacity: dotOpacity, transition: 'opacity 0.18s ease' }}>
                                 {pt.valUAH > 0 && (
                                   <circle
                                     cx={pt.x}
-                                    cy={pt.y}
+                                    cy={dotY}
                                     r={isPeak ? 8.5 : 6.2}
                                     fill={s.color}
                                     fillOpacity={isPeak ? 0.26 : 0.14}
@@ -559,7 +622,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                                 )}
                                 <circle
                                   cx={pt.x}
-                                  cy={pt.y}
+                                  cy={dotY}
                                   r={isPeak ? 4.8 : isFocused ? 4.2 : 3.5}
                                   fill={dTheme.dotCore}
                                   stroke={s.color}
@@ -568,7 +631,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                                 {showChartNumbers && pt.valUAH > 0 && !isDimmed && (
                                   <text
                                     x={pt.x}
-                                    y={Math.max(12, pt.y - 10)}
+                                    y={Math.max(12, dotY - 10)}
                                     textAnchor="middle"
                                     fill="currentColor"
                                     fontSize="9.5"

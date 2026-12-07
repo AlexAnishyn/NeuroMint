@@ -15,10 +15,19 @@ export interface ForecastMetricCard {
   helpBody: string;
 }
 
+export interface ForecastPeriodContext {
+  isAllTime?: boolean;
+  rangeStart?: string | null;
+  rangeEnd?: string | null;
+  periodLabel?: string;
+}
+
 export interface ForecastVisualModel {
   monthLabel: string;
   isCurrent: boolean;
   isFuture: boolean;
+  isAllTime: boolean;
+  isCustomRange: boolean;
   elapsedDays: number;
   totalDays: number;
   daysLeft: number;
@@ -39,6 +48,24 @@ export function monthDim(year: number, month0: number): number {
 export function shiftMonth(year: number, month0: number, delta: number): { year: number; month: number } {
   const d = new Date(year, month0 + delta, 1);
   return { year: d.getFullYear(), month: d.getMonth() };
+}
+
+function parseIsoUtc(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Date.UTC(y || 2026, (m || 1) - 1, d || 1);
+}
+
+function shiftIsoDays(iso: string, deltaDays: number): string {
+  const dt = new Date(parseIsoUtc(iso) + deltaDays * 86400000);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function diffIsoDaysInclusive(startIso: string, endIso: string): number {
+  const diff = Math.round((parseIsoUtc(endIso) - parseIsoUtc(startIso)) / 86400000);
+  return Math.max(1, diff + 1);
 }
 
 export function getPlanMonth(
@@ -82,6 +109,23 @@ export function planMonthStats(
     }
   });
   return { inc, exp, byCat };
+}
+
+function rangeStats(
+  transactions: Transaction[],
+  startIso: string,
+  endIso: string,
+  rates: ExchangeRates
+): { inc: number; exp: number } {
+  let inc = 0;
+  let exp = 0;
+  transactions.forEach((tx) => {
+    if (!tx.date || tx.date < startIso || tx.date > endIso) return;
+    const u = txAmountUAH(tx, rates);
+    if (tx.type === 'income') inc += u;
+    else exp += u;
+  });
+  return { inc, exp };
 }
 
 export function allTimeNetUAH(transactions: Transaction[], rates: ExchangeRates): number {
@@ -131,59 +175,152 @@ export function buildForecastVisualModel(
   lang: LangCode,
   displayCurrency: CurrencyCode,
   rates: ExchangeRates,
-  now = new Date()
+  now = new Date(),
+  context?: ForecastPeriodContext
 ): ForecastVisualModel {
   const dict = I18N[lang] || I18N.ru;
-  const monthLabel = `${dict.months[month0]} ${year}`;
-  const totalDays = monthDim(year, month0);
-  const isCurrent = year === now.getFullYear() && month0 === now.getMonth();
-  const isFuture = year > now.getFullYear() || (year === now.getFullYear() && month0 > now.getMonth());
+  const isAllTime = Boolean(context?.isAllTime);
+  const hasRange = Boolean(!isAllTime && context?.rangeStart && context?.rangeEnd);
+  const fmt = (u: number, plus = false) => formatMoney(u, lang, displayCurrency, rates, plus);
 
-  const stats = planMonthStats(transactions, year, month0, rates);
-  const prevM = shiftMonth(year, month0, -1);
-  const prev = planMonthStats(transactions, prevM.year, prevM.month, rates);
-
-  const today = now.getDate();
-  const elapsedDays = isFuture ? 0 : isCurrent ? Math.min(totalDays, today) : totalDays;
-  const futureDays = isCurrent ? Math.max(0, totalDays - elapsedDays) : 0;
-  const daysLeft = isCurrent ? Math.max(1, totalDays - today + 1) : isFuture ? totalDays : 0;
-
-  const netNow = stats.inc - stats.exp;
-  const avgDailyExpUAH = elapsedDays > 0 ? stats.exp / elapsedDays : 0;
-  const projectedExpUAH = isFuture ? 0 : isCurrent ? stats.exp + avgDailyExpUAH * futureDays : stats.exp;
-  const projectedNetUAH = isFuture ? stats.inc : isCurrent ? stats.inc - projectedExpUAH : netNow;
-  const safeDailyUAH = isCurrent && netNow > 0 ? netNow / daysLeft : 0;
-
+  let monthLabel = `${dict.months[month0]} ${year}`;
+  let totalDays = monthDim(year, month0);
+  let isCurrent = year === now.getFullYear() && month0 === now.getMonth();
+  let isFuture = year > now.getFullYear() || (year === now.getFullYear() && month0 > now.getMonth());
+  let elapsedDays = 0;
+  let daysLeft = 0;
+  let incomeUAH = 0;
+  let expenseUAH = 0;
+  let projectedExpUAH = 0;
+  let projectedNetUAH = 0;
+  let safeDailyUAH = 0;
+  let avgDailyExpUAH = 0;
   let cmpPct: number | null = null;
-  const cmpBase = isCurrent ? projectedExpUAH : stats.exp;
-  if (prev.exp > 0 && !isFuture) {
-    cmpPct = ((cmpBase - prev.exp) / prev.exp) * 100;
+  let reserveActive = false;
+
+  if (isAllTime) {
+    monthLabel = context?.periodLabel || pickLang(lang, 'All time', 'Всё время', 'Весь час');
+    isCurrent = false;
+    isFuture = false;
+    let minDate = '';
+    let maxDate = '';
+    const expByMonth = new Map<string, number>();
+
+    transactions.forEach((tx) => {
+      const u = txAmountUAH(tx, rates);
+      if (tx.type === 'income') {
+        incomeUAH += u;
+      } else {
+        expenseUAH += u;
+        if (tx.date && /^\d{4}-\d{2}/.test(tx.date)) {
+          const ym = tx.date.slice(0, 7);
+          expByMonth.set(ym, (expByMonth.get(ym) || 0) + u);
+        }
+      }
+      if (tx.date && /^\d{4}-\d{2}-\d{2}$/.test(tx.date)) {
+        if (!minDate || tx.date < minDate) minDate = tx.date;
+        if (!maxDate || tx.date > maxDate) maxDate = tx.date;
+      }
+    });
+
+    totalDays = minDate && maxDate ? diffIsoDaysInclusive(minDate, maxDate) : 1;
+    elapsedDays = totalDays;
+    daysLeft = 30;
+    const netNow = incomeUAH - expenseUAH;
+    projectedExpUAH = expenseUAH;
+    projectedNetUAH = netNow;
+    avgDailyExpUAH = expenseUAH / totalDays;
+    safeDailyUAH = netNow > 0 ? netNow / 30 : 0;
+    reserveActive = true;
+
+    const sortedMonths = Array.from(expByMonth.keys()).sort();
+    if (sortedMonths.length >= 2) {
+      const latestKey = sortedMonths[sortedMonths.length - 1];
+      const latestExp = expByMonth.get(latestKey) || 0;
+      const prevKeys = sortedMonths.slice(0, -1);
+      const prevAvg =
+        prevKeys.reduce((acc, k) => acc + (expByMonth.get(k) || 0), 0) / prevKeys.length;
+      if (prevAvg > 0) {
+        cmpPct = ((latestExp - prevAvg) / prevAvg) * 100;
+      }
+    }
+  } else if (hasRange && context?.rangeStart && context?.rangeEnd) {
+    const startIso = context.rangeStart;
+    const endIso = context.rangeEnd;
+    monthLabel =
+      context.periodLabel || (startIso === endIso ? startIso : `${startIso} — ${endIso}`);
+    isCurrent = false;
+    isFuture = false;
+
+    const stats = rangeStats(transactions, startIso, endIso, rates);
+    incomeUAH = stats.inc;
+    expenseUAH = stats.exp;
+    totalDays = diffIsoDaysInclusive(startIso, endIso);
+    elapsedDays = totalDays;
+    daysLeft = 0;
+
+    const netNow = incomeUAH - expenseUAH;
+    projectedExpUAH = expenseUAH;
+    projectedNetUAH = netNow;
+    avgDailyExpUAH = expenseUAH / totalDays;
+    safeDailyUAH = netNow > 0 ? netNow / totalDays : 0;
+    reserveActive = true;
+
+    const prevEnd = shiftIsoDays(startIso, -1);
+    const prevStart = shiftIsoDays(startIso, -totalDays);
+    const prevStats = rangeStats(transactions, prevStart, prevEnd, rates);
+    if (prevStats.exp > 0) {
+      cmpPct = ((expenseUAH - prevStats.exp) / prevStats.exp) * 100;
+    }
+  } else {
+    const stats = planMonthStats(transactions, year, month0, rates);
+    const prevM = shiftMonth(year, month0, -1);
+    const prev = planMonthStats(transactions, prevM.year, prevM.month, rates);
+
+    incomeUAH = stats.inc;
+    expenseUAH = stats.exp;
+    const today = now.getDate();
+    elapsedDays = isFuture ? 0 : isCurrent ? Math.min(totalDays, today) : totalDays;
+    const futureDays = isCurrent ? Math.max(0, totalDays - elapsedDays) : 0;
+    daysLeft = isCurrent ? Math.max(1, totalDays - today + 1) : isFuture ? totalDays : 0;
+
+    const netNow = stats.inc - stats.exp;
+    avgDailyExpUAH = elapsedDays > 0 ? stats.exp / elapsedDays : 0;
+    projectedExpUAH = isFuture ? 0 : isCurrent ? stats.exp + avgDailyExpUAH * futureDays : stats.exp;
+    projectedNetUAH = isFuture ? stats.inc : isCurrent ? stats.inc - projectedExpUAH : netNow;
+    safeDailyUAH = isCurrent && netNow > 0 ? netNow / daysLeft : 0;
+    reserveActive = isCurrent;
+
+    const cmpBase = isCurrent ? projectedExpUAH : stats.exp;
+    if (prev.exp > 0 && !isFuture) {
+      cmpPct = ((cmpBase - prev.exp) / prev.exp) * 100;
+    }
   }
 
-  // 1. STATUS (Projected end-of-month balance)
+  // 1. STATUS
   const statusTone: MetricTone = isFuture
     ? 'neutral'
-    : projectedNetUAH > stats.inc * 0.12
+    : projectedNetUAH > incomeUAH * 0.12
       ? 'good'
       : projectedNetUAH >= 0
         ? 'warn'
         : 'danger';
   const statusBar =
-    stats.inc > 0
-      ? Math.max(6, Math.min(100, Math.round((Math.max(0, projectedNetUAH) / stats.inc) * 100)))
+    incomeUAH > 0
+      ? Math.max(6, Math.min(100, Math.round((Math.max(0, projectedNetUAH) / incomeUAH) * 100)))
       : projectedNetUAH >= 0
         ? 50
         : 12;
 
-  // 2. RESERVE (Safe daily spending room)
-  const reserveTone: MetricTone = !isCurrent
+  // 2. RESERVE
+  const reserveTone: MetricTone = !reserveActive
     ? 'neutral'
     : safeDailyUAH <= 0
       ? 'danger'
       : safeDailyUAH >= avgDailyExpUAH * 1.15
         ? 'good'
         : 'warn';
-  const reserveBar = !isCurrent
+  const reserveBar = !reserveActive
     ? 0
     : safeDailyUAH <= 0
       ? 6
@@ -191,10 +328,10 @@ export function buildForecastVisualModel(
         ? Math.max(10, Math.min(100, Math.round((safeDailyUAH / (avgDailyExpUAH * 1.6)) * 100)))
         : 100;
 
-  // 3. PACE (Average daily spending)
-  const paceTone: MetricTone = isFuture || stats.exp <= 0
+  // 3. PACE
+  const paceTone: MetricTone = isFuture || expenseUAH <= 0
     ? 'neutral'
-    : isCurrent
+    : reserveActive
       ? safeDailyUAH <= 0
         ? 'danger'
         : avgDailyExpUAH <= safeDailyUAH * 0.85
@@ -202,15 +339,23 @@ export function buildForecastVisualModel(
           : avgDailyExpUAH <= safeDailyUAH * 1.1
             ? 'warn'
             : 'danger'
-      : stats.inc > 0 && stats.exp <= stats.inc * 0.85
+      : incomeUAH > 0 && expenseUAH <= incomeUAH * 0.85
         ? 'good'
-        : stats.exp <= stats.inc
+        : expenseUAH <= incomeUAH
           ? 'warn'
           : 'danger';
-  const paceCap = isCurrent && safeDailyUAH > 0 ? safeDailyUAH : stats.inc > 0 ? stats.inc / totalDays : Math.max(avgDailyExpUAH, 1);
-  const paceBar = avgDailyExpUAH <= 0 ? 0 : Math.max(8, Math.min(100, Math.round((avgDailyExpUAH / Math.max(paceCap, 1)) * 100)));
+  const paceCap =
+    reserveActive && safeDailyUAH > 0
+      ? safeDailyUAH
+      : incomeUAH > 0
+        ? incomeUAH / Math.max(1, totalDays)
+        : Math.max(avgDailyExpUAH, 1);
+  const paceBar =
+    avgDailyExpUAH <= 0
+      ? 0
+      : Math.max(8, Math.min(100, Math.round((avgDailyExpUAH / Math.max(paceCap, 1)) * 100)));
 
-  // 4. DEVIATION (Comparison vs previous month)
+  // 4. DEVIATION
   const devTone: MetricTone =
     cmpPct === null
       ? 'neutral'
@@ -224,46 +369,283 @@ export function buildForecastVisualModel(
       ? 0
       : Math.max(10, Math.min(100, Math.round(50 + Math.max(-50, Math.min(50, cmpPct * 0.8)))));
 
-  const fmt = (u: number, plus = false) => formatMoney(u, lang, displayCurrency, rates, plus);
+  // Personalized 1-sentence statements using exact user metrics
+  const statusHelpBody = isAllTime
+    ? projectedNetUAH >= 0
+      ? pickLang(
+          lang,
+          `Across all time, your net remaining balance is ${fmt(projectedNetUAH, false)}.`,
+          `За всё время у вас накопился чистый остаток ${fmt(projectedNetUAH, false)}.`,
+          `За весь час у вас накопичився чистий залишок ${fmt(projectedNetUAH, false)}.`
+        )
+      : pickLang(
+          lang,
+          `Across all time, your expenses exceed income by ${fmt(Math.abs(projectedNetUAH), false)}.`,
+          `За всё время ваши расходы превысили доходы на ${fmt(Math.abs(projectedNetUAH), false)}.`,
+          `За весь час ваші витрати перевищили доходи на ${fmt(Math.abs(projectedNetUAH), false)}.`
+        )
+    : hasRange
+      ? projectedNetUAH >= 0
+        ? pickLang(
+            lang,
+            `For the selected period, you have ${fmt(projectedNetUAH, false)} left over.`,
+            `За выбранный период у вас осталось ${fmt(projectedNetUAH, false)}.`,
+            `За обраний період у вас залишилося ${fmt(projectedNetUAH, false)}.`
+          )
+        : pickLang(
+            lang,
+            `For the selected period, your expenses exceeded income by ${fmt(Math.abs(projectedNetUAH), false)}.`,
+            `За выбранный период ваши расходы превысили доходы на ${fmt(Math.abs(projectedNetUAH), false)}.`,
+            `За обраний період ваші витрати перевищили доходи на ${fmt(Math.abs(projectedNetUAH), false)}.`
+          )
+      : isFuture
+        ? pickLang(
+            lang,
+            'This month has not started yet — your forecast will appear as soon as you add transactions.',
+            'Этот месяц ещё не начался — прогноз появится после первых операций.',
+            'Цей місяць ще не почався — прогноз з’явиться після перших операцій.'
+          )
+        : isCurrent
+          ? projectedNetUAH >= 0
+            ? pickLang(
+                lang,
+                `You will likely have ${fmt(projectedNetUAH, false)} left by the end of the month at your current spending pace.`,
+                `Вероятно, у вас останется ${fmt(projectedNetUAH, false)} к концу месяца при текущем ритме трат.`,
+                `Ймовірно, у вас залишиться ${fmt(projectedNetUAH, false)} до кінця місяця за поточного ритму витрат.`
+              )
+            : pickLang(
+                lang,
+                `At your current spending pace, you may end the month ${fmt(Math.abs(projectedNetUAH), false)} in the red.`,
+                `При текущем ритме трат к концу месяца возможен минус ${fmt(Math.abs(projectedNetUAH), false)}.`,
+                `За поточного ритму витрат до кінця місяця можливий мінус ${fmt(Math.abs(projectedNetUAH), false)}.`
+              )
+          : projectedNetUAH >= 0
+            ? pickLang(
+                lang,
+                `You finished this month with ${fmt(projectedNetUAH, false)} left over.`,
+                `По итогам этого месяца у вас осталось ${fmt(projectedNetUAH, false)}.`,
+                `За підсумками цього місяця у вас залишилося ${fmt(projectedNetUAH, false)}.`
+              )
+            : pickLang(
+                lang,
+                `In this month, your expenses exceeded income by ${fmt(Math.abs(projectedNetUAH), false)}.`,
+                `В этом месяце ваши расходы превысили доходы на ${fmt(Math.abs(projectedNetUAH), false)}.`,
+                `У цьому місяці ваші витрати перевищили доходи на ${fmt(Math.abs(projectedNetUAH), false)}.`
+              );
+
+  const reserveHelpBody = isAllTime
+    ? safeDailyUAH > 0
+      ? pickLang(
+          lang,
+          `${fmt(safeDailyUAH, false)} can be spent safely every day over a 30-day month from your all-time surplus without going negative.`,
+          `${fmt(safeDailyUAH, false)} можно спокойно тратить каждый день в течение месяца из накопленного остатка, чтобы не уйти в минус.`,
+          `${fmt(safeDailyUAH, false)} можна спокійно витрачати щодня протягом місяця з накопиченого залишку, щоб не піти в мінус.`
+        )
+      : pickLang(
+          lang,
+          'You currently have no daily reserve left across all time because expenses exceed income.',
+          'Свободного дневного запаса за всё время сейчас нет — расходы уже перекрыли доходы.',
+          'Вільного денного запасу за весь час зараз немає — витрати вже перекрили доходи.'
+        )
+    : hasRange
+      ? safeDailyUAH > 0
+        ? pickLang(
+            lang,
+            `${fmt(safeDailyUAH, false)} per day was your safe spending reserve across this period.`,
+            `${fmt(safeDailyUAH, false)} в день — ваш свободный запас за выбранный период без ухода в минус.`,
+            `${fmt(safeDailyUAH, false)} на день — ваш вільний запас за обраний період без виходу в мінус.`
+          )
+        : pickLang(
+            lang,
+            'No daily spending reserve remained in the selected period.',
+            'За выбранный период свободного запаса не осталось — расходы превысили доходы.',
+            'За обраний період вільного запасу не залишилося — витрати перевищили доходи.'
+          )
+      : isCurrent
+        ? safeDailyUAH > 0
+          ? pickLang(
+              lang,
+              `${fmt(safeDailyUAH, false)} can be spent safely every day until the end of the month without going negative.`,
+              `${fmt(safeDailyUAH, false)} можно спокойно тратить каждый день до конца месяца, чтобы не уйти в минус.`,
+              `${fmt(safeDailyUAH, false)} можна спокійно витрачати щодня до кінця місяця, щоб не піти в мінус.`
+            )
+          : pickLang(
+              lang,
+              'Your safe daily reserve for this month is already used up — any new spending will put the month in the red.',
+              'Дневной запас на этот месяц уже исчерпан — новые траты уведут бюджет в минус.',
+              'Денний запас на цей місяць уже вичерпано — нові витрати заведуть бюджет у мінус.'
+            )
+        : pickLang(
+            lang,
+            'Daily spending reserve is available only for the current month or an active period.',
+            'Дневной запас рассчитывается для текущего месяца или активного периода.',
+            'Денний запас розраховується для поточного місяця або активного періоду.'
+          );
+
+  const paceHelpBody =
+    avgDailyExpUAH <= 0
+      ? pickLang(
+          lang,
+          `You have spent ${fmt(0, false)} per day in this period so far.`,
+          `За выбранный период расходов пока нет — ваш темп составляет ${fmt(0, false)} в день.`,
+          `За обраний період витрат поки немає — ваш темп становить ${fmt(0, false)} на день.`
+        )
+      : isAllTime
+        ? pickLang(
+            lang,
+            `Across all time, you spend an average of ${fmt(avgDailyExpUAH, false)} every day.`,
+            `За всё время вы тратите в среднем ${fmt(avgDailyExpUAH, false)} каждый день.`,
+            `За весь час ви витрачаєте в середньому ${fmt(avgDailyExpUAH, false)} щодня.`
+          )
+        : hasRange
+          ? totalDays === 1
+            ? pickLang(
+                lang,
+                `On this day, you spent ${fmt(avgDailyExpUAH, false)}.`,
+                `За этот день вы потратили ${fmt(avgDailyExpUAH, false)}.`,
+                `За цей день ви витратили ${fmt(avgDailyExpUAH, false)}.`
+              )
+            : pickLang(
+                lang,
+                `During the selected period, you spent an average of ${fmt(avgDailyExpUAH, false)} per day.`,
+                `За выбранный период вы тратили в среднем ${fmt(avgDailyExpUAH, false)} в день.`,
+                `За обраний період ви витрачали в середньому ${fmt(avgDailyExpUAH, false)} на день.`
+              )
+          : isCurrent
+            ? pickLang(
+                lang,
+                `Right now you are spending an average of ${fmt(avgDailyExpUAH, false)} every day.`,
+                `Сейчас вы тратите в среднем ${fmt(avgDailyExpUAH, false)} каждый день.`,
+                `Зараз ви витрачаєте в середньому ${fmt(avgDailyExpUAH, false)} щодня.`
+              )
+            : pickLang(
+                lang,
+                `In this month, you spent an average of ${fmt(avgDailyExpUAH, false)} per day.`,
+                `В этом месяце вы тратили в среднем ${fmt(avgDailyExpUAH, false)} в день.`,
+                `У цьому місяці ви витрачали в середньому ${fmt(avgDailyExpUAH, false)} на день.`
+              );
+
+  const absCmp = cmpPct !== null ? Math.abs(Math.round(cmpPct)) : 0;
+  const deviationHelpBody =
+    cmpPct === null
+      ? isAllTime
+        ? pickLang(
+            lang,
+            'You need at least two months with expenses to compare your spending trend.',
+            'Пока недостаточно месяцев с тратами, чтобы сравнить динамику ваших расходов.',
+            'Поки недостатньо місяців із витратами, щоб порівняти динаміку ваших витрат.'
+          )
+        : pickLang(
+            lang,
+            'There are no expenses in the previous period to compare against yet.',
+            'За прошлый период нет данных о тратах, поэтому сравнить расходы пока нельзя.',
+            'За минулий період немає даних про витрати, тому порівняти витрати поки неможливо.'
+          )
+      : absCmp < 1
+        ? isAllTime
+          ? pickLang(
+              lang,
+              'Your latest month spending matches your all-time monthly average.',
+              'В последнем месяце вы тратите примерно столько же, сколько в среднем за всё время.',
+              'В останньому місяці ви витрачаєте приблизно стільки ж, скільки в середньому за весь час.'
+            )
+          : hasRange
+            ? pickLang(
+                lang,
+                'Your spending for this period matches the previous period of the same length.',
+                'За этот период вы тратите примерно столько же, сколько за предыдущий такой же отрезок.',
+                'За цей період ви витрачаєте приблизно стільки ж, скільки за попередній такий самий відрізок.'
+              )
+            : pickLang(
+                lang,
+                'You are spending about the same amount as last month.',
+                'Вы тратите примерно столько же, сколько и в прошлом месяце.',
+                'Ви витрачаєте приблизно стільки ж, скільки й минулого місяця.'
+              )
+        : cmpPct > 0
+          ? isAllTime
+            ? pickLang(
+                lang,
+                `In the latest month, you spent ${absCmp}% more than your all-time monthly average.`,
+                `В последнем месяце вы тратите на ${absCmp}% больше своего среднего уровня за всё время.`,
+                `В останньому місяці ви витрачаєте на ${absCmp}% більше від свого середнього рівня за весь час.`
+              )
+            : hasRange
+              ? pickLang(
+                  lang,
+                  `In this period, you spent ${absCmp}% more than in the previous period of the same length.`,
+                  `За выбранный период вы тратите на ${absCmp}% больше, чем за предыдущий такой же отрезок.`,
+                  `За обраний період ви витрачаєте на ${absCmp}% більше, ніж за попередній такий самий відрізок.`
+                )
+              : pickLang(
+                  lang,
+                  `You are spending ${absCmp}% more than last month.`,
+                  `Вы тратите на ${absCmp}% больше, чем в прошлом месяце.`,
+                  `Ви витрачаєте на ${absCmp}% більше, ніж минулого місяця.`
+                )
+          : isAllTime
+            ? pickLang(
+                lang,
+                `In the latest month, you spent ${absCmp}% less than your all-time monthly average.`,
+                `В последнем месяце вы тратите на ${absCmp}% меньше своего среднего уровня за всё время.`,
+                `В останньому місяці ви витрачаєте на ${absCmp}% менше від свого середнього рівня за весь час.`
+              )
+            : hasRange
+              ? pickLang(
+                  lang,
+                  `In this period, you spent ${absCmp}% less than in the previous period of the same length.`,
+                  `За выбранный период вы тратите на ${absCmp}% меньше, чем за предыдущий такой же отрезок.`,
+                  `За обраний період ви витрачаєте на ${absCmp}% менше, ніж за попередній такий самий відрізок.`
+                )
+              : pickLang(
+                  lang,
+                  `You are spending ${absCmp}% less than last month.`,
+                  `Вы тратите на ${absCmp}% меньше, чем в прошлом месяце.`,
+                  `Ви витрачаєте на ${absCmp}% менше, ніж минулого місяця.`
+                );
 
   const metrics: ForecastMetricCard[] = [
     {
       id: 'status',
       label: pickLang(lang, 'Status', 'Статус', 'Статус'),
       valueText: isFuture ? '—' : fmt(projectedNetUAH, true),
-      shortNote: isFuture
-        ? pickLang(lang, 'Month not started', 'Месяц ещё не начался', 'Місяць ще не почався')
-        : isCurrent
-          ? pickLang(lang, `By day ${totalDays}`, `К ${totalDays} числу`, `До ${totalDays} числа`)
-          : pickLang(lang, 'Month closed', 'Итог месяца', 'Підсумок місяця'),
+      shortNote: isAllTime
+        ? pickLang(lang, 'All-time net', 'Итог за всё время', 'Підсумок за весь час')
+        : hasRange
+          ? pickLang(lang, 'Period net', 'Итог периода', 'Підсумок періоду')
+          : isFuture
+            ? pickLang(lang, 'Month not started', 'Месяц ещё не начался', 'Місяць ще не почався')
+            : isCurrent
+              ? pickLang(lang, `By day ${totalDays}`, `К ${totalDays} числу`, `До ${totalDays} числа`)
+              : pickLang(lang, 'Month closed', 'Итог месяца', 'Підсумок місяця'),
       tone: statusTone,
       barPct: statusBar,
-      helpTitle: pickLang(lang, 'What is Status?', 'Что такое «Статус»?', 'Що таке «Статус»?'),
-      helpBody: pickLang(
-        lang,
-        'You will likely have this amount left by month-end at your current pace. Helps you see early if your budget holds or if you should slow down.',
-        'Вероятно, у вас останется эта сумма к концу месяца при текущем ритме трат. Помогает заранее понять, хватит ли денег или пора притормозить.',
-        'Імовірно, у вас залишиться ця сума до кінця місяця за поточного ритму витрат. Допомагає заздалегідь зрозуміти, чи вистачить коштів, чи варто пригальмувати.'
-      ),
+      helpTitle: pickLang(lang, 'Status', 'Статус', 'Статус'),
+      helpBody: statusHelpBody,
     },
     {
       id: 'reserve',
       label: pickLang(lang, 'Reserve', 'Запас', 'Запас'),
-      valueText: isCurrent ? `${fmt(safeDailyUAH, false)}/${pickLang(lang, 'd', 'дн', 'дн')}` : '—',
-      shortNote: isCurrent
+      valueText: reserveActive
+        ? `${fmt(safeDailyUAH, false)}/${pickLang(lang, 'd', 'дн', 'дн')}`
+        : '—',
+      shortNote: isAllTime
         ? safeDailyUAH > 0
-          ? pickLang(lang, `${daysLeft}d left`, `Ещё ${daysLeft} дн.`, `Ще ${daysLeft} дн.`)
+          ? pickLang(lang, '30-day cushion', 'На 30 дней вперёд', 'На 30 днів уперед')
           : pickLang(lang, 'No room left', 'Запас исчерпан', 'Запас вичерпано')
-        : pickLang(lang, 'Current month only', 'Для текущего месяца', 'Для поточного місяця'),
+        : hasRange
+          ? safeDailyUAH > 0
+            ? pickLang(lang, `Across ${totalDays}d`, `За ${totalDays} дн.`, `За ${totalDays} дн.`)
+            : pickLang(lang, 'No room left', 'Запас исчерпан', 'Запас вичерпано')
+          : isCurrent
+            ? safeDailyUAH > 0
+              ? pickLang(lang, `${daysLeft}d left`, `Ещё ${daysLeft} дн.`, `Ще ${daysLeft} дн.`)
+              : pickLang(lang, 'No room left', 'Запас исчерпан', 'Запас вичерпано')
+            : pickLang(lang, 'Current month only', 'Для текущего месяца', 'Для поточного місяця'),
       tone: reserveTone,
       barPct: reserveBar,
-      helpTitle: pickLang(lang, 'What is Reserve?', 'Что такое «Запас»?', 'Що таке «Запас»?'),
-      helpBody: pickLang(
-        lang,
-        'This is what you can safely spend each day for the rest of the month without going negative. A quick daily guide before making purchases.',
-        'Столько можно спокойно тратить каждый день до конца месяца, чтобы не уйти в минус. Удобный дневной ориентир перед покупками.',
-        'Стільки можна спокійно витрачати щодня до кінця місяця, щоб не піти в мінус. Зручний денний орієнтир перед покупками.'
-      ),
+      helpTitle: pickLang(lang, 'Reserve', 'Запас', 'Запас'),
+      helpBody: reserveHelpBody,
     },
     {
       id: 'pace',
@@ -274,13 +656,8 @@ export function buildForecastVisualModel(
         : pickLang(lang, `Over ${elapsedDays}d`, `За ${elapsedDays} дн.`, `За ${elapsedDays} дн.`),
       tone: paceTone,
       barPct: paceBar,
-      helpTitle: pickLang(lang, 'What is Pace?', 'Что такое «Темп»?', 'Що таке «Темп»?'),
-      helpBody: pickLang(
-        lang,
-        'Your average spending per day this month. Compare it with Reserve — staying below means you are steadily saving.',
-        'Ваши средние траты за один день в этом месяце. Сравнивайте с «Запасом» — если темп ниже, вы уверенно экономите.',
-        'Ваші середні витрати за один день цього місяця. Порівнюйте із «Запасом» — якщо темп нижчий, ви впевнено заощаджуєте.'
-      ),
+      helpTitle: pickLang(lang, 'Pace', 'Темп', 'Темп'),
+      helpBody: paceHelpBody,
     },
     {
       id: 'deviation',
@@ -291,21 +668,22 @@ export function buildForecastVisualModel(
           : `${cmpPct > 0 ? '+' : ''}${Math.round(cmpPct)}%`,
       shortNote:
         cmpPct === null
-          ? pickLang(lang, 'No prior month', 'Нет базы сравнения', 'Немає бази порівняння')
-          : Math.abs(Math.round(cmpPct)) < 1
-            ? pickLang(lang, 'On par with last mo', 'На уровне прошлого', 'На рівні минулого')
+          ? pickLang(lang, 'No baseline yet', 'Нет базы сравнения', 'Немає бази порівняння')
+          : absCmp < 1
+            ? isAllTime
+              ? pickLang(lang, 'On par with avg', 'На уровне среднего', 'На рівні середнього')
+              : pickLang(lang, 'On par with prior', 'На уровне прошлого', 'На рівні минулого')
             : cmpPct > 0
-              ? pickLang(lang, 'Above last month', 'Выше прошлого мес.', 'Вище минулого міс.')
-              : pickLang(lang, 'Below last month', 'Ниже прошлого мес.', 'Нижче минулого міс.'),
+              ? isAllTime
+                ? pickLang(lang, 'Above avg month', 'Выше среднего мес.', 'Вище середнього міс.')
+                : pickLang(lang, 'Above prior period', 'Выше прошлого пер.', 'Вище минулого пер.')
+              : isAllTime
+                ? pickLang(lang, 'Below avg month', 'Ниже среднего мес.', 'Нижче середнього міс.')
+                : pickLang(lang, 'Below prior period', 'Ниже прошлого пер.', 'Нижче минулого пер.'),
       tone: devTone,
       barPct: devBar,
-      helpTitle: pickLang(lang, 'What is Deviation?', 'Что такое «Отклонение»?', 'Що таке «Відхилення»?'),
-      helpBody: pickLang(
-        lang,
-        'Shows whether you are spending more or less than last month. A negative percentage means you are saving money.',
-        'Показывает, тратите ли вы сейчас больше или меньше, чем в прошлом месяце. Отрицательный процент значит, что удаётся сэкономить.',
-        'Показує, чи витрачаєте ви зараз більше чи менше, ніж минулого місяця. Від’ємний відсоток означає, що вдається заощадити.'
-      ),
+      helpTitle: pickLang(lang, 'Deviation', 'Отклонение', 'Відхилення'),
+      helpBody: deviationHelpBody,
     },
   ];
 
@@ -313,11 +691,13 @@ export function buildForecastVisualModel(
     monthLabel,
     isCurrent,
     isFuture,
+    isAllTime,
+    isCustomRange: hasRange,
     elapsedDays,
     totalDays,
     daysLeft,
-    incomeUAH: stats.inc,
-    expenseUAH: stats.exp,
+    incomeUAH,
+    expenseUAH,
     projectedExpUAH,
     projectedNetUAH,
     safeDailyUAH,

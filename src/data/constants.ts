@@ -77,6 +77,7 @@ export interface I18nDict {
   opsTitle: string;
   analyticsTitle: string;
   postersTitle: string;
+  picturesTitle: string;
   netBalance: string;
   incomes: string;
   expenses: string;
@@ -143,6 +144,7 @@ export const I18N: Record<LangCode, I18nDict> = {
     opsTitle: 'Операции',
     analyticsTitle: 'Аналитика',
     postersTitle: 'План',
+    picturesTitle: 'Картинки',
     netBalance: 'Чистый баланс',
     incomes: 'Доходы',
     expenses: 'Расходы',
@@ -207,6 +209,7 @@ export const I18N: Record<LangCode, I18nDict> = {
     opsTitle: 'Transactions',
     analyticsTitle: 'Analytics',
     postersTitle: 'Plan',
+    picturesTitle: 'Art',
     netBalance: 'Net Balance',
     incomes: 'Income',
     expenses: 'Expenses',
@@ -271,6 +274,7 @@ export const I18N: Record<LangCode, I18nDict> = {
     opsTitle: 'Операції',
     analyticsTitle: 'Аналітика',
     postersTitle: 'План',
+    picturesTitle: 'Картинки',
     netBalance: 'Чистий баланс',
     incomes: 'Доходи',
     expenses: 'Витрати',

@@ -15,10 +15,12 @@ export interface OperationsTabProps {
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
   onDeleteTransactions: (ids: string[]) => void;
+  periodKey?: string;
 }
 
 const LONG_PRESS_MS = 400;
 const MOVE_CANCEL_PX = 8;
+const OPS_PAGE_SIZE = 20;
 
 export const OperationsTab = React.memo(function OperationsTab({
   lang,
@@ -31,9 +33,11 @@ export const OperationsTab = React.memo(function OperationsTab({
   onEditTransaction,
   onDeleteTransaction,
   onDeleteTransactions,
+  periodKey,
 }: OperationsTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [visibleCount, setVisibleCount] = useState<number>(OPS_PAGE_SIZE);
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef<string | null>(null);
@@ -44,14 +48,19 @@ export const OperationsTab = React.memo(function OperationsTab({
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
   }, [transactions, filter]);
 
+  const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
+  const remainingCount = Math.max(0, visible.length - pagedVisible.length);
+  const nextBatchCount = Math.min(OPS_PAGE_SIZE, remainingCount);
+
   const visibleIds = useMemo(() => visible.map((tx) => tx.id), [visible]);
   const selectionMode = selectedIds.size > 0;
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
 
-  // Clear selection when filter changes
+  // Reset pagination and selection when filter or calendar period changes
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [filter]);
+    setVisibleCount(OPS_PAGE_SIZE);
+  }, [filter, periodKey]);
 
   // Prune any selected IDs that are no longer visible
   useEffect(() => {
@@ -158,14 +167,14 @@ export const OperationsTab = React.memo(function OperationsTab({
 
   const grouped = useMemo(() => {
     const map = new Map<string, Transaction[]>();
-    visible.forEach((tx) => {
+    pagedVisible.forEach((tx) => {
       const k = tx.date || 'unknown';
       const arr = map.get(k);
       if (arr) arr.push(tx);
       else map.set(k, [tx]);
     });
     return [...map.entries()];
-  }, [visible]);
+  }, [pagedVisible]);
 
   const formatDayHeader = (iso: string): string => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
@@ -258,9 +267,11 @@ export const OperationsTab = React.memo(function OperationsTab({
           </div>
           <div
             data-testid="ops-record-count"
-            className="app-pill text-xs font-extrabold text-muted px-2.5 py-1 border shrink-0"
+            className="app-pill text-xs font-extrabold text-muted px-2.5 py-1 border shrink-0 tabular-nums"
           >
-            {visible.length} {dict.records}
+            {remainingCount > 0
+              ? `${pagedVisible.length} / ${visible.length} ${dict.records}`
+              : `${visible.length} ${dict.records}`}
           </div>
         </div>
       )}
@@ -404,6 +415,34 @@ export const OperationsTab = React.memo(function OperationsTab({
               </div>
             );
           })}
+
+          {remainingCount > 0 && (
+            <div className="pt-1">
+              <button
+                type="button"
+                data-testid="ops-load-more-btn"
+                onClick={() => setVisibleCount((c) => c + OPS_PAGE_SIZE)}
+                className="w-full app-surface py-3 px-4 text-xs sm:text-sm font-black text-indigo-600 dark:text-indigo-300 border border-indigo-500/30 hover:border-indigo-500/60 active:scale-[0.99] transition-all cursor-pointer flex items-center justify-center gap-2"
+              >
+                <span>
+                  {pickLang(
+                    lang,
+                    `Show ${nextBatchCount} more`,
+                    `Показать ещё ${nextBatchCount}`,
+                    `Показати ще ${nextBatchCount}`
+                  )}
+                </span>
+                <span className="text-[11px] font-bold text-muted tabular-nums">
+                  ({pickLang(
+                    lang,
+                    `${remainingCount} left`,
+                    `осталось ${remainingCount}`,
+                    `залишилось ${remainingCount}`
+                  )})
+                </span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

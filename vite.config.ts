@@ -9,21 +9,19 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Strip unused reference screenshots from dist/ and avoid duplicating
+      // images already bundled via ES imports so APK & web installs stay fast.
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'optimize-dist-assets',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          const unusedAistudio = path.resolve(distDir, 'assets/aistudio');
+          if (fs.existsSync(unusedAistudio)) {
+            fs.rmSync(unusedAistudio, {recursive: true, force: true});
           }
         },
       },

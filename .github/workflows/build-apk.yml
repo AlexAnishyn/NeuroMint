@@ -45,19 +45,21 @@ jobs:
           # Copy custom main.dart
           cp main.dart android_shell/lib/main.dart
 
-          # Copy compiled web app into Flutter assets/web
+          # Copy compiled web app into Flutter assets/web (strip unused reference screenshots)
           mkdir -p android_shell/assets/web
           if [ -d "dist" ]; then
             cp -r dist/* android_shell/assets/web/
+            rm -rf android_shell/assets/web/assets/aistudio
           elif [ -f "index.html" ]; then
             cp index.html android_shell/assets/web/index.html
           fi
 
-          # If user placed custom splash image at repo root or public/, ensure it is bundled
-          if [ -f "public/splash-bg.jpg" ]; then
+          # Ensure lightweight splash image is bundled
+          if [ -f "public/assets/splash-bg.jpg" ]; then
+            mkdir -p android_shell/assets/web/assets
+            cp public/assets/splash-bg.jpg android_shell/assets/web/assets/splash-bg.jpg
+          elif [ -f "public/splash-bg.jpg" ]; then
             cp public/splash-bg.jpg android_shell/assets/web/splash-bg.jpg
-          elif [ -f "splash-bg.jpg" ]; then
-            cp splash-bg.jpg android_shell/assets/web/splash-bg.jpg
           fi
 
           cd android_shell
@@ -74,8 +76,8 @@ jobs:
           from PIL import Image
 
           candidates = [
+              "../public/assets/neuromint-logo-bg.jpg",
               "../public/assets/neuromint-logo.png",
-              "../public/assets/aistudio/Gemini_Generated_Image_eheiq3eheiq3ehei_efe43cbe.jpeg",
               "../public/app-icon.png",
           ]
           icon_src = next((p for p in candidates if os.path.exists(p)), None)
@@ -137,7 +139,7 @@ jobs:
               print("Warning: launcher logo source not found; keeping default launcher icon")
           PY
 
-          # Patch Android compileSdk to 37 and disable release lint (avoids AGP lint crash on API 37)
+          # Patch Android compileSdk to 37, disable release lint, and enable fast-install packaging & R8 shrinking
           python3 - <<'PY'
           import os, re
           for gradle_path in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
@@ -147,20 +149,56 @@ jobs:
                   if gradle_path.endswith(".kts"):
                       g = re.sub(
                           r"compileSdk\s*=\s*[^\n]+",
-                          "compileSdk = 37\n\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }",
+                          """compileSdk = 37
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }""",
                           g,
                           count=1,
                       )
+                      if "isMinifyEnabled" not in g:
+                          g = re.sub(
+                              r"(release\s*\{)",
+                              r"\1\n            isMinifyEnabled = true\n            isShrinkResources = true",
+                              g,
+                              count=1,
+                          )
                   else:
                       g = re.sub(
                           r"compileSdk\s+[^\n]+",
-                          "compileSdk 37\n\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }",
+                          """compileSdk 37
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging false
+        }
+    }""",
                           g,
                           count=1,
                       )
+                      if "minifyEnabled" not in g:
+                          g = re.sub(
+                              r"(release\s*\{)",
+                              r"\1\n            minifyEnabled true\n            shrinkResources true",
+                              g,
+                              count=1,
+                          )
                   with open(gradle_path, "w", encoding="utf-8") as f:
                       f.write(g)
-                  print("Patched compileSdk = 37 + disabled release lint in", gradle_path)
+                  print("Patched compileSdk = 37 + fast-install packaging + R8 shrink in", gradle_path)
           PY
 
           # Register every nested directory under assets/web in pubspec.yaml
@@ -207,7 +245,13 @@ jobs:
           if 'android:usesCleartextTraffic="true"' not in xml:
               xml = xml.replace(
                   "<application",
-                  '<application android:usesCleartextTraffic="true"',
+                  '<application android:usesCleartextTraffic="true" android:extractNativeLibs="false"',
+                  1,
+              )
+          elif 'android:extractNativeLibs=' not in xml:
+              xml = xml.replace(
+                  "<application",
+                  '<application android:extractNativeLibs="false"',
                   1,
               )
           with open(manifest_path, "w", encoding="utf-8") as f:
@@ -220,7 +264,7 @@ jobs:
 
       - name: Build release APK
         working-directory: android_shell
-        run: flutter build apk --release
+        run: flutter build apk --release --target-platform=android-arm64,android-arm
 
       - name: Upload NeuroMint APK artifact
         uses: actions/upload-artifact@v4

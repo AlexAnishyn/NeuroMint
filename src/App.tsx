@@ -6,6 +6,7 @@ import { FullscreenChartModal } from './components/FullscreenChartModal';
 import { HeroBalanceCard } from './components/HeroBalanceCard';
 import { NeuroMintLogo } from './components/NeuroMintLogo';
 import { OperationsTab } from './components/OperationsTab';
+import { PicturesTab } from './components/PicturesTab';
 import { PlanEditorModal, type PlanEditorTarget } from './components/PlanEditorModal';
 import { PlanTab } from './components/PlanTab';
 import { SettingsModal } from './components/SettingsModal';
@@ -53,7 +54,8 @@ import {
   limitsAreHealthy,
   validateGoalSavedAmount,
 } from './utils/forecastMath';
-import { parseSpreadsheetBuffer, type SmartImportResult } from './utils/smartSpreadsheetParser';
+import type { CreatedGoogleSheetResult } from './utils/googleSheetsTemplate';
+import type { SmartImportResult } from './utils/smartSpreadsheetParser';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -214,6 +216,39 @@ export default function App() {
   }>({ open: false, editing: null, initialType: 'expense' });
   const [planEditorTarget, setPlanEditorTarget] = useState<PlanEditorTarget>(null);
   const [datePickerReq, setDatePickerReq] = useState<UnifiedDateRequest | null>(null);
+
+  // Google Sheets OAuth state (in-memory token only; Firebase Auth lazily loaded when Settings opens)
+  const [googleAuth, setGoogleAuth] = useState<{
+    signedIn: boolean;
+    email: string | null;
+    hasToken: boolean;
+  }>({ signedIn: false, email: null, hasToken: false });
+  const [googleSheetsBusy, setGoogleSheetsBusy] = useState(false);
+  const [createdGoogleSheet, setCreatedGoogleSheet] = useState<CreatedGoogleSheetResult | null>(
+    null
+  );
+  const googleAuthInitRef = useRef(false);
+
+  useEffect(() => {
+    if (!settingsOpen || googleAuthInitRef.current) return;
+    googleAuthInitRef.current = true;
+    let unsubscribe: (() => void) | null = null;
+    let cancelled = false;
+    void import('./utils/googleSheetsTemplate')
+      .then((mod) => {
+        if (cancelled) return;
+        unsubscribe = mod.initGoogleSheetsAuth((state) => {
+          setGoogleAuth(state);
+        });
+      })
+      .catch(() => {
+        // Offline or unavailable Firebase auth — user can still download local .xlsx
+      });
+    return () => {
+      cancelled = true;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [settingsOpen]);
 
   // Brief launch splash for returning users (tap anywhere to skip)
   const [launchSplashVisible, setLaunchSplashVisible] = useState<boolean>(() =>
@@ -829,9 +864,157 @@ export default function App() {
     reader.readAsText(file);
   };
 
+  const handleDownloadBinary = useCallback(
+    (bytes: Uint8Array, fileName: string, mimeType: string, successToast: string) => {
+      try {
+        const w = window as unknown as {
+          NeuroMintExport?: { postMessage: (msg: string) => void };
+        };
+        if (w.NeuroMintExport && typeof w.NeuroMintExport.postMessage === 'function') {
+          let bin = '';
+          const chunk = 0x8000;
+          for (let i = 0; i < bytes.length; i += chunk) {
+            bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+          }
+          const base64 = btoa(bin);
+          w.NeuroMintExport.postMessage(
+            JSON.stringify({ filename: fileName, content: base64, isBase64: true })
+          );
+          showToast(successToast);
+          return;
+        }
+
+        const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+          type: mimeType,
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 1200);
+        showToast(successToast);
+      } catch {
+        showToast(pickLang(lang, 'Export failed', 'Ошибка экспорта', 'Помилка експорту'));
+      }
+    },
+    [lang, showToast]
+  );
+
+  const handleDownloadExcelTemplate = async () => {
+    try {
+      const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
+      const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
+      handleDownloadBinary(
+        new Uint8Array(buffer),
+        fileName,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        pickLang(
+          lang,
+          'Excel template downloaded (.xlsx)',
+          'Образец Excel скачан (.xlsx)',
+          'Зразок Excel завантажено (.xlsx)'
+        )
+      );
+    } catch {
+      showToast(
+        pickLang(
+          lang,
+          'Could not generate Excel template',
+          'Не удалось создать образец Excel',
+          'Не вдалося створити зразок Excel'
+        )
+      );
+    }
+  };
+
+  const handleOpenGoogleSheetsTemplate = async () => {
+    if (googleSheetsBusy) return;
+    setGoogleSheetsBusy(true);
+    try {
+      const mod = await import('./utils/googleSheetsTemplate');
+      let email = googleAuth.email;
+      if (!mod.getCachedSheetsToken()) {
+        const signed = await mod.signInForGoogleSheets();
+        email = signed.email;
+        setGoogleAuth({ signedIn: true, email, hasToken: true });
+      }
+      const created = await mod.createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
+      setCreatedGoogleSheet(created);
+      showToast(
+        pickLang(
+          lang,
+          'Template ready in Google Sheets — tap Open',
+          'Образец создан в Google Таблицах — нажмите «Открыть»',
+          'Зразок створено у Google Таблицях — натисніть «Відкрити»'
+        )
+      );
+    } catch (err) {
+      const code = (err as { code?: string; message?: string })?.code || '';
+      const msg = (err as { message?: string })?.message || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast(
+          pickLang(
+            lang,
+            'Google sign-in canceled',
+            'Вход через Google отменён',
+            'Вхід через Google скасовано'
+          )
+        );
+      } else if (msg === 'AUTH_EXPIRED') {
+        setGoogleAuth((prev) => ({ ...prev, hasToken: false }));
+        showToast(
+          pickLang(
+            lang,
+            'Google session expired — tap again to reconnect',
+            'Сессия Google истекла — нажмите ещё раз для входа',
+            'Сесія Google закінчилася — натисніть ще раз для входу'
+          )
+        );
+      } else {
+        showToast(
+          pickLang(
+            lang,
+            'Could not create Google Sheet — you can download .xlsx below',
+            'Не удалось создать Google Таблицу — можно скачать .xlsx ниже',
+            'Не вдалося створити Google Таблицю — можна завантажити .xlsx нижче'
+          )
+        );
+      }
+    } finally {
+      setGoogleSheetsBusy(false);
+    }
+  };
+
+  const handleSignOutGoogleSheets = async () => {
+    try {
+      const mod = await import('./utils/googleSheetsTemplate');
+      await mod.signOutGoogleSheets();
+    } catch {
+      // ignore
+    }
+    setGoogleAuth({ signedIn: false, email: null, hasToken: false });
+    setCreatedGoogleSheet(null);
+    showToast(
+      pickLang(
+        lang,
+        'Signed out of Google',
+        'Вы вышли из аккаунта Google',
+        'Ви вийшли з облікового запису Google'
+      )
+    );
+  };
+
   const handleParseSpreadsheetFile = async (file: File): Promise<SmartImportResult> => {
-    const buffer = await file.arrayBuffer();
-    return parseSpreadsheetBuffer(buffer, file.name, {
+    const [buffer, parserMod] = await Promise.all([
+      file.arrayBuffer(),
+      import('./utils/smartSpreadsheetParser'),
+    ]);
+    return parserMod.parseSpreadsheetBuffer(buffer, file.name, {
       defaultCurrency,
       rates,
       now: new Date(),
@@ -918,7 +1101,7 @@ export default function App() {
             data-testid="header-brand-wrap"
             className="flex items-center gap-1 shrink-0"
           >
-            <NeuroMintLogo className="header-brand-logo drop-shadow-[0_1px_2px_rgba(4,13,22,0.35)]" />
+            <NeuroMintLogo className="header-brand-logo" />
             <h1 id="header-app-title" className="tracking-wide whitespace-nowrap">
               NeuroMint
             </h1>
@@ -1018,17 +1201,18 @@ export default function App() {
           planSummary={planBalanceSummary}
         />
 
-        {/* MAIN 3-TAB NAVIGATION (Stage 1: NO duplicate calendar button below this!) */}
+        {/* MAIN 4-TAB NAVIGATION */}
         <nav
           id="main-tabs"
           aria-label="Main navigation"
-          className="app-surface p-1.5 grid grid-cols-3 gap-1.5 mb-3"
+          className="app-surface p-1.5 grid grid-cols-4 gap-1 mb-3"
         >
           {(
             [
               ['operations', dict.opsTitle, 'tab-active-operations'],
               ['analytics', dict.analyticsTitle, 'tab-active-analytics'],
               ['plan', dict.postersTitle, 'tab-active-plan'],
+              ['pictures', dict.picturesTitle, 'tab-active-pictures'],
             ] as Array<[ActiveTab, string, string]>
           ).map(([tabId, label, activeCls]) => {
             const isActive = activeTab === tabId;
@@ -1038,7 +1222,7 @@ export default function App() {
                 type="button"
                 data-testid={`nav-tab-${tabId}`}
                 onClick={() => setActiveTab(tabId)}
-                className={`py-2 px-1.5 rounded-2xl text-xs font-black transition-all truncate ${
+                className={`py-2 px-1 rounded-2xl text-xs font-black transition-all truncate ${
                   isActive
                     ? `tab-btn-active ${activeCls} bg-indigo-600 text-white shadow-sm`
                     : 'text-muted hover:opacity-85'
@@ -1059,6 +1243,13 @@ export default function App() {
               defaultCurrency={defaultCurrency}
               rates={rates}
               transactions={periodTransactions}
+              periodKey={
+                isAllTime
+                  ? 'all'
+                  : activeRangeStart && activeRangeEnd
+                    ? `${activeRangeStart}_${activeRangeEnd}`
+                    : `${activeYear}-${activeMonth}`
+              }
               filter={opsFilter}
               onChangeFilter={setOpsFilter}
               onEditTransaction={(tx) =>
@@ -1104,11 +1295,24 @@ export default function App() {
               activeRangeStart={activeRangeStart}
               activeRangeEnd={activeRangeEnd}
               isAllTime={isAllTime}
+              periodLabel={periodLabel}
               onAddLimit={() => setPlanEditorTarget({ kind: 'limit' })}
               onEditLimit={(lim) => setPlanEditorTarget({ kind: 'limit', existing: lim })}
               onAddGoal={() => setPlanEditorTarget({ kind: 'goal' })}
               onEditGoal={(goal) => setPlanEditorTarget({ kind: 'goal', existing: goal })}
               onTopUpGoal={handleTopUpGoal}
+            />
+          )}
+
+          {activeTab === 'pictures' && (
+            <PicturesTab
+              lang={lang}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              periodTransactions={periodTransactions}
+              periodLabel={periodLabel}
+              onDownloadBinary={handleDownloadBinary}
+              onToast={showToast}
             />
           )}
         </main>
@@ -1252,6 +1456,13 @@ export default function App() {
         onChangeUiStyle={setUiStyle}
         onExportJson={handleExportJson}
         onImportJsonFile={handleImportJsonFile}
+        onDownloadExcelTemplate={handleDownloadExcelTemplate}
+        googleEmail={googleAuth.email}
+        googleHasToken={googleAuth.hasToken}
+        googleSheetsBusy={googleSheetsBusy}
+        createdGoogleSheet={createdGoogleSheet}
+        onOpenGoogleSheetsTemplate={() => void handleOpenGoogleSheetsTemplate()}
+        onSignOutGoogleSheets={() => void handleSignOutGoogleSheets()}
         onParseSpreadsheetFile={handleParseSpreadsheetFile}
         onCommitImportedTransactions={handleCommitImportedTransactions}
         onToast={showToast}

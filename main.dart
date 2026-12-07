@@ -166,11 +166,14 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           (decoded['fileName'] as String?)?.trim().isNotEmpty == true
               ? (decoded['fileName'] as String).trim()
               : 'neuromint-backup.json';
-      final String content = (decoded['content'] as String?) ?? '{}';
-      final Uint8List bytes = Uint8List.fromList(utf8.encode(content));
+      final bool isBase64 = decoded['isBase64'] == true;
+      final String content = (decoded['content'] as String?) ?? (isBase64 ? '' : '{}');
+      final Uint8List bytes = isBase64
+          ? base64Decode(content)
+          : Uint8List.fromList(utf8.encode(content));
 
       final Uri? savedUri = await FilePicker.saveFile(
-        dialogTitle: 'Save NeuroMint Backup',
+        dialogTitle: 'Save NeuroMint File',
         fileName: fileName,
         bytes: bytes,
       );
@@ -263,7 +266,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
 
   Future<void> _checkCustomSplash() async {
     try {
-      await rootBundle.load('assets/web/assets/aistudio/Gemini_Generated_Image_r7tskwr7tskwr7ts_06b435de.jpeg');
+      await rootBundle.load('assets/web/assets/splash-bg.jpg');
       if (mounted) setState(() => _hasCustomSplash = true);
     } catch (_) {
       try {
@@ -341,7 +344,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           ),
           if (_hasCustomSplash)
             Image.asset(
-              'assets/web/assets/aistudio/Gemini_Generated_Image_r7tskwr7tskwr7ts_06b435de.jpeg',
+              'assets/web/assets/splash-bg.jpg',
               fit: BoxFit.cover,
               alignment: Alignment.topCenter,
               errorBuilder: (BuildContext _, Object _, StackTrace? _) => Image.asset(

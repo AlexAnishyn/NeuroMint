@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar as CalendarIcon, Info, Pencil, Plus, X } from 'lucide-react';
+import { Calendar as CalendarIcon, Pencil, Plus, X } from 'lucide-react';
 import { extractCategoryEmojiAndText, pickLang } from '../data/constants';
 import type {
   CategoryLimit,
@@ -34,6 +34,7 @@ export interface PlanTabProps {
   activeRangeStart: string | null;
   activeRangeEnd: string | null;
   isAllTime: boolean;
+  periodLabel?: string;
   onAddLimit: () => void;
   onEditLimit: (lim: CategoryLimit) => void;
   onAddGoal: () => void;
@@ -371,6 +372,7 @@ export const PlanTab = React.memo(function PlanTab({
   activeRangeStart,
   activeRangeEnd,
   isAllTime,
+  periodLabel,
   onAddLimit,
   onEditLimit,
   onAddGoal,
@@ -392,9 +394,27 @@ export const PlanTab = React.memo(function PlanTab({
         planMonth.month,
         lang,
         displayCurrency,
-        rates
+        rates,
+        undefined,
+        {
+          isAllTime,
+          rangeStart: activeRangeStart,
+          rangeEnd: activeRangeEnd,
+          periodLabel,
+        }
       ),
-    [transactions, planMonth.year, planMonth.month, lang, displayCurrency, rates]
+    [
+      transactions,
+      planMonth.year,
+      planMonth.month,
+      lang,
+      displayCurrency,
+      rates,
+      isAllTime,
+      activeRangeStart,
+      activeRangeEnd,
+      periodLabel,
+    ]
   );
 
   const monthStats = useMemo(
@@ -406,50 +426,49 @@ export const PlanTab = React.memo(function PlanTab({
 
   return (
     <section id="view-plan" className="space-y-3">
-      {/* STAGE 4: OVERHAULED VISUAL FORECAST BLOCK */}
+      {/* VISUAL FORECAST BLOCK */}
       <div className="app-surface p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-black flex items-center gap-1.5 min-w-0">
             <span>🔮</span>
             <span className="truncate">{pickLang(lang, 'Forecast', 'Прогноз', 'Прогноз')}</span>
           </h2>
-          <span className="text-[11px] font-extrabold text-muted app-subsurface px-2.5 py-1 shrink-0">
+          <span
+            data-testid="forecast-period-badge"
+            className="text-[11px] font-extrabold text-muted app-subsurface px-2.5 py-1 shrink-0"
+          >
             {forecast.monthLabel}
           </span>
         </div>
 
-        {/* 2x2 Visual Color-Coded Metrics Grid with Designer Emblems */}
+        {/* 2x2 Visual Color-Coded Metrics Grid — entire tile is cleanly clickable */}
         <div className="grid grid-cols-2 gap-2.5">
           {forecast.metrics.map((metric) => {
             const st = toneStyles(metric.tone);
             const isSelected = activeHelpId === metric.id;
             return (
-              <div
+              <button
                 key={metric.id}
-                className={`app-subsurface p-3 flex flex-col justify-between gap-2 min-w-0 transition-colors ${st.border} ${st.bgTint} ${
-                  isSelected ? 'ring-2 ring-indigo-500/70' : ''
+                type="button"
+                data-testid={`forecast-metric-btn-${metric.id}`}
+                aria-pressed={isSelected}
+                onClick={() => setActiveHelpId((prev) => (prev === metric.id ? null : metric.id))}
+                className={`app-subsurface p-3 flex flex-col justify-between gap-2 min-w-0 text-left cursor-pointer transition-all ${st.border} ${st.bgTint} ${
+                  isSelected ? 'ring-2 ring-indigo-500/80 shadow-md' : ''
                 }`}
               >
-                <div className="flex items-center justify-between gap-1 min-w-0">
-                  <button
-                    type="button"
-                    data-testid={`forecast-metric-btn-${metric.id}`}
-                    onClick={() => setActiveHelpId((prev) => (prev === metric.id ? null : metric.id))}
-                    className="inline-flex items-center gap-1 text-left w-full min-w-0 group"
-                  >
-                    <ForecastMetricEmblem id={metric.id} tone={metric.tone} />
-                    <span className="text-[11px] font-extrabold underline decoration-dotted underline-offset-2 truncate min-w-0 flex-1 group-hover:text-indigo-500">
-                      {metric.label}
-                    </span>
-                    <Info className="w-3 h-3 shrink-0 text-muted group-hover:text-indigo-500" />
-                  </button>
+                <div className="flex items-center gap-1.5 min-w-0 w-full">
+                  <ForecastMetricEmblem id={metric.id} tone={metric.tone} />
+                  <span className="text-[11px] font-extrabold truncate min-w-0 flex-1">
+                    {metric.label}
+                  </span>
                 </div>
 
                 <div className={`plan-stat-value break-words ${st.text}`}>
                   {metric.valueText}
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-1 w-full">
                   <div className="plan-meter">
                     <span
                       style={{
@@ -462,33 +481,28 @@ export const PlanTab = React.memo(function PlanTab({
                     {metric.shortNote}
                   </div>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
 
-        {/* Interactive Plain-Language Explanation Card (Stage 4) */}
+        {/* Personalized metric insight strip */}
         {activeHelpMetric && (
           <div
             data-testid="forecast-help-card"
-            className="app-subsurface p-3 border-indigo-500/40 bg-indigo-500/8 space-y-1.5"
+            className="app-subsurface p-3 border-indigo-500/40 bg-indigo-500/8 flex items-start justify-between gap-2.5"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="font-black text-xs text-indigo-600 dark:text-indigo-300">
-                {activeHelpMetric.helpTitle}
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveHelpId(null)}
-                aria-label={pickLang(lang, 'Close explanation', 'Закрыть подсказку', 'Закрити підказку')}
-                className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:opacity-80 shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <p className="text-xs font-semibold leading-relaxed">
+            <p className="text-xs font-bold leading-relaxed flex-1">
               {activeHelpMetric.helpBody}
             </p>
+            <button
+              type="button"
+              onClick={() => setActiveHelpId(null)}
+              aria-label={pickLang(lang, 'Close note', 'Закрыть сообщение', 'Закрити повідомлення')}
+              className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:opacity-80 shrink-0 -mt-0.5 -mr-1"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
       </div>
