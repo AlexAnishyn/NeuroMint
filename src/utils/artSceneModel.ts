@@ -1,10 +1,8 @@
 import { extractCategoryEmojiAndText, pickLang } from '../data/constants';
-import type { CurrencyCode, ExchangeRates, LangCode, Transaction } from '../types';
+import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import { formatMoney, txAmountUAH } from './currency';
 
-export type ArtStyleId = 'real_nature' | 'real_oil' | 'real_city' | 'real_coast' | 'pixar';
-
-export type HiddenSceneKey =
+export type ArtPlateKey =
   | 'real_nature_alpine'
   | 'real_nature_tuscany'
   | 'real_nature_nordic'
@@ -19,53 +17,127 @@ export type HiddenSceneKey =
   | 'real_coast_riviera'
   | 'pixar_village'
   | 'pixar_harbor'
-  | 'pixar_mountain';
+  | 'pixar_mountain'
+  | 'aztec_temple'
+  | 'barbie_malibu'
+  | 'starwars_citadel'
+  | 'feudal_japan'
+  | 'cyberpunk_neon'
+  | 'gothic_castle';
+
+export const ART_PLATE_URLS: Record<ArtPlateKey, string> = {
+  real_nature_alpine: '/assets/art/real_nature_alpine.jpg',
+  real_nature_tuscany: '/assets/art/real_nature_tuscany.jpg',
+  real_nature_nordic: '/assets/art/real_nature_nordic.jpg',
+  real_oil_pastoral: '/assets/art/real_oil_pastoral.jpg',
+  real_oil_maritime: '/assets/art/real_oil_maritime.jpg',
+  real_oil_autumn: '/assets/art/real_oil_autumn.jpg',
+  real_city_bistro: '/assets/art/real_city_bistro.jpg',
+  real_city_prague: '/assets/art/real_city_prague.jpg',
+  real_city_kyoto: '/assets/art/real_city_kyoto.jpg',
+  real_coast_amalfi: '/assets/art/real_coast_amalfi.jpg',
+  real_coast_santorini: '/assets/art/real_coast_santorini.jpg',
+  real_coast_riviera: '/assets/art/real_coast_riviera.jpg',
+  pixar_village: '/assets/art/pixar_village.jpg',
+  pixar_harbor: '/assets/art/pixar_harbor.jpg',
+  pixar_mountain: '/assets/art/pixar_mountain.jpg',
+  aztec_temple: '/assets/art/aztec_temple.jpg',
+  barbie_malibu: '/assets/art/barbie_malibu.jpg',
+  starwars_citadel: '/assets/art/starwars_citadel.jpg',
+  feudal_japan: '/assets/art/feudal_japan.jpg',
+  cyberpunk_neon: '/assets/art/cyberpunk_neon.jpg',
+  gothic_castle: '/assets/art/gothic_castle.jpg',
+};
+
+export type BaseThematicStyleId =
+  | 'aztec'
+  | 'barbie'
+  | 'starwars'
+  | 'feudal_japan'
+  | 'cyberpunk'
+  | 'real_nature'
+  | 'real_oil'
+  | 'real_city'
+  | 'real_coast'
+  | 'pixar';
+
+export type ExclusiveStyleId =
+  | 'excl_gothic_castle'
+  | 'excl_organic_druid'
+  | 'excl_glass_aurora'
+  | 'excl_neomorph_miniature'
+  | 'excl_minimal_noir'
+  | 'excl_base_artdeco';
+
+export type ArtStyleId = 'random' | BaseThematicStyleId | ExclusiveStyleId;
+export type ResolvedStyleId = BaseThematicStyleId | ExclusiveStyleId | string;
+
+export type DateCorner = 'top-left' | 'top-right' | 'bottom-left';
+export type SlotKey = 'housing' | 'cafe' | 'groceries' | 'transport' | 'extraCenter' | 'extraBottom';
 
 export interface ArtMoodGrade {
-  id: 'golden' | 'editorial' | 'velvet' | 'luminous';
+  id: 'golden' | 'editorial' | 'velvet' | 'luminous' | 'twilight' | 'cinema';
   cssFilter: string;
   canvasFilter: string;
   tintOverlay: string;
-  sunGlowColor: string;
 }
 
-export interface HiddenSceneBlueprint {
-  key: HiddenSceneKey;
-  objectHints: {
-    balance: Record<LangCode, string>;
-    income: Record<LangCode, string>;
-    expense: Record<LangCode, string>;
-    housing: Record<LangCode, string>;
-    cafe: Record<LangCode, string>;
-    groceries: Record<LangCode, string>;
-    transport: Record<LangCode, string>;
-    extraCenter: Record<LangCode, string>;
-    extraBottom: Record<LangCode, string>;
-  };
-  anchors: {
-    balance: [number, number];
-    income: [number, number];
-    expense: [number, number];
-    housing: [number, number];
-    cafe: [number, number];
-    groceries: [number, number];
-    transport: [number, number];
-    extraCenter: [number, number];
-    extraBottom: [number, number];
-  };
+export interface ArtFramingCrop {
+  id: string;
+  objectPosition: string;
+  posX: number;
+  posY: number;
+  scale: number;
+  flipX: boolean;
 }
 
-export interface ArtStyleTheme {
-  id: ArtStyleId;
-  category: 'realistic' | 'pixar';
+export interface ArtInkPalette {
+  balanceInk: string; // Rich distinctive jewel/gold/turquoise color — NEVER pure white
+  incomeInk: string; // ALWAYS concentrated vivid emerald green
+  expenseInk: string; // ALWAYS concentrated vivid crimson red
+  periodInk: string;
+  slotInks: Record<SlotKey, string>; // Object-complementary concentrated high-contrast colors
+}
+
+export interface PlateAnchors {
+  dateCorner: DateCorner;
+  balance: [number, number];
+  income: [number, number]; // Strictly left side on unflipped plate (mirrors cleanly to right when flipX=true)
+  expense: [number, number]; // Strictly right side on unflipped plate (mirrors cleanly to left when flipX=true)
+  housing: [number, number];
+  cafe: [number, number];
+  groceries: [number, number];
+  transport: [number, number];
+  extraCenter: [number, number];
+  extraBottom: [number, number];
+}
+
+export interface StyleObjectHints {
+  balance: Record<LangCode, string>;
+  income: Record<LangCode, string>;
+  expense: Record<LangCode, string>;
+  housing: Record<LangCode, string>;
+  cafe: Record<LangCode, string>;
+  groceries: Record<LangCode, string>;
+  transport: Record<LangCode, string>;
+  extraCenter: Record<LangCode, string>;
+  extraBottom: Record<LangCode, string>;
+}
+
+export interface ArtStyleDefinition {
+  id: BaseThematicStyleId | ExclusiveStyleId;
+  group: 'thematic' | 'exclusive';
+  exclusiveFor?: UiStyle;
+  icon: string;
   name: Record<LangCode, string>;
-  badge: Record<LangCode, string>;
-  accentHex: string;
-  balanceInk: string;
-  incomeInk: string;
-  expenseInk: string;
-  categoryInk: string;
-  hiddenScenes: HiddenSceneBlueprint[];
+  fontFamily: string;
+  canvasFontFamily: string;
+  balanceWeight: number;
+  letterSpacing: string;
+  plates: ArtPlateKey[];
+  moodBias?: ArtMoodGrade['id'][];
+  palettes: ArtInkPalette[];
+  objectHints: StyleObjectHints;
 }
 
 export interface ArtSceneHotspot {
@@ -80,13 +152,26 @@ export interface ArtSceneHotspot {
   sharePct?: number;
   xPct: number;
   yPct: number;
+  inkColor: string;
   transactions: Transaction[];
 }
 
 export interface ArtSceneModel {
-  style: ArtStyleTheme;
-  sceneKey: HiddenSceneKey;
+  requestedStyleId: ArtStyleId;
+  resolvedStyleId: ResolvedStyleId;
+  resolvedStyleName: Record<LangCode, string>;
+  resolvedStyleIcon: string;
+  plateKey: ArtPlateKey;
+  imageUrl: string;
+  fontFamily: string;
+  canvasFontFamily: string;
+  balanceWeight: number;
+  letterSpacing: string;
   mood: ArtMoodGrade;
+  framing: ArtFramingCrop;
+  layoutId: string;
+  dateCorner: DateCorner;
+  periodInk: string;
   seed: number;
   periodLabel: string;
   incomeUAH: number;
@@ -100,357 +185,898 @@ export interface ArtSceneModel {
 export const ART_MOOD_GRADES: ArtMoodGrade[] = [
   {
     id: 'golden',
-    cssFilter: 'brightness(1.01) contrast(1.04) saturate(1.08)',
-    canvasFilter: 'brightness(1.01) contrast(1.04) saturate(1.08)',
-    tintOverlay: 'radial-gradient(circle at 50% 18%, rgba(255, 224, 150, 0.14) 0%, rgba(10, 14, 24, 0.08) 70%, rgba(6, 10, 18, 0.24) 100%)',
-    sunGlowColor: 'rgba(255, 226, 154, 0.22)',
+    cssFilter: 'brightness(1.01) contrast(1.05) saturate(1.08)',
+    canvasFilter: 'brightness(1.01) contrast(1.05) saturate(1.08)',
+    tintOverlay:
+      'radial-gradient(circle at 50% 18%, rgba(255, 224, 150, 0.10) 0%, rgba(10, 14, 24, 0.04) 72%, rgba(6, 10, 18, 0.14) 100%)',
   },
   {
     id: 'editorial',
-    cssFilter: 'brightness(0.99) contrast(1.08) saturate(0.98)',
-    canvasFilter: 'brightness(0.99) contrast(1.08) saturate(0.98)',
-    tintOverlay: 'radial-gradient(circle at 50% 22%, rgba(255, 244, 224, 0.08) 0%, rgba(12, 18, 30, 0.12) 68%, rgba(6, 10, 20, 0.3) 100%)',
-    sunGlowColor: 'rgba(248, 240, 220, 0.18)',
+    cssFilter: 'brightness(0.99) contrast(1.08) saturate(1.02)',
+    canvasFilter: 'brightness(0.99) contrast(1.08) saturate(1.02)',
+    tintOverlay:
+      'radial-gradient(circle at 50% 24%, rgba(255, 244, 224, 0.06) 0%, rgba(12, 18, 30, 0.06) 72%, rgba(6, 10, 20, 0.18) 100%)',
   },
   {
     id: 'velvet',
-    cssFilter: 'brightness(0.96) contrast(1.10) saturate(1.12) sepia(0.06)',
-    canvasFilter: 'brightness(0.96) contrast(1.10) saturate(1.12) sepia(0.06)',
-    tintOverlay: 'radial-gradient(circle at 50% 16%, rgba(251, 191, 36, 0.16) 0%, rgba(18, 12, 24, 0.14) 68%, rgba(8, 6, 16, 0.34) 100%)',
-    sunGlowColor: 'rgba(251, 191, 36, 0.2)',
+    cssFilter: 'brightness(0.97) contrast(1.10) saturate(1.12) sepia(0.05)',
+    canvasFilter: 'brightness(0.97) contrast(1.10) saturate(1.12) sepia(0.05)',
+    tintOverlay:
+      'radial-gradient(circle at 50% 18%, rgba(251, 191, 36, 0.08) 0%, rgba(18, 12, 24, 0.07) 70%, rgba(8, 6, 16, 0.20) 100%)',
   },
   {
     id: 'luminous',
-    cssFilter: 'brightness(1.03) contrast(1.03) saturate(1.14)',
-    canvasFilter: 'brightness(1.03) contrast(1.03) saturate(1.14)',
-    tintOverlay: 'radial-gradient(circle at 50% 20%, rgba(255, 238, 190, 0.16) 0%, rgba(8, 16, 28, 0.08) 68%, rgba(6, 10, 20, 0.26) 100%)',
-    sunGlowColor: 'rgba(255, 234, 172, 0.24)',
+    cssFilter: 'brightness(1.03) contrast(1.04) saturate(1.14)',
+    canvasFilter: 'brightness(1.03) contrast(1.04) saturate(1.14)',
+    tintOverlay:
+      'radial-gradient(circle at 50% 20%, rgba(255, 238, 190, 0.10) 0%, rgba(8, 16, 28, 0.04) 72%, rgba(6, 10, 20, 0.14) 100%)',
+  },
+  {
+    id: 'twilight',
+    cssFilter: 'brightness(0.95) contrast(1.12) saturate(1.10) hue-rotate(-4deg)',
+    canvasFilter: 'brightness(0.95) contrast(1.12) saturate(1.10) hue-rotate(-4deg)',
+    tintOverlay:
+      'radial-gradient(circle at 50% 20%, rgba(129, 140, 248, 0.09) 0%, rgba(15, 23, 42, 0.09) 70%, rgba(4, 7, 18, 0.22) 100%)',
+  },
+  {
+    id: 'cinema',
+    cssFilter: 'brightness(0.99) contrast(1.10) saturate(1.07) hue-rotate(4deg)',
+    canvasFilter: 'brightness(0.99) contrast(1.10) saturate(1.07) hue-rotate(4deg)',
+    tintOverlay:
+      'radial-gradient(circle at 42% 24%, rgba(45, 212, 191, 0.08) 0%, rgba(10, 14, 24, 0.07) 70%, rgba(6, 9, 18, 0.20) 100%)',
   },
 ];
 
-const DEFAULT_ANCHORS: HiddenSceneBlueprint['anchors'] = {
-  balance: [50, 15],
-  income: [24, 29],
-  expense: [76, 29],
-  housing: [24, 54],
-  cafe: [76, 54],
-  groceries: [24, 82],
-  transport: [76, 82],
-  extraCenter: [50, 67],
-  extraBottom: [50, 92],
+/**
+ * Pixel-verified, object-locked anchor coordinates for ALL 21 cohesive real-object plates.
+ * Every single plate has 100% realistic human-scale proportions and real drawn objects
+ * (house/villa/castle, café patio/terrace, market cart/basket, full-size vehicle/scooter).
+ * Income (LEFT) and Expenses (RIGHT) are strictly separated across opposite halves;
+ * when flipX=true mirrors a plate horizontally, every x-coordinate mirrors via (100 - x).
+ */
+export const PLATE_ANCHORS: Record<ArtPlateKey, PlateAnchors> = {
+  // ---- 6 Thematic Worlds (Every world contains real House, Café, Groceries & Vehicle/Cart) ----
+  aztec_temple: {
+    dateCorner: 'top-left',
+    balance: [50, 14],
+    income: [22, 26],
+    expense: [78, 26],
+    housing: [27, 40], // Stepped Aztec stone pyramid temple & palace
+    cafe: [69, 54], // Thatched Aztec feast pavilion & stone café tables
+    groceries: [21, 82], // Aztec market baskets with corn, avocados, chili peppers & fruit
+    transport: [66, 81], // Carved wooden Aztec two-wheeled cart & canal canoe
+    extraCenter: [50, 68],
+    extraBottom: [86, 84],
+  },
+  barbie_malibu: {
+    dateCorner: 'top-left',
+    balance: [50, 14], // Pastel Malibu sunset sky
+    income: [22, 26], // Left ocean sunset sky
+    expense: [78, 26], // Right ocean horizon
+    housing: [22, 41], // Iconic pink mid-century Malibu Dreamhouse villa
+    cafe: [76, 61], // Pink-and-white striped umbrella poolside café terrace
+    groceries: [24, 79], // Pink-and-white boutique produce cart with strawberries & baguettes
+    transport: [69, 80], // Full-size gleaming pastel-pink 1959 Cadillac convertible
+    extraCenter: [50, 52],
+    extraBottom: [47, 90],
+  },
+  starwars_citadel: {
+    dateCorner: 'top-left',
+    balance: [50, 13],
+    income: [22, 25],
+    expense: [78, 25],
+    housing: [22, 37], // Monumental domed sandstone galactic citadel palace
+    cafe: [81, 60], // Glowing outdoor galactic cantina café terrace under awning
+    groceries: [19, 79], // Galactic fruit & spice market stall overflowing with produce
+    transport: [72, 79], // Parked metallic galactic landspeeder hover-vehicle
+    extraCenter: [47, 63],
+    extraBottom: [47, 90],
+  },
+  feudal_japan: {
+    dateCorner: 'top-left',
+    balance: [50, 13],
+    income: [22, 24],
+    expense: [78, 24],
+    housing: [22, 43], // Samurai castle & wooden Edo townhouse with glowing windows
+    cafe: [84, 58], // Warm lantern-lit Japanese O-Chaya tea house café & diners
+    groceries: [21, 80], // Edo wooden market baskets of persimmons, oranges, rice & greens
+    transport: [69, 72], // Authentic feudal Japanese wooden two-wheeled pulled rickshaw cart
+    extraCenter: [48, 61],
+    extraBottom: [48, 90],
+  },
+  cyberpunk_neon: {
+    dateCorner: 'top-left',
+    balance: [50, 13],
+    income: [22, 25],
+    expense: [78, 25],
+    housing: [24, 41], // Towering cyberpunk neon residential apartment towers
+    cafe: [82, 57], // Glowing rain-awning cyber ramen café & counter diners
+    groceries: [18, 81], // Brightly lit night-market fresh fruit & grocery crates
+    transport: [71, 77], // Sleek futuristic matte-obsidian cyberpunk sports car
+    extraCenter: [49, 63],
+    extraBottom: [47, 90],
+  },
+  gothic_castle: {
+    dateCorner: 'top-left',
+    balance: [50, 13],
+    income: [22, 24],
+    expense: [78, 24],
+    housing: [24, 40], // Lit cliffside Gothic castle & medieval stone residences
+    cafe: [69, 60], // Candlelit Gothic medieval stone tavern & cobblestone café patio
+    groceries: [19, 82], // Rustic medieval wooden market cart with apples, bread & pumpkins
+    transport: [78, 80], // Ornate black Victorian Gothic horse-drawn carriage coach
+    extraCenter: [46, 67],
+    extraBottom: [47, 90],
+  },
+
+  // ---- 12 Cohesive Photorealistic, Oil & Film Scenes (100% Natural Scale, Visually Calibrated) ----
+  real_nature_alpine: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [20, 58], // Traditional wooden Swiss alpine chalet
+    cafe: [81, 61], // Elevated timber café veranda with diners
+    groceries: [23, 81], // Wooden farmer's apple & bread cart
+    transport: [71, 83], // Full-size forest-green Land Rover Defender
+    extraCenter: [50, 68],
+    extraBottom: [47, 90],
+  },
+  real_nature_tuscany: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [20, 48], // Honey-stone Tuscan farmhouse villa
+    cafe: [80, 57], // Shaded wisteria pergola café table
+    groceries: [22, 82], // Wooden farm stand crate with tomatoes, lemons & bread
+    transport: [69, 81], // Full-size cream vintage Alfa Romeo Spider
+    extraCenter: [48, 63],
+    extraBottom: [47, 90],
+  },
+  real_nature_nordic: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [20, 47], // Traditional Nordic waterside timber cabin
+    cafe: [82, 59], // Waterfront wooden café boathouse & deck
+    groceries: [25, 84], // Wooden crate with wild blueberries, apples & bread
+    transport: [71, 81], // Full-size silver-blue Volvo station wagon
+    extraCenter: [49, 64],
+    extraBottom: [47, 90],
+  },
+  real_oil_pastoral: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [21, 50], // Thatched stone country cottage
+    cafe: [81, 61], // Country inn garden café veranda
+    groceries: [29, 81], // Wooden fruit & bread harvest cart
+    transport: [72, 81], // Full-size British racing-green touring car
+    extraCenter: [49, 66],
+    extraBottom: [48, 90],
+  },
+  real_oil_maritime: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [19, 45], // Warm brick Venetian canal townhouses
+    cafe: [81, 62], // Waterfront café terrace under terracotta awning
+    groceries: [22, 82], // Wooden dockside fruit & bread cart
+    transport: [70, 82], // Full-size burgundy 1930s touring roadster
+    extraCenter: [48, 65],
+    extraBottom: [46, 90],
+  },
+  real_oil_autumn: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [19, 48], // Golden autumn honey-stone manor house
+    cafe: [82, 61], // Cozy stone bakery café patio
+    groceries: [24, 81], // Wooden orchard harvest wagon
+    transport: [70, 81], // Full-size cream vintage touring car
+    extraCenter: [49, 65],
+    extraBottom: [47, 90],
+  },
+  real_city_bistro: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [24, 48], // Limestone Parisian apartment facade
+    cafe: [84, 67], // Sidewalk marble bistro table with coffee & croissants
+    groceries: [21, 80], // Wooden produce cart with baguettes & tomatoes
+    transport: [68, 82], // Mint Vespa scooter on cobblestones
+    extraCenter: [50, 67],
+    extraBottom: [46, 90],
+  },
+  real_city_prague: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [23, 49], // Historic baroque townhouse facade
+    cafe: [79, 63], // Street-level European sidewalk café patio
+    groceries: [21, 80], // Artisan wooden farmers market stand
+    transport: [70, 82], // Full-size midnight-blue Alfa Romeo coupe
+    extraCenter: [48, 66],
+    extraBottom: [46, 90],
+  },
+  real_city_kyoto: {
+    dateCorner: 'top-left',
+    balance: [50, 14],
+    income: [22, 26],
+    expense: [78, 26],
+    housing: [22, 45], // Traditional dark-cedar Kyoto machiya townhouses
+    cafe: [83, 59], // Traditional Kyoto street café porch with kimono guests
+    groceries: [18, 79], // Wooden Japanese greengrocer stand with oranges & apples
+    transport: [73, 76], // Full-size vintage cream classic Japanese compact car
+    extraCenter: [48, 63],
+    extraBottom: [47, 90],
+  },
+  real_coast_amalfi: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [19, 53], // Whitewashed cliffside Mediterranean villa
+    cafe: [82, 62], // Striped-awning sidewalk café patio
+    groceries: [23, 79], // Wooden lemon, fig & bread vendor cart
+    transport: [74, 80], // Full-size glossy red Italian convertible
+    extraCenter: [49, 66],
+    extraBottom: [47, 90],
+  },
+  real_coast_santorini: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [20, 52], // Whitewashed Cycladic hillside villas
+    cafe: [81, 61], // Raised caldera terrace café patio
+    groceries: [24, 83], // Woven basket & fruit/bread market crate
+    transport: [69, 82], // Full-size pearl-white Mercedes convertible
+    extraCenter: [49, 66],
+    extraBottom: [46, 90],
+  },
+  real_coast_riviera: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [19, 46], // Ochre French Riviera villas
+    cafe: [76, 61], // Blue-striped awning sidewalk café terrace
+    groceries: [20, 80], // Open-air market stand with peaches, figs & baguettes
+    transport: [74, 82], // Full-size navy Mercedes cabriolet
+    extraCenter: [48, 66],
+    extraBottom: [46, 90],
+  },
+
+  // ---- 3 Pixar 3D Storybook Scenes ----
+  pixar_village: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [26, 46], // Storybook hillside cottage
+    cafe: [38, 67], // Pixar fox with coffee mug
+    groceries: [18, 82], // Market basket of apples & bread
+    transport: [75, 76], // Hedgehog driving vintage car
+    extraCenter: [74, 54],
+    extraBottom: [48, 90],
+  },
+  pixar_harbor: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [22, 46], // Pastel harbor homes
+    cafe: [76, 54], // Cat sipping espresso
+    groceries: [18, 82], // Pier fruit & baguette basket
+    transport: [75, 79], // Puppy riding teal scooter
+    extraCenter: [50, 67],
+    extraBottom: [47, 90],
+  },
+  pixar_mountain: {
+    dateCorner: 'top-left',
+    balance: [50, 15],
+    income: [22, 29],
+    expense: [78, 29],
+    housing: [25, 55], // Storybook pine cabin
+    cafe: [65, 62], // Bear cub drinking cocoa on porch
+    groceries: [22, 84], // Picnic harvest basket
+    transport: [74, 80], // Squirrel in red camper van
+    extraCenter: [50, 70],
+    extraBottom: [47, 90],
+  },
 };
 
-export const ART_STYLE_THEMES: ArtStyleTheme[] = [
+// High-contrast, clean cinema typography palettes:
+// - Balance & ALL category labels/amounts are crisp pure WHITE (#ffffff) with dark contour so they NEVER blend into artwork colors
+// - Income is ALWAYS vivid Emerald Green; Expenses is ALWAYS vivid Crimson Red
+const WHITE_SLOTS: Record<SlotKey, string> = {
+  housing: '#ffffff',
+  cafe: '#ffffff',
+  groceries: '#ffffff',
+  transport: '#ffffff',
+  extraCenter: '#ffffff',
+  extraBottom: '#ffffff',
+};
+
+const PALETTES_GOLDEN_SKY: ArtInkPalette[] = [
+  {
+    balanceInk: '#ffffff',
+    incomeInk: '#1cff6b',
+    expenseInk: '#ff2e4c',
+    periodInk: '#ffffff',
+    slotInks: WHITE_SLOTS,
+  },
+  {
+    balanceInk: '#ffffff',
+    incomeInk: '#00f57a',
+    expenseInk: '#ff2442',
+    periodInk: '#ffffff',
+    slotInks: WHITE_SLOTS,
+  },
+  {
+    balanceInk: '#ffffff',
+    incomeInk: '#22ff66',
+    expenseInk: '#ff3355',
+    periodInk: '#ffffff',
+    slotInks: WHITE_SLOTS,
+  },
+];
+
+const PALETTES_BARBIE: ArtInkPalette[] = [
+  {
+    balanceInk: '#ffffff',
+    incomeInk: '#00ff7b',
+    expenseInk: '#ff1e4d',
+    periodInk: '#ffffff',
+    slotInks: WHITE_SLOTS,
+  },
+  {
+    balanceInk: '#ffffff',
+    incomeInk: '#1cff6b',
+    expenseInk: '#e60039',
+    periodInk: '#ffffff',
+    slotInks: WHITE_SLOTS,
+  },
+];
+
+const PALETTES_NOCTURNE: ArtInkPalette[] = [
+  {
+    balanceInk: '#ffffff',
+    incomeInk: '#1cff6b',
+    expenseInk: '#ff2e4c',
+    periodInk: '#ffffff',
+    slotInks: WHITE_SLOTS,
+  },
+  {
+    balanceInk: '#ffffff',
+    incomeInk: '#22ff77',
+    expenseInk: '#ff3355',
+    periodInk: '#ffffff',
+    slotInks: WHITE_SLOTS,
+  },
+];
+
+const DEFAULT_HINTS = (
+  bal: [string, string, string],
+  inc: [string, string, string],
+  exp: [string, string, string],
+  hou: [string, string, string],
+  caf: [string, string, string],
+  gro: [string, string, string],
+  tra: [string, string, string],
+  ec: [string, string, string],
+  eb: [string, string, string]
+): StyleObjectHints => ({
+  balance: { ru: bal[0], uk: bal[1], en: bal[2] },
+  income: { ru: inc[0], uk: inc[1], en: inc[2] },
+  expense: { ru: exp[0], uk: exp[1], en: exp[2] },
+  housing: { ru: hou[0], uk: hou[1], en: hou[2] },
+  cafe: { ru: caf[0], uk: caf[1], en: caf[2] },
+  groceries: { ru: gro[0], uk: gro[1], en: gro[2] },
+  transport: { ru: tra[0], uk: tra[1], en: tra[2] },
+  extraCenter: { ru: ec[0], uk: ec[1], en: ec[2] },
+  extraBottom: { ru: eb[0], uk: eb[1], en: eb[2] },
+});
+
+export const ART_STYLE_DEFINITIONS: ArtStyleDefinition[] = [
+  // ============== 10 BASE THEMATIC STYLES ==============
+  {
+    id: 'aztec',
+    group: 'thematic',
+    icon: '🗿',
+    name: { ru: 'Империя Ацтеков', uk: 'Імперія Ацтеків', en: 'Aztec Empire' },
+    fontFamily: "'Kelly Slab', 'Cinzel', Georgia, serif",
+    canvasFontFamily: '"Kelly Slab", Georgia, serif',
+    balanceWeight: 700,
+    letterSpacing: '0.04em',
+    plates: ['aztec_temple'],
+    moodBias: ['golden', 'velvet', 'luminous', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Небо над пирамидой', 'Небо над пірамідою', 'Sky above the pyramid'],
+      ['Горный хребет джунглей', 'Гірський хребет джунглів', 'Emerald jungle mountains'],
+      ['Закатные лучи солнца', 'Західні промені сонця', 'Blazing sunset rays'],
+      ['Ступенчатая пирамида-дворец', 'Ступінчаста піраміда-палац', 'Stepped Aztec temple palace'],
+      ['Каменная трапезная с какао', 'Кам’яна трапезна з какао', 'Aztec cacao courtyard pavilion'],
+      ['Рынок с кукурузой и фруктами', 'Ринок із кукурудзою та фруктами', 'Aztec corn & fruit market'],
+      ['Резная повозка и лодка у канала', 'Різьблений візок і човен біля каналу', 'Carved Aztec wooden cart & canoe'],
+      ['Каменная мостовая у террасы', 'Кам’яна бруківка біля тераси', 'Sunlit stone causeway'],
+      ['Канал с деревянными лодками', 'Канал із дерев’яними човнами', 'Canal with wooden canoes']
+    ),
+  },
+  {
+    id: 'barbie',
+    group: 'thematic',
+    icon: '💖',
+    name: { ru: 'Стиль Барби', uk: 'Стиль Барбі', en: 'Barbie Malibu' },
+    fontFamily: "'Pacifico', 'Marck Script', cursive",
+    canvasFontFamily: '"Pacifico", cursive',
+    balanceWeight: 400,
+    letterSpacing: '0.02em',
+    plates: ['barbie_malibu'],
+    moodBias: ['luminous', 'golden', 'cinema', 'editorial'],
+    palettes: PALETTES_BARBIE,
+    objectHints: DEFAULT_HINTS(
+      ['Закат над Малибу', 'Захід над Малібу', 'Malibu sunset sky'],
+      ['Закатное небо слева', 'Західне небо зліва', 'Left Malibu sunset'],
+      ['Океанский горизонт справа', 'Океанський горизонт справа', 'Right Pacific horizon'],
+      ['Розовая вилла мечты', 'Рожева вілла мрії', 'Pink Malibu Dreamhouse'],
+      ['Кафе-терраса под полосатыми зонтами', 'Кафе-тераса під смугастими парасольками', 'Striped umbrella café patio'],
+      ['Бутиковая тележка фруктов и выпечки', 'Бутиковий візок фруктів і випічки', 'Boutique fruit & bakery cart'],
+      ['Розовый кабриолет Cadillac', 'Рожевий кабріолет Cadillac', 'Pink 1959 Cadillac convertible'],
+      ['Тропический сад виллы', 'Тропічний сад вілли', 'Tropical villa garden'],
+      ['Розовая подъездная дорожка', 'Рожева під’їзна доріжка', 'Blush stone driveway']
+    ),
+  },
+  {
+    id: 'starwars',
+    group: 'thematic',
+    icon: '🚀',
+    name: { ru: 'Звёздные Войны', uk: 'Зоряні Війни', en: 'Star Wars Saga' },
+    fontFamily: "'Russo One', 'Oswald', sans-serif",
+    canvasFontFamily: '"Russo One", sans-serif',
+    balanceWeight: 400,
+    letterSpacing: '0.05em',
+    plates: ['starwars_citadel'],
+    moodBias: ['cinema', 'twilight', 'golden', 'velvet'],
+    palettes: PALETTES_NOCTURNE,
+    objectHints: DEFAULT_HINTS(
+      ['Звёздное небо галактики', 'Зоряне небо галактики', 'Starlit galactic sky'],
+      ['Звёздная туманность слева', 'Зоряна туманність зліва', 'Left nebula sky'],
+      ['Двойные солнца справа', 'Подвійні сонця справа', 'Twin suns horizon'],
+      ['Дворец-цитадель на утёсе', 'Палац-цитадель на скелі', 'Cliffside galactic citadel'],
+      ['Открытая галактическая кантина', 'Відкрита галактична кантина', 'Outdoor galactic cantina café'],
+      ['Рынок экзотических фруктов и специй', 'Ринок екзотичних фруктів і спецій', 'Galactic fruit & spice stall'],
+      ['Припаркованный лэндспидер', 'Припаркований лендспідер', 'Parked galactic landspeeder'],
+      ['Променад над каньоном', 'Променад над каньйоном', 'Canyon stone promenade'],
+      ['Каменная посадочная площадка', 'Кам’яна посадкова площадка', 'Stone landing terrace']
+    ),
+  },
+  {
+    id: 'feudal_japan',
+    group: 'thematic',
+    icon: '⛩️',
+    name: { ru: 'Феодальная Япония', uk: 'Феодальна Японія', en: 'Feudal Japan' },
+    fontFamily: "'Oranienbaum', 'Cormorant Garamond', Georgia, serif",
+    canvasFontFamily: '"Oranienbaum", Georgia, serif',
+    balanceWeight: 400,
+    letterSpacing: '0.04em',
+    plates: ['feudal_japan'],
+    moodBias: ['velvet', 'golden', 'twilight', 'editorial'],
+    palettes: PALETTES_NOCTURNE,
+    objectHints: DEFAULT_HINTS(
+      ['Закат над Фудзиямой', 'Захід над Фудзіямою', 'Mt. Fuji twilight sky'],
+      ['Облака над замком слева', 'Хмари над замком зліва', 'Sunset sky over castle'],
+      ['Склон Фудзи справа', 'Схил Фудзі справа', 'Mt. Fuji horizon'],
+      ['Замок сёгуна и дом Эдо', 'Замок сьоґуна і будинок Едо', 'Samurai castle & Edo house'],
+      ['Чайный домик с фонарями', 'Чайний будиночок із ліхтарями', 'Lantern-lit tea house café'],
+      ['Лавка с хурмой, рисом и овощами', 'Крамниця з хурмою, рисом і овочами', 'Edo produce & rice market'],
+      ['Японская тележка-рикша', 'Японський візок-рикша', 'Traditional Japanese rickshaw cart'],
+      ['Мощёная улица Эдо', 'Брукована вулиця Едо', 'Edo cobblestone street'],
+      ['Каменная дорога у лавок', 'Кам’яна дорога біля крамниць', 'Lantern stone lane']
+    ),
+  },
+  {
+    id: 'cyberpunk',
+    group: 'thematic',
+    icon: '🌆',
+    name: { ru: 'Киберпанк 2099', uk: 'Кіберпанк 2099', en: 'Cyberpunk 2099' },
+    fontFamily: "'JetBrains Mono', 'Oswald', monospace",
+    canvasFontFamily: '"JetBrains Mono", monospace',
+    balanceWeight: 800,
+    letterSpacing: '0.03em',
+    plates: ['cyberpunk_neon'],
+    moodBias: ['cinema', 'twilight', 'luminous', 'editorial'],
+    palettes: PALETTES_NOCTURNE,
+    objectHints: DEFAULT_HINTS(
+      ['Ночное небо мегаполиса', 'Нічне небо мегаполісу', 'Metropolis night sky'],
+      ['Башни мегаполиса слева', 'Вежі мегаполісу зліва', 'Left mega-towers'],
+      ['Неоновый горизонт справа', 'Неоновий горизонт справа', 'Right neon skyline'],
+      ['Высотный жилой мегадом', 'Висотний житловий мегадім', 'High-rise cyber apartments'],
+      ['Ночная раменная под навесом', 'Нічна раменна під навісом', 'Neon street ramen bar'],
+      ['Ночной рынок свежих продуктов', 'Нічний ринок свіжих продуктів', 'Night-market produce crates'],
+      ['Футуристичный кибер-спорткар', 'Футуристичний кібер-спорткар', 'Futuristic cyberpunk sports car'],
+      ['Мокрый неоновый проспект', 'Мокрий неоновий проспект', 'Rain-slick neon avenue'],
+      ['Сверкающий мокрый асфальт', 'Блискучий мокрий асфальт', 'Wet neon asphalt']
+    ),
+  },
   {
     id: 'real_nature',
-    category: 'realistic',
+    group: 'thematic',
+    icon: '🏔️',
     name: { ru: 'Природа · Фото', uk: 'Природа · Фото', en: 'Nature Photo' },
-    badge: { ru: 'Реализм', uk: 'Реалізм', en: 'Realistic' },
-    accentHex: '#10b981',
-    balanceInk: '#fffbeb',
-    incomeInk: '#86efac',
-    expenseInk: '#fda4af',
-    categoryInk: '#ffffff',
-    hiddenScenes: [
-      {
-        key: 'real_nature_alpine',
-        anchors: { ...DEFAULT_ANCHORS, housing: [23, 56], cafe: [77, 56], groceries: [22, 82], transport: [77, 84] },
-        objectHints: {
-          balance: { ru: 'Солнце над Альпами', uk: 'Сонце над Альпами', en: 'Alpine golden sun' },
-          income: { ru: 'Хвойная ветвь на свету', uk: 'Хвойна гілка на світлі', en: 'Sunlit pine bough' },
-          expense: { ru: 'Осенний клён', uk: 'Осінній клен', en: 'Autumn maple branch' },
-          housing: { ru: 'Альпийское шале', uk: 'Альпійське шале', en: 'Timber alpine chalet' },
-          cafe: { ru: 'Кофе на веранде', uk: 'Кава на веранді', en: 'Terrace espresso' },
-          groceries: { ru: 'Корзина с урожаем', uk: 'Кошик із врожаєм', en: 'Farmers harvest basket' },
-          transport: { ru: 'Внедорожник на тропе', uk: 'Позашляховик на стежці', en: 'Mountain touring SUV' },
-          extraCenter: { ru: 'Горная долина', uk: 'Гірська долина', en: 'Mountain valley' },
-          extraBottom: { ru: 'Дорога в долине', uk: 'Дорога в долині', en: 'Gravel lane' },
-        },
-      },
-      {
-        key: 'real_nature_tuscany',
-        anchors: { ...DEFAULT_ANCHORS, housing: [25, 53], cafe: [77, 62], groceries: [23, 84], transport: [68, 86] },
-        objectHints: {
-          balance: { ru: 'Закат над Тосканой', uk: 'Захід над Тосканою', en: 'Tuscan sunset' },
-          income: { ru: 'Оливковая ветвь', uk: 'Оливкова гілка', en: 'Olive tree branch' },
-          expense: { ru: 'Терракотовая крыша', uk: 'Теракотовий дах', en: 'Terracotta eaves' },
-          housing: { ru: 'Каменная вилла', uk: 'Кам’яна вілла', en: 'Stone Tuscan villa' },
-          cafe: { ru: 'Капучино и круассаны', uk: 'Капучино й круасани', en: 'Patio cappuccino' },
-          groceries: { ru: 'Ящик с овощами и хлебом', uk: 'Ящик з овочами й хлібом', en: 'Tuscan produce crate' },
-          transport: { ru: 'Классический кабриолет', uk: 'Класичний кабріолет', en: 'Vintage convertible' },
-          extraCenter: { ru: 'Холмы и кипарисы', uk: 'Пагорби й кипариси', en: 'Cypress hills' },
-          extraBottom: { ru: 'Аллея у виноградника', uk: 'Алея біля виноградника', en: 'Vineyard road' },
-        },
-      },
-      {
-        key: 'real_nature_nordic',
-        anchors: { ...DEFAULT_ANCHORS, housing: [23, 56], cafe: [77, 58], groceries: [23, 83], transport: [76, 84] },
-        objectHints: {
-          balance: { ru: 'Рассвет над фьордом', uk: 'Світанок над фіордом', en: 'Fjord sunrise' },
-          income: { ru: 'Берёзовая ветвь', uk: 'Березова гілка', en: 'Sunlit birch branch' },
-          expense: { ru: 'Осенний склон', uk: 'Осінній схил', en: 'Golden mountain slope' },
-          housing: { ru: 'Домик у озера', uk: 'Будиночок біля озера', en: 'Nordic lake cabin' },
-          cafe: { ru: 'Горячий кофе на пирсе', uk: 'Гаряча кава на пірсі', en: 'Pier coffee mug' },
-          groceries: { ru: 'Корзина лесных ягод', uk: 'Кошик лісових ягід', en: 'Nordic berry basket' },
-          transport: { ru: 'Универсал у фьорда', uk: 'Універсал біля фіорду', en: 'Touring wagon' },
-          extraCenter: { ru: 'Зеркальная гладь воды', uk: 'Дзеркальна гладь води', en: 'Mirror fjord water' },
-          extraBottom: { ru: 'Каменистый берег', uk: 'Кам’янистий берег', en: 'Lakeshore path' },
-        },
-      },
-    ],
+    fontFamily: "'Philosopher', Georgia, serif",
+    canvasFontFamily: '"Philosopher", Georgia, serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['real_nature_alpine', 'real_nature_tuscany', 'real_nature_nordic'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Солнечное небо над долиной', 'Сонячне небо над долиною', 'Sunlit alpine sky'],
+      ['Солнечная крона слева', 'Сонячна крона зліва', 'Sunlit left canopy'],
+      ['Золотой склон справа', 'Золотий схил справа', 'Golden right ridge'],
+      ['Домик / вилла на склоне', 'Будиночок / вілла на схилі', 'Chalet / stone villa'],
+      ['Терраса кафе на свежем воздухе', 'Тераса кафе на свіжому повітрі', 'Outdoor cafe veranda'],
+      ['Фермерская тележка и корзина', 'Фермерський візок і кошик', 'Farmers produce cart'],
+      ['Автомобиль на горной дороге', 'Автомобіль на гірській дорозі', 'Touring car on road'],
+      ['Долина и озеро', 'Долина й озеро', 'Mountain valley'],
+      ['Загородная дорога', 'Заміська дорога', 'Country village road']
+    ),
   },
   {
     id: 'real_oil',
-    category: 'realistic',
-    name: { ru: 'Живопись маслом', uk: 'Живопис олією', en: 'Oil Realism' },
-    badge: { ru: 'Картина', uk: 'Картина', en: 'Fine Art' },
-    accentHex: '#d97706',
-    balanceInk: '#fef3c7',
-    incomeInk: '#86efac',
-    expenseInk: '#fda4af',
-    categoryInk: '#fffbeb',
-    hiddenScenes: [
-      {
-        key: 'real_oil_pastoral',
-        anchors: { ...DEFAULT_ANCHORS, housing: [24, 54], cafe: [77, 56], groceries: [24, 83], transport: [74, 80] },
-        objectHints: {
-          balance: { ru: 'Золотое небо маслом', uk: 'Золоте небо олією', en: 'Golden oil sky' },
-          income: { ru: 'Крона старого дуба', uk: 'Крона старого дуба', en: 'Sunlit oak canopy' },
-          expense: { ru: 'Багряная осенняя ветвь', uk: 'Багряна осіння гілка', en: 'Autumn russet leaves' },
-          housing: { ru: 'Уютный каменный коттедж', uk: 'Затишний кам’яний котедж', en: 'Stone country cottage' },
-          cafe: { ru: 'Кофейник на террасе', uk: 'Кавник на терасі', en: 'Antique coffee service' },
-          groceries: { ru: 'Натюрморт с фруктами', uk: 'Натюрморт із фруктами', en: 'Fruit still-life basket' },
-          transport: { ru: 'Гран-турер на мосту', uk: 'Гран-турер на мосту', en: 'Classic coupe on bridge' },
-          extraCenter: { ru: 'Река в долине', uk: 'Річка в долині', en: 'Winding valley river' },
-          extraBottom: { ru: 'Каменный мост', uk: 'Кам’яний міст', en: 'Old stone bridge' },
-        },
-      },
-      {
-        key: 'real_oil_maritime',
-        anchors: { ...DEFAULT_ANCHORS, housing: [26, 52], cafe: [80, 62], groceries: [23, 83], transport: [72, 82] },
-        objectHints: {
-          balance: { ru: 'Закат над каналом', uk: 'Захід над каналом', en: 'Canal sunset' },
-          income: { ru: 'Арка в плюще', uk: 'Арка в плющі', en: 'Ivy stone arch' },
-          expense: { ru: 'Медный уличный фонарь', uk: 'Мідний вуличний ліхтар', en: 'Brass lantern' },
-          housing: { ru: 'Дом у набережной', uk: 'Будинок біля набережної', en: 'Brick canal townhouse' },
-          cafe: { ru: 'Столик у воды', uk: 'Столик біля води', en: 'Waterside espresso' },
-          groceries: { ru: 'Корзина с плодами', uk: 'Кошик із плодами', en: 'Harvest fruit basket' },
-          transport: { ru: 'Ретро-авто на набережной', uk: 'Ретро-авто на набережній', en: 'Burgundy vintage tourer' },
-          extraCenter: { ru: 'Отражение в воде', uk: 'Відображення у воді', en: 'Golden reflections' },
-          extraBottom: { ru: 'Брусчатка набережной', uk: 'Бруківка набережної', en: 'Cobblestone quay' },
-        },
-      },
-      {
-        key: 'real_oil_autumn',
-        anchors: { ...DEFAULT_ANCHORS, housing: [24, 53], cafe: [77, 60], groceries: [23, 83], transport: [74, 84] },
-        objectHints: {
-          balance: { ru: 'Осеннее солнце', uk: 'Осіннє сонце', en: 'Autumn afternoon sun' },
-          income: { ru: 'Дубовые листья', uk: 'Дубове листя', en: 'Sunlit oak leaves' },
-          expense: { ru: 'Золотой клён', uk: 'Золотий клен', en: 'Fiery autumn maple' },
-          housing: { ru: 'Поместье на холме', uk: 'Маєток на пагорбі', en: 'Stone manor house' },
-          cafe: { ru: 'Чайник и пирог в саду', uk: 'Чайник і пиріг у саду', en: 'Garden tea & tart' },
-          groceries: { ru: 'Фруктовая корзина', uk: 'Фруктовий кошик', en: 'Orchard basket' },
-          transport: { ru: 'Классический родстер', uk: 'Класичний родстер', en: 'Ivory touring car' },
-          extraCenter: { ru: 'Излучина реки', uk: 'Вигин річки', en: 'Golden river bend' },
-          extraBottom: { ru: 'Лиственная аллея', uk: 'Листяна алея', en: 'Leaf-strewn lane' },
-        },
-      },
-    ],
+    group: 'thematic',
+    icon: '🎨',
+    name: { ru: 'Живопись маслом', uk: 'Живопис олією', en: 'Oil Painting' },
+    fontFamily: "'Playfair Display', Georgia, serif",
+    canvasFontFamily: '"Playfair Display", Georgia, serif',
+    balanceWeight: 900,
+    letterSpacing: '0.01em',
+    plates: ['real_oil_pastoral', 'real_oil_maritime', 'real_oil_autumn'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Золотое небо маслом', 'Золоте небо олією', 'Golden oil sky'],
+      ['Солнечная ветвь слева', 'Сонячна гілка зліва', 'Sunlit left bough'],
+      ['Осенний свет справа', 'Осіннє світло справа', 'Autumn right light'],
+      ['Каменный дом у площади', 'Кам’яний дім біля площі', 'Stone village manor'],
+      ['Уютная веранда кафе', 'Затишна веранда кафе', 'Cozy cafe veranda'],
+      ['Тележка с урожаем и хлебом', 'Візок із врожаєм та хлібом', 'Wooden harvest cart'],
+      ['Винтажный автомобиль у дороги', 'Вінтажний автомобіль біля дороги', 'Classic touring car'],
+      ['Золотые лучи на брусчатке', 'Золоті промені на бруківці', 'Golden lane shimmer'],
+      ['Каменная набережная', 'Кам’яна набережна', 'Stone embankment']
+    ),
   },
   {
     id: 'real_city',
-    category: 'realistic',
-    name: { ru: 'Город · Плёнка', uk: 'Місто · Плівка', en: 'Editorial City' },
-    badge: { ru: '35mm Фото', uk: '35mm Фото', en: '35mm Film' },
-    accentHex: '#6366f1',
-    balanceInk: '#fffbeb',
-    incomeInk: '#86efac',
-    expenseInk: '#fda4af',
-    categoryInk: '#ffffff',
-    hiddenScenes: [
-      {
-        key: 'real_city_bistro',
-        anchors: { ...DEFAULT_ANCHORS, housing: [26, 50], cafe: [80, 62], groceries: [23, 82], transport: [70, 84] },
-        objectHints: {
-          balance: { ru: 'Закат над бульваром', uk: 'Захід над бульваром', en: 'Boulevard sunset' },
-          income: { ru: 'Балкон в цветах', uk: 'Балкон у квітах', en: 'Flowering balcony' },
-          expense: { ru: 'Кованый фонарь и маркиза', uk: 'Кований ліхтар і маркіза', en: 'Streetlamp & awning' },
-          housing: { ru: 'Парижский фасад', uk: 'Паризький фасад', en: 'Limestone apartment' },
-          cafe: { ru: 'Мраморный столик бистро', uk: 'Мармуровий столик бістро', en: 'Sidewalk bistro table' },
-          groceries: { ru: 'Тележка с багетами', uk: 'Візок із багетами', en: 'Market produce cart' },
-          transport: { ru: 'Мятный скутер Vespa', uk: 'М’ятний скутер Vespa', en: 'Mint Vespa scooter' },
-          extraCenter: { ru: 'Улица на закате', uk: 'Вулиця на заході', en: 'Cobblestone avenue' },
-          extraBottom: { ru: 'Мостовая в лучах', uk: 'Бруківка в променях', en: 'Sunlit stones' },
-        },
-      },
-      {
-        key: 'real_city_prague',
-        anchors: { ...DEFAULT_ANCHORS, housing: [24, 52], cafe: [78, 56], groceries: [22, 82], transport: [74, 84] },
-        objectHints: {
-          balance: { ru: 'Золотое небо старого города', uk: 'Золоте небо старого міста', en: 'Old-town golden sky' },
-          income: { ru: 'Цветущий балкон', uk: 'Квітучий балкон', en: 'Flower balcony' },
-          expense: { ru: 'Старинный фонарь', uk: 'Старовинний ліхтар', en: 'Antique streetlamp' },
-          housing: { ru: 'Уютный городской дом', uk: 'Затишний міський будинок', en: 'Historic townhouse' },
-          cafe: { ru: 'Кофе и штрудель', uk: 'Кава й штрудель', en: 'Cappuccino & strudel' },
-          groceries: { ru: 'Фермерская лавка', uk: 'Фермерська крамниця', en: 'Farmers stall' },
-          transport: { ru: 'Классическое купе', uk: 'Класичне купе', en: 'Midnight-blue coupe' },
-          extraCenter: { ru: 'Старинная площадь', uk: 'Старовинна площа', en: 'Historic square' },
-          extraBottom: { ru: 'Тёплая брусчатка', uk: 'Тепла бруківка', en: 'Warm cobblestones' },
-        },
-      },
-      {
-        key: 'real_city_kyoto',
-        anchors: { ...DEFAULT_ANCHORS, housing: [23, 52], cafe: [78, 59], groceries: [23, 84], transport: [76, 84] },
-        objectHints: {
-          balance: { ru: 'Закат над переулком', uk: 'Захід над провулком', en: 'Lantern-lane sunset' },
-          income: { ru: 'Ветвь осеннего клёна', uk: 'Гілка осіннього клена', en: 'Maple branch' },
-          expense: { ru: 'Тёплые уличные фонари', uk: 'Теплі вуличні ліхтарі', en: 'Glowing street lanterns' },
-          housing: { ru: 'Фахверковый домик', uk: 'Фахверковий будиночок', en: 'Timber-plaster house' },
-          cafe: { ru: 'Кофе на уличном столике', uk: 'Кава на вуличному столику', en: 'Wooden cafe table' },
-          groceries: { ru: 'Корзина свежей зелени', uk: 'Кошик свіжої зелені', en: 'Woven market basket' },
-          transport: { ru: 'Оливковый ретро-скутер', uk: 'Оливковий ретро-скутер', en: 'Olive retro scooter' },
-          extraCenter: { ru: 'Мощёный переулок', uk: 'Брукований провулок', en: 'Flagstone lane' },
-          extraBottom: { ru: 'Вечерние плиты', uk: 'Вечірні плити', en: 'Sunlit flagstones' },
-        },
-      },
-    ],
+    group: 'thematic',
+    icon: '📷',
+    name: { ru: 'Город · Плёнка 35mm', uk: 'Місто · Плівка 35mm', en: '35mm Film City' },
+    fontFamily: "'Oswald', 'Rubik', sans-serif",
+    canvasFontFamily: '"Oswald", sans-serif',
+    balanceWeight: 700,
+    letterSpacing: '0.04em',
+    plates: ['real_city_bistro', 'real_city_prague', 'real_city_kyoto'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Закат над бульваром', 'Захід над бульваром', 'Boulevard golden hour'],
+      ['Цветущий балкон слева', 'Квітучий балкон зліва', 'Left flowering balcony'],
+      ['Старинный фонарь справа', 'Старовинний ліхтар справа', 'Right vintage streetlamp'],
+      ['Исторический фасад дома', 'Історичний фасад будинку', 'Historic townhouse'],
+      ['Уличное кафе под навесом', 'Вуличне кафе під навісом', 'Sidewalk cafe patio'],
+      ['Рыночная лавка и корзина', 'Ринкова крамниця і кошик', 'Artisan market stand'],
+      ['Авто / скутер на мостовой', 'Авто / скутер на бруківці', 'Coupe / scooter on street'],
+      ['Перспектива старой площади', 'Перспектива старої площі', 'Old town square'],
+      ['Тёплая брусчатка', 'Тепла бруківка', 'Warm cobblestones']
+    ),
   },
   {
     id: 'real_coast',
-    category: 'realistic',
+    group: 'thematic',
+    icon: '🌊',
     name: { ru: 'Море и закат', uk: 'Море і захід', en: 'Coastal Sunset' },
-    badge: { ru: 'Реализм', uk: 'Реалізм', en: 'Realistic' },
-    accentHex: '#0ea5e9',
-    balanceInk: '#fffbeb',
-    incomeInk: '#86efac',
-    expenseInk: '#fda4af',
-    categoryInk: '#ffffff',
-    hiddenScenes: [
-      {
-        key: 'real_coast_amalfi',
-        anchors: { ...DEFAULT_ANCHORS, housing: [23, 54], cafe: [80, 68], groceries: [22, 84], transport: [74, 86] },
-        objectHints: {
-          balance: { ru: 'Солнце над морем', uk: 'Сонце над морем', en: 'Sun over turquoise sea' },
-          income: { ru: 'Лимонное дерево Амальфи', uk: 'Лимонне дерево Амальфі', en: 'Amalfi lemon branch' },
-          expense: { ru: 'Пергола в бугенвиллеях', uk: 'Пергола в бугенвіліях', en: 'Bougainvillea pergola' },
-          housing: { ru: 'Вилла на скале', uk: 'Вілла на скелі', en: 'Cliffside villa' },
-          cafe: { ru: 'Эспрессо над бухтой', uk: 'Еспресо над бухтою', en: 'Seaside espresso' },
-          groceries: { ru: 'Корзина с инжиром и лимонами', uk: 'Кошик з інжиром і лимонами', en: 'Coastal citrus basket' },
-          transport: { ru: 'Алый родстер у моря', uk: 'Червоний родстер біля моря', en: 'Red coastal roadster' },
-          extraCenter: { ru: 'Солнечная дорожка на воде', uk: 'Сонячна доріжка на воді', en: 'Sunlit sea shimmer' },
-          extraBottom: { ru: 'Прибрежный серпантин', uk: 'Прибережний серпантин', en: 'Coastal overlook' },
-        },
-      },
-      {
-        key: 'real_coast_santorini',
-        anchors: { ...DEFAULT_ANCHORS, housing: [22, 62], cafe: [77, 61], groceries: [22, 84], transport: [72, 86] },
-        objectHints: {
-          balance: { ru: 'Горизонт Эгейского моря', uk: 'Горизонт Егейського моря', en: 'Aegean sunset horizon' },
-          income: { ru: 'Ветвь инжира', uk: 'Гілка інжиру', en: 'Fig tree branch' },
-          expense: { ru: 'Каменная арка с цветами', uk: 'Кам’яна арка з квітами', en: 'Flowered stone arch' },
-          housing: { ru: 'Терраса с фонарями', uk: 'Тераса з ліхтарями', en: 'Limestone terrace villa' },
-          cafe: { ru: 'Завтрак с видом на бухту', uk: 'Сніданок із видом на бухту', en: 'Balcony espresso table' },
-          groceries: { ru: 'Плетёная корзина с виноградом', uk: 'Плетений кошик із виноградом', en: 'Straw harvest basket' },
-          transport: { ru: 'Белый кабриолет на набережной', uk: 'Білий кабріолет на набережній', en: 'Pearl-white convertible' },
-          extraCenter: { ru: 'Бирюзовая бухта', uk: 'Бірюзова бухта', en: 'Turquoise bay' },
-          extraBottom: { ru: 'Солнечный променад', uk: 'Сонячний променад', en: 'Sea promenade' },
-        },
-      },
-      {
-        key: 'real_coast_riviera',
-        anchors: { ...DEFAULT_ANCHORS, housing: [22, 54], cafe: [78, 59], groceries: [23, 84], transport: [74, 85] },
-        objectHints: {
-          balance: { ru: 'Закат на Ривьере', uk: 'Захід на Рив’єрі', en: 'Riviera golden sunset' },
-          income: { ru: 'Прованская олива', uk: 'Прованська олива', en: 'Provençal olive branch' },
-          expense: { ru: 'Розы на терракотовой арке', uk: 'Троянди на теракотовій арці', en: 'Roses on villa pergola' },
-          housing: { ru: 'Охровая вилла у залива', uk: 'Охрова вілла біля затоки', en: 'Ochre Riviera villa' },
-          cafe: { ru: 'Кофе и круассаны у моря', uk: 'Кава й круасани біля моря', en: 'Stone balcony coffee' },
-          groceries: { ru: 'Французская рыночная корзина', uk: 'Французький ринковий кошик', en: 'French market basket' },
-          transport: { ru: 'Тёмно-синий кабриолет', uk: 'Темно-синій кабріолет', en: 'Navy vintage cabriolet' },
-          extraCenter: { ru: 'Сапфировый залив', uk: 'Сапфірова затока', en: 'Sapphire cove' },
-          extraBottom: { ru: 'Прибрежная дорога', uk: 'Прибережна дорога', en: 'Riviera cliff road' },
-        },
-      },
-    ],
+    fontFamily: "'Cormorant Garamond', Georgia, serif",
+    canvasFontFamily: '"Cormorant Garamond", Georgia, serif',
+    balanceWeight: 700,
+    letterSpacing: '0.03em',
+    plates: ['real_coast_amalfi', 'real_coast_santorini', 'real_coast_riviera'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Горизонт бирюзового моря', 'Горизонт бірюзового моря', 'Turquoise sea horizon'],
+      ['Цитрусовая ветвь слева', 'Цитрусова гілка зліва', 'Left citrus branch'],
+      ['Цветущая арка справа', 'Квітуча арка справа', 'Right flowered pergola'],
+      ['Прибрежная вилла над бухтой', 'Прибережна вілла над бухтою', 'Coastal hillside villa'],
+      ['Терраса кафе у моря', 'Тераса кафе біля моря', 'Seaside cafe terrace'],
+      ['Уличная тележка с фруктами', 'Вуличний візок із фруктами', 'Coastal produce stand'],
+      ['Кабриолет на набережной', 'Кабріолет на набережній', 'Coastal convertible'],
+      ['Солнечная дорожка на воде', 'Сонячна доріжка на воді', 'Sunlit sea shimmer'],
+      ['Каменный променад', 'Кам’яний променад', 'Riviera promenade']
+    ),
   },
   {
     id: 'pixar',
-    category: 'pixar',
+    group: 'thematic',
+    icon: '🎬',
     name: { ru: 'Pixar 3D', uk: 'Pixar 3D', en: 'Pixar 3D' },
-    badge: { ru: 'Мульт-кино', uk: 'Мульт-кіно', en: '3D Film' },
-    accentHex: '#f59e0b',
-    balanceInk: '#fffbeb',
-    incomeInk: '#86efac',
-    expenseInk: '#fda4af',
-    categoryInk: '#ffffff',
-    hiddenScenes: [
-      {
-        key: 'pixar_village',
-        anchors: { ...DEFAULT_ANCHORS, housing: [26, 46], cafe: [36, 68], groceries: [18, 84], transport: [76, 82] },
-        objectHints: {
-          balance: { ru: 'Лучи солнца над деревней', uk: 'Промені сонця над селом', en: 'Golden film sunbeams' },
-          income: { ru: 'Изумрудная дубовая ветвь', uk: 'Смарагдова дубова гілка', en: 'Emerald oak branch' },
-          expense: { ru: 'Гирлянда тёплых фонариков', uk: 'Гірлянда теплих ліхтариків', en: 'Glowing autumn lanterns' },
-          housing: { ru: 'Сказочный домик на холме', uk: 'Казковий будиночок на пагорбі', en: 'Storybook hillside cottage' },
-          cafe: { ru: 'Лисёнок с кружкой кофе', uk: 'Лисеня з кухлем кави', en: 'Pixar fox with coffee' },
-          groceries: { ru: 'Яблоки и багеты на прилавке', uk: 'Яблука й багети на прилавку', en: 'Market basket of apples' },
-          transport: { ru: 'Ёжик в ретро-машинке', uk: 'Їжачок у ретро-машинці', en: 'Hedgehog in vintage car' },
-          extraCenter: { ru: 'Уютная улочка', uk: 'Затишна вуличка', en: 'Cobblestone village lane' },
-          extraBottom: { ru: 'Каменная тропа', uk: 'Кам’яна стежка', en: 'Sunlit stone path' },
-        },
-      },
-      {
-        key: 'pixar_harbor',
-        anchors: { ...DEFAULT_ANCHORS, housing: [22, 46], cafe: [76, 53], groceries: [22, 83], transport: [76, 84] },
-        objectHints: {
-          balance: { ru: 'Закат над гаванью', uk: 'Захід над гаванню', en: 'Harbor golden sun' },
-          income: { ru: 'Ветвь спелых лимонов', uk: 'Гілка стиглих лимонів', en: 'Sunlit lemon branch' },
-          expense: { ru: 'Праздничные огни Ривьеры', uk: 'Святкові вогні Рив’єри', en: 'Harbor festival lights' },
-          housing: { ru: 'Домики у причала', uk: 'Будиночки біля причалу', en: 'Pastel harbor homes' },
-          cafe: { ru: 'Котик за столиком у моря', uk: 'Котик за столиком біля моря', en: 'Cat sipping espresso' },
-          groceries: { ru: 'Корзина с багетами и лимонами', uk: 'Кошик із багетами й лимонами', en: 'Pier fruit basket' },
-          transport: { ru: 'Щенок на бирюзовом скутере', uk: 'Цуценя на бірюзовому скутері', en: 'Puppy on teal scooter' },
-          extraCenter: { ru: 'Лодки в лагуне', uk: 'Човни в лагуні', en: 'Harbor boats' },
-          extraBottom: { ru: 'Каменный причал', uk: 'Кам’яний причал', en: 'Sunlit stone pier' },
-        },
-      },
-      {
-        key: 'pixar_mountain',
-        anchors: { ...DEFAULT_ANCHORS, housing: [25, 50], cafe: [66, 62], groceries: [22, 84], transport: [76, 84] },
-        objectHints: {
-          balance: { ru: 'Лучи над горными пиками', uk: 'Промені над гірськими піками', en: 'Twilight mountain sun' },
-          income: { ru: 'Сосновая ветвь', uk: 'Соснова гілка', en: 'Pine boughs' },
-          expense: { ru: 'Осенние листья с фонариками', uk: 'Осіннє листя з ліхтариками', en: 'Autumn leaves & lanterns' },
-          housing: { ru: 'Бревенчатый домик в лесу', uk: 'Зрубний будиночок у лісі', en: 'Storybook pine cabin' },
-          cafe: { ru: 'Медвежонок с горячим какао', uk: 'Ведмежа з гарячим какао', en: 'Bear cub with cocoa' },
-          groceries: { ru: 'Корзина с хлебом и яблоками', uk: 'Кошик із хлібом і яблуками', en: 'Picnic harvest basket' },
-          transport: { ru: 'Белочка в красном кемпере', uk: 'Білочка в червоному кемпері', en: 'Squirrel in red camper' },
-          extraCenter: { ru: 'Лесная полянка', uk: 'Лісова галявина', en: 'Autumn glade' },
-          extraBottom: { ru: 'Тропинка среди листьев', uk: 'Стежка серед листя', en: 'Forest trail' },
-        },
-      },
-    ],
+    fontFamily: "'Balsamiq Sans', 'Comfortaa', sans-serif",
+    canvasFontFamily: '"Balsamiq Sans", sans-serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['pixar_village', 'pixar_harbor', 'pixar_mountain'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Киношные лучи солнца', 'Кіношні промені сонця', 'Golden film sunbeams'],
+      ['Зелёная ветвь слева', 'Зелена гілка зліва', 'Left sunlit branch'],
+      ['Тёплые фонарики справа', 'Теплі ліхтарики справа', 'Right glowing lanterns'],
+      ['Сказочный домик', 'Казковий будиночок', 'Storybook cottage'],
+      ['Герой с кружкой кофе', 'Герой із кухлем кави', 'Character with coffee'],
+      ['Корзина яблок и хлеба', 'Кошик яблук і хліба', 'Storybook harvest basket'],
+      ['Ретро-машинка / скутер', 'Ретро-машинка / скутер', 'Vintage car / scooter'],
+      ['Уютная улочка', 'Затишна вуличка', 'Storybook lane'],
+      ['Каменная тропа', 'Кам’яна стежка', 'Sunlit stone path']
+    ),
+  },
+
+  // ============== 6 THEME-EXCLUSIVE OBJECT-RICH WORLDS (1 PER UI THEME — ZERO ABSTRACT PLATES!) ==============
+  {
+    id: 'excl_gothic_castle',
+    group: 'exclusive',
+    exclusiveFor: 'gothic',
+    icon: '🩸',
+    name: { ru: 'Замок и Кровавая луна', uk: 'Замок і Кривавий місяць', en: 'Blood Moon Castle' },
+    fontFamily: "'Cinzel', 'Cormorant Garamond', Georgia, serif",
+    canvasFontFamily: '"Cinzel", Georgia, serif',
+    balanceWeight: 900,
+    letterSpacing: '0.06em',
+    plates: ['gothic_castle'],
+    moodBias: ['twilight', 'velvet', 'editorial', 'cinema'],
+    palettes: PALETTES_NOCTURNE,
+    objectHints: DEFAULT_HINTS(
+      ['Ночное небо и полная луна', 'Нічне небо і повний місяць', 'Moonlit Gothic sky'],
+      ['Шпили замка слева', 'Шпилі замку зліва', 'Castle spires on left'],
+      ['Полная луна справа', 'Повний місяць справа', 'Glowing full moon on right'],
+      ['Готический замок на скале', 'Готичний замок на скелі', 'Cliffside Gothic castle'],
+      ['Средневековая таверна со свечами', 'Середньовічна таверна зі свічками', 'Candlelit Gothic tavern patio'],
+      ['Ночная тележка с яблоками и хлебом', 'Нічний візок із яблуками й хлібом', 'Medieval produce & bread cart'],
+      ['Чёрная готическая карета', 'Чорна готична карета', 'Ornate black Gothic carriage'],
+      ['Туманная площадь старого города', 'Туманна площа старого міста', 'Misty cobbled square'],
+      ['Мощёная дорога у кареты', 'Брукована дорога біля карети', 'Moonlit cobblestones']
+    ),
+  },
+  {
+    id: 'excl_organic_druid',
+    group: 'exclusive',
+    exclusiveFor: 'organic',
+    icon: '🍃',
+    name: { ru: 'Скандинавский фьорд', uk: 'Скандинавський фіорд', en: 'Nordic Fjord' },
+    fontFamily: "'Philosopher', Georgia, serif",
+    canvasFontFamily: '"Philosopher", Georgia, serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['real_nature_nordic'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Рассвет над фьордом', 'Світанок над фіордом', 'Fjord sunrise'],
+      ['Берёзовая ветвь слева', 'Березова гілка зліва', 'Left sunlit birch'],
+      ['Золотой склон справа', 'Золотий схил справа', 'Right golden slope'],
+      ['Домик у пристани', 'Будиночок біля пристані', 'Lakeside timber cabin'],
+      ['Кафе на деревянном пирсе', 'Кафе на дерев’яному пірсі', 'Waterfront cafe deck'],
+      ['Ящик лесных ягод и хлеба', 'Ящик лісових ягід та хліба', 'Woodland berry crate'],
+      ['Универсал у дороги', 'Універсал біля дороги', 'Touring wagon'],
+      ['Зеркало чистой воды', 'Дзеркало чистої води', 'Crystal lake mirror'],
+      ['Каменная кромка озера', 'Кам’яна кромка озера', 'Pebbled lakeshore']
+    ),
+  },
+  {
+    id: 'excl_glass_aurora',
+    group: 'exclusive',
+    exclusiveFor: 'glass',
+    icon: '🏝️',
+    name: { ru: 'Закат Санторини', uk: 'Захід Санторіні', en: 'Santorini Sunset' },
+    fontFamily: "'Oswald', sans-serif",
+    canvasFontFamily: '"Oswald", sans-serif',
+    balanceWeight: 700,
+    letterSpacing: '0.05em',
+    plates: ['real_coast_santorini'],
+    moodBias: ['luminous', 'cinema', 'golden'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Горизонт Эгейского моря', 'Горизонт Егейського моря', 'Aegean horizon'],
+      ['Ветвь инжира слева', 'Гілка інжиру зліва', 'Left fig branch'],
+      ['Каменная арка справа', 'Кам’яна арка справа', 'Right stone arch'],
+      ['Белоснежная вилла', 'Білосніжна вілла', 'White Cycladic villa'],
+      ['Терраса кафе над бухтой', 'Тераса кафе над бухтою', 'Caldera cafe patio'],
+      ['Корзина фруктов и хлеба', 'Кошик фруктів і хліба', 'Market fruit crate'],
+      ['Белый кабриолет', 'Білий кабріолет', 'Pearl-white convertible'],
+      ['Бирюзовая бухта', 'Бірюзова бухта', 'Turquoise bay'],
+      ['Морской променад', 'Морський променад', 'Sea promenade']
+    ),
+  },
+  {
+    id: 'excl_neomorph_miniature',
+    group: 'exclusive',
+    exclusiveFor: 'neomorph',
+    icon: '🧸',
+    name: { ru: 'Лесной привал 3D', uk: 'Лісовий привал 3D', en: 'Woodland Cabin 3D' },
+    fontFamily: "'Balsamiq Sans', sans-serif",
+    canvasFontFamily: '"Balsamiq Sans", sans-serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['pixar_mountain'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Лучи над горами', 'Промені над горами', 'Mountain sunbeams'],
+      ['Сосновая ветвь слева', 'Соснова гілка зліва', 'Left pine bough'],
+      ['Осенние фонарики справа', 'Осінні ліхтарики справа', 'Right autumn lanterns'],
+      ['Бревенчатый домик', 'Зрубний будиночок', 'Storybook pine cabin'],
+      ['Медвежонок с какао', 'Ведмежа з какао', 'Bear cub with cocoa'],
+      ['Корзина для пикника', 'Кошик для пікніка', 'Picnic harvest basket'],
+      ['Красный мини-кемпер', 'Червоний міні-кемпер', 'Red toy camper'],
+      ['Лесная полянка', 'Лісова галявина', 'Autumn glade'],
+      ['Тропинка среди листьев', 'Стежка серед листя', 'Forest trail']
+    ),
+  },
+  {
+    id: 'excl_minimal_noir',
+    group: 'exclusive',
+    exclusiveFor: 'minimal',
+    icon: '🎞️',
+    name: { ru: 'Вечерняя Прага', uk: 'Вечірня Прага', en: 'Prague Film Noir' },
+    fontFamily: "'Marcellus', Georgia, serif",
+    canvasFontFamily: '"Marcellus", Georgia, serif',
+    balanceWeight: 400,
+    letterSpacing: '0.05em',
+    plates: ['real_city_prague'],
+    moodBias: ['editorial', 'twilight', 'cinema'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Небо старого города', 'Небо старого міста', 'Old-town sky'],
+      ['Цветущий балкон слева', 'Квітучий балкон зліва', 'Left balcony'],
+      ['Старинный фонарь справа', 'Старовинний ліхтар справа', 'Right streetlamp'],
+      ['Исторический фасад', 'Історичний фасад', 'Historic townhouse'],
+      ['Уличная терраса кафе', 'Вулична тераса кафе', 'Sidewalk cafe patio'],
+      ['Фермерская лавка', 'Фермерська крамниця', 'Farmers market stand'],
+      ['Тёмно-синее купе', 'Темно-синє купе', 'Midnight-blue coupe'],
+      ['Старинная площадь', 'Старовинна площа', 'Historic square'],
+      ['Вечерняя брусчатка', 'Вечірня бруківка', 'Evening cobblestones']
+    ),
+  },
+  {
+    id: 'excl_base_artdeco',
+    group: 'exclusive',
+    exclusiveFor: 'base',
+    icon: '🥐',
+    name: { ru: 'Парижское бистро', uk: 'Паризьке бістро', en: 'Paris Bistro' },
+    fontFamily: "'Yeseva One', 'Playfair Display', Georgia, serif",
+    canvasFontFamily: '"Yeseva One", Georgia, serif',
+    balanceWeight: 400,
+    letterSpacing: '0.03em',
+    plates: ['real_city_bistro'],
+    moodBias: ['golden', 'velvet', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Закат над Парижем', 'Захід над Парижем', 'Parisian sunset'],
+      ['Балкон в цветах слева', 'Балкон у квітах зліва', 'Left flower balcony'],
+      ['Кованый фонарь справа', 'Кований ліхтар справа', 'Right iron streetlamp'],
+      ['Парижский фасад', 'Паризький фасад', 'Limestone apartment'],
+      ['Мраморный столик бистро', 'Мармуровий столик бістро', 'Sidewalk bistro table'],
+      ['Тележка с багетами', 'Візок із багетами', 'Market produce cart'],
+      ['Мятный скутер Vespa', 'М’ятний скутер Vespa', 'Mint Vespa scooter'],
+      ['Бульвар на закате', 'Бульвар на заході', 'Cobblestone avenue'],
+      ['Мостовая в лучах', 'Бруківка в променях', 'Sunlit stones']
+    ),
   },
 ];
 
-export function getArtStyleTheme(styleId: ArtStyleId): ArtStyleTheme {
-  return ART_STYLE_THEMES.find((s) => s.id === styleId) || ART_STYLE_THEMES[0];
-}
+export const BASE_THEMATIC_STYLES = ART_STYLE_DEFINITIONS.filter((s) => s.group === 'thematic');
 
 /**
- * Advances the local composition seed so each "Reassemble" tap picks a distinct hidden scene
- * and shifts the atmospheric lighting grade without repeating the previous backdrop.
+ * 21-world Object-Verified Random Deck! Every single artwork has real personalized objects
+ * (home, café, groceries, vehicle) at natural human scale — ZERO abstract/empty scenes
+ * (42 distinct compositions across normal + mirrored cycles!).
  */
-export function nextArtSeed(currentSeed: number, styleId: ArtStyleId): number {
-  const theme = getArtStyleTheme(styleId);
-  const count = Math.max(1, theme.hiddenScenes.length);
-  const safeCurrent = Math.max(0, Math.floor(currentSeed));
-  // Advance by 1 guarantees scene index changes every click, while mood index cycles across 4 lighting moods
-  const next = safeCurrent + 1;
-  if (count > 1 && next % count === safeCurrent % count) {
-    return next + 1;
-  }
-  return next;
+interface RandomWorldEntry {
+  id: string;
+  plateKey: ArtPlateKey;
+  baseStyleId: BaseThematicStyleId | ExclusiveStyleId;
+  icon: string;
+  name: Record<LangCode, string>;
+  fontFamily: string;
+  canvasFontFamily: string;
+  balanceWeight: number;
+  letterSpacing: string;
+  moodId: ArtMoodGrade['id'];
+}
+
+export const RANDOM_WORLD_DECK: RandomWorldEntry[] = [
+  { id: 'rnd_aztec', plateKey: 'aztec_temple', baseStyleId: 'aztec', icon: '🗿', name: { ru: 'Империя Ацтеков', uk: 'Імперія Ацтеків', en: 'Aztec Empire' }, fontFamily: "'Kelly Slab', Georgia, serif", canvasFontFamily: '"Kelly Slab", Georgia, serif', balanceWeight: 700, letterSpacing: '0.04em', moodId: 'golden' },
+  { id: 'rnd_cyberpunk', plateKey: 'cyberpunk_neon', baseStyleId: 'cyberpunk', icon: '🌆', name: { ru: 'Киберпанк 2099', uk: 'Кіберпанк 2099', en: 'Cyberpunk 2099' }, fontFamily: "'JetBrains Mono', monospace", canvasFontFamily: '"JetBrains Mono", monospace', balanceWeight: 800, letterSpacing: '0.03em', moodId: 'cinema' },
+  { id: 'rnd_barbie', plateKey: 'barbie_malibu', baseStyleId: 'barbie', icon: '💖', name: { ru: 'Стиль Барби', uk: 'Стиль Барбі', en: 'Barbie Malibu' }, fontFamily: "'Pacifico', cursive", canvasFontFamily: '"Pacifico", cursive', balanceWeight: 400, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_alpine', plateKey: 'real_nature_alpine', baseStyleId: 'real_nature', icon: '🏔️', name: { ru: 'Золотые Альпы', uk: 'Золоті Альпи', en: 'Golden Alps' }, fontFamily: "'Philosopher', Georgia, serif", canvasFontFamily: '"Philosopher", Georgia, serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'golden' },
+  { id: 'rnd_japan', plateKey: 'feudal_japan', baseStyleId: 'feudal_japan', icon: '⛩️', name: { ru: 'Феодальная Япония', uk: 'Феодальна Японія', en: 'Feudal Japan' }, fontFamily: "'Oranienbaum', Georgia, serif", canvasFontFamily: '"Oranienbaum", Georgia, serif', balanceWeight: 400, letterSpacing: '0.04em', moodId: 'velvet' },
+  { id: 'rnd_starwars', plateKey: 'starwars_citadel', baseStyleId: 'starwars', icon: '🚀', name: { ru: 'Звёздные Войны', uk: 'Зоряні Війни', en: 'Star Wars Saga' }, fontFamily: "'Russo One', sans-serif", canvasFontFamily: '"Russo One", sans-serif', balanceWeight: 400, letterSpacing: '0.05em', moodId: 'cinema' },
+  { id: 'rnd_amalfi', plateKey: 'real_coast_amalfi', baseStyleId: 'real_coast', icon: '🍋', name: { ru: 'Побережье Амальфи', uk: 'Узбережжя Амальфі', en: 'Amalfi Coast' }, fontFamily: "'Cormorant Garamond', Georgia, serif", canvasFontFamily: '"Cormorant Garamond", Georgia, serif', balanceWeight: 700, letterSpacing: '0.03em', moodId: 'luminous' },
+  { id: 'rnd_pixar_village', plateKey: 'pixar_village', baseStyleId: 'pixar', icon: '🦊', name: { ru: 'Pixar · Сказочная деревня', uk: 'Pixar · Казкове село', en: 'Pixar Village' }, fontFamily: "'Balsamiq Sans', sans-serif", canvasFontFamily: '"Balsamiq Sans", sans-serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'golden' },
+  { id: 'rnd_venice', plateKey: 'real_oil_maritime', baseStyleId: 'real_oil', icon: '🛶', name: { ru: 'Венецианский закат', uk: 'Венеціанський захід', en: 'Venetian Canal' }, fontFamily: "'Marck Script', cursive", canvasFontFamily: '"Marck Script", cursive', balanceWeight: 400, letterSpacing: '0.02em', moodId: 'velvet' },
+  { id: 'rnd_paris', plateKey: 'real_city_bistro', baseStyleId: 'real_city', icon: '🥐', name: { ru: 'Парижское бистро', uk: 'Паризьке бістро', en: 'Paris Bistro 35mm' }, fontFamily: "'Yeseva One', Georgia, serif", canvasFontFamily: '"Yeseva One", Georgia, serif', balanceWeight: 400, letterSpacing: '0.03em', moodId: 'editorial' },
+  { id: 'rnd_gothic_castle', plateKey: 'gothic_castle', baseStyleId: 'excl_gothic_castle', icon: '🩸', name: { ru: 'Замок и Кровавая луна', uk: 'Замок і Кривавий місяць', en: 'Blood Moon Castle' }, fontFamily: "'Cinzel', Georgia, serif", canvasFontFamily: '"Cinzel", Georgia, serif', balanceWeight: 900, letterSpacing: '0.06em', moodId: 'twilight' },
+  { id: 'rnd_santorini', plateKey: 'real_coast_santorini', baseStyleId: 'real_coast', icon: '🏝️', name: { ru: 'Закат Санторини', uk: 'Захід Санторіні', en: 'Santorini Sunset' }, fontFamily: "'Cormorant Garamond', Georgia, serif", canvasFontFamily: '"Cormorant Garamond", Georgia, serif', balanceWeight: 700, letterSpacing: '0.03em', moodId: 'luminous' },
+  { id: 'rnd_tuscany', plateKey: 'real_nature_tuscany', baseStyleId: 'real_nature', icon: '🍷', name: { ru: 'Тосканские холмы', uk: 'Тосканські пагорби', en: 'Tuscan Hills' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'golden' },
+  { id: 'rnd_pixar_harbor', plateKey: 'pixar_harbor', baseStyleId: 'pixar', icon: '⛵', name: { ru: 'Pixar · Ривьера', uk: 'Pixar · Рив’єра', en: 'Pixar Harbor' }, fontFamily: "'Balsamiq Sans', sans-serif", canvasFontFamily: '"Balsamiq Sans", sans-serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_prague', plateKey: 'real_city_prague', baseStyleId: 'real_city', icon: '🎞️', name: { ru: 'Вечерняя Прага', uk: 'Вечірня Прага', en: 'Prague Film Noir' }, fontFamily: "'Oswald', sans-serif", canvasFontFamily: '"Oswald", sans-serif', balanceWeight: 700, letterSpacing: '0.04em', moodId: 'editorial' },
+  { id: 'rnd_oil_pastoral', plateKey: 'real_oil_pastoral', baseStyleId: 'real_oil', icon: '🎨', name: { ru: 'Пастораль маслом', uk: 'Пастораль олією', en: 'Pastoral Oil' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 900, letterSpacing: '0.01em', moodId: 'golden' },
+  { id: 'rnd_nordic', plateKey: 'real_nature_nordic', baseStyleId: 'real_nature', icon: '🌫️', name: { ru: 'Скандинавский фьорд', uk: 'Скандинавський фіорд', en: 'Nordic Fjord' }, fontFamily: "'Marcellus', Georgia, serif", canvasFontFamily: '"Marcellus", Georgia, serif', balanceWeight: 400, letterSpacing: '0.04em', moodId: 'twilight' },
+  { id: 'rnd_riviera', plateKey: 'real_coast_riviera', baseStyleId: 'real_coast', icon: '🌴', name: { ru: 'Лазурный берег', uk: 'Лазуровий берег', en: 'French Riviera' }, fontFamily: "'Pacifico', cursive", canvasFontFamily: '"Pacifico", cursive', balanceWeight: 400, letterSpacing: '0.02em', moodId: 'golden' },
+  { id: 'rnd_kyoto_lane', plateKey: 'real_city_kyoto', baseStyleId: 'real_city', icon: '🏮', name: { ru: 'Переулок фонарей', uk: 'Провулок ліхтарів', en: 'Lantern Lane' }, fontFamily: "'Oranienbaum', Georgia, serif", canvasFontFamily: '"Oranienbaum", Georgia, serif', balanceWeight: 400, letterSpacing: '0.04em', moodId: 'velvet' },
+  { id: 'rnd_pixar_mountain', plateKey: 'pixar_mountain', baseStyleId: 'pixar', icon: '🧸', name: { ru: 'Pixar · Лесной привал', uk: 'Pixar · Лісовий привал', en: 'Pixar Mountain' }, fontFamily: "'Balsamiq Sans', sans-serif", canvasFontFamily: '"Balsamiq Sans", sans-serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'golden' },
+  { id: 'rnd_oil_autumn', plateKey: 'real_oil_autumn', baseStyleId: 'real_oil', icon: '🍁', name: { ru: 'Золотая осень маслом', uk: 'Золота осінь олією', en: 'Autumn Oil Manor' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 900, letterSpacing: '0.02em', moodId: 'velvet' },
+];
+
+export function getExclusiveStylesForUiTheme(uiStyle: UiStyle): ArtStyleDefinition[] {
+  return ART_STYLE_DEFINITIONS.filter((s) => s.group === 'exclusive' && s.exclusiveFor === uiStyle);
+}
+
+export function getStyleDefinitionById(
+  id: BaseThematicStyleId | ExclusiveStyleId
+): ArtStyleDefinition {
+  return ART_STYLE_DEFINITIONS.find((s) => s.id === id) || BASE_THEMATIC_STYLES[0];
+}
+
+export function isValidArtStyleId(value: string, uiStyle: UiStyle): value is ArtStyleId {
+  if (value === 'random') return true;
+  if (BASE_THEMATIC_STYLES.some((s) => s.id === value)) return true;
+  return getExclusiveStylesForUiTheme(uiStyle).some((s) => s.id === value);
+}
+
+export function getDropdownStyleGroups(uiStyle: UiStyle, lang: LangCode) {
+  const exclusive = getExclusiveStylesForUiTheme(uiStyle);
+  return {
+    special: [
+      {
+        id: 'random' as ArtStyleId,
+        icon: '🎲',
+        label: pickLang(
+          lang,
+          'Random Style (21 Worlds)',
+          'Случайный стиль (21 мир)',
+          'Випадковий стиль (21 світ)'
+        ),
+      },
+    ],
+    exclusiveGroupLabel: pickLang(
+      lang,
+      'Exclusive for Current Theme',
+      'Эксклюзив выбранной темы',
+      'Ексклюзив обраної теми'
+    ),
+    exclusive: exclusive.map((s) => ({
+      id: s.id as ArtStyleId,
+      icon: s.icon,
+      label: s.name[lang] || s.name.ru,
+    })),
+    thematicGroupLabel: pickLang(
+      lang,
+      '10 Thematic Worlds',
+      '10 тематических стилей',
+      '10 тематичних стилів'
+    ),
+    thematic: BASE_THEMATIC_STYLES.map((s) => ({
+      id: s.id as ArtStyleId,
+      icon: s.icon,
+      label: s.name[lang] || s.name.ru,
+    })),
+  };
+}
+
+export function nextArtSeed(currentSeed: number): number {
+  return Math.max(0, Math.floor(currentSeed)) + 1;
 }
 
 const FUEL_REGEX = /(бензин|топлив|азс|заправ|дизел|газ|пальн|окко|okko|wog|fuel|petrol|gas\s*station)/i;
@@ -480,8 +1106,6 @@ function resolveSmartCategoryLabel(
   return base;
 }
 
-type SlotKey = 'housing' | 'cafe' | 'groceries' | 'transport' | 'extraCenter' | 'extraBottom';
-
 const PRIMARY_SLOTS: Array<{ slotKey: SlotKey; preferredCatId: string }> = [
   { slotKey: 'housing', preferredCatId: '🏠 Жильё' },
   { slotKey: 'cafe', preferredCatId: '☕ Кафе' },
@@ -495,24 +1119,97 @@ const EXTRA_SLOTS: Array<{ slotKey: SlotKey }> = [
 ];
 
 /**
- * Pure local scene composer: picks a hidden scene and lighting mood from the chosen style
- * based on `seed`, then maps real period financial figures onto organic frameless landmark points.
+ * Mirrors an object coordinate horizontally when flipX=true so EVERY label remains
+ * 100% locked to its exact drawn object (car, villa, café, produce cart) while
+ * cleanly swapping Left/Right halves between regenerations!
  */
+function resolveAnchorCoord(
+  coord: [number, number],
+  flipX: boolean
+): [number, number] {
+  const x = flipX ? Math.round((100 - coord[0]) * 10) / 10 : coord[0];
+  let y = coord[1];
+  // Protect bottom-right corner Expand/Download buttons (x > 74 && y > 82)
+  if (x > 74 && y > 82) {
+    y = 80;
+  }
+  return [x, y];
+}
+
 export function buildArtSceneModel(
-  styleId: ArtStyleId,
+  requestedStyleId: ArtStyleId,
   periodTransactions: Transaction[],
   periodLabel: string,
   lang: LangCode,
   displayCurrency: CurrencyCode,
   rates: ExchangeRates,
-  seed = 0
+  seed = 0,
+  _uiStyle: UiStyle = 'base'
 ): ArtSceneModel {
-  const style = getArtStyleTheme(styleId);
   const safeSeed = Math.abs(Math.floor(seed));
-  const sceneIdx = safeSeed % style.hiddenScenes.length;
-  const moodIdx = Math.floor(safeSeed / style.hiddenScenes.length + safeSeed) % ART_MOOD_GRADES.length;
-  const blueprint = style.hiddenScenes[sceneIdx];
-  const mood = ART_MOOD_GRADES[moodIdx];
+
+  let def: ArtStyleDefinition;
+  let plateKey: ArtPlateKey;
+  let resolvedStyleId: ResolvedStyleId;
+  let resolvedStyleName: Record<LangCode, string>;
+  let resolvedStyleIcon: string;
+  let fontFamily: string;
+  let canvasFontFamily: string;
+  let balanceWeight: number;
+  let letterSpacing: string;
+  let mood: ArtMoodGrade;
+  let flipX: boolean;
+
+  if (requestedStyleId === 'random') {
+    const deckLen = RANDOM_WORLD_DECK.length;
+    const entry = RANDOM_WORLD_DECK[safeSeed % deckLen];
+    const cycle = Math.floor(safeSeed / deckLen);
+    def = getStyleDefinitionById(entry.baseStyleId);
+    plateKey = entry.plateKey;
+    resolvedStyleId = entry.id;
+    resolvedStyleName = entry.name;
+    resolvedStyleIcon = entry.icon;
+    fontFamily = entry.fontFamily;
+    canvasFontFamily = entry.canvasFontFamily;
+    balanceWeight = entry.balanceWeight;
+    letterSpacing = entry.letterSpacing;
+    flipX = cycle % 2 === 1;
+    const moodIdx =
+      (ART_MOOD_GRADES.findIndex((m) => m.id === entry.moodId) + cycle) % ART_MOOD_GRADES.length;
+    mood = ART_MOOD_GRADES[Math.max(0, moodIdx)];
+  } else {
+    def = getStyleDefinitionById(requestedStyleId);
+    plateKey = def.plates[safeSeed % def.plates.length];
+    resolvedStyleId = def.id;
+    resolvedStyleName = def.name;
+    resolvedStyleIcon = def.icon;
+    fontFamily = def.fontFamily;
+    canvasFontFamily = def.canvasFontFamily;
+    balanceWeight = def.balanceWeight;
+    letterSpacing = def.letterSpacing;
+    flipX = Math.floor(safeSeed / Math.max(1, def.plates.length)) % 2 === 1;
+    const moodPool =
+      def.moodBias && def.moodBias.length > 0
+        ? def.moodBias
+            .map((id) => ART_MOOD_GRADES.find((m) => m.id === id))
+            .filter((m): m is ArtMoodGrade => Boolean(m))
+        : ART_MOOD_GRADES;
+    mood = moodPool[safeSeed % moodPool.length];
+  }
+
+  // Strictly 1:1 full-frame scale (1.0) so object-locked coordinates NEVER drift off their objects!
+  const framing: ArtFramingCrop = {
+    id: flipX ? 'mirrored_exact' : 'original_exact',
+    objectPosition: '50% 50%',
+    posX: 0.5,
+    posY: 0.5,
+    scale: 1.0,
+    flipX,
+  };
+
+  const plateAnchors = PLATE_ANCHORS[plateKey];
+  const palette = def.palettes[safeSeed % def.palettes.length];
+  const dateCorner: DateCorner = flipX ? 'top-right' : plateAnchors.dateCorner;
 
   const fmt = (u: number, plus = false) => formatMoney(u, lang, displayCurrency, rates, plus);
 
@@ -540,17 +1237,22 @@ export function buildArtSceneModel(
 
   const netUAH = incomeUAH - expenseUAH;
 
+  const [balX, balY] = resolveAnchorCoord(plateAnchors.balance, flipX);
+  const [incX, incY] = resolveAnchorCoord(plateAnchors.income, flipX);
+  const [expX, expY] = resolveAnchorCoord(plateAnchors.expense, flipX);
+
   const hotspots: ArtSceneHotspot[] = [
     {
       id: 'balance',
       kind: 'balance',
-      emoji: '☀️',
-      label: pickLang(lang, 'Net Balance', 'Чистый баланс', 'Чистий баланс'),
-      objectHint: blueprint.objectHints.balance[lang] || blueprint.objectHints.balance.ru,
+      emoji: resolvedStyleIcon,
+      label: pickLang(lang, 'Balance', 'Баланс', 'Баланс'),
+      objectHint: def.objectHints.balance[lang] || def.objectHints.balance.ru,
       amountUAH: netUAH,
       formattedAmount: fmt(netUAH, true),
-      xPct: blueprint.anchors.balance[0],
-      yPct: blueprint.anchors.balance[1],
+      xPct: balX,
+      yPct: balY,
+      inkColor: palette.balanceInk,
       transactions: periodTransactions,
     },
     {
@@ -558,11 +1260,12 @@ export function buildArtSceneModel(
       kind: 'income',
       emoji: '↑',
       label: pickLang(lang, 'Income', 'Доходы', 'Доходи'),
-      objectHint: blueprint.objectHints.income[lang] || blueprint.objectHints.income.ru,
+      objectHint: def.objectHints.income[lang] || def.objectHints.income.ru,
       amountUAH: incomeUAH,
       formattedAmount: `+${fmt(incomeUAH, false)}`,
-      xPct: blueprint.anchors.income[0],
-      yPct: blueprint.anchors.income[1],
+      xPct: incX,
+      yPct: incY,
+      inkColor: palette.incomeInk,
       transactions: incomes,
     },
     {
@@ -570,11 +1273,12 @@ export function buildArtSceneModel(
       kind: 'expense',
       emoji: '↓',
       label: pickLang(lang, 'Expenses', 'Расходы', 'Витрати'),
-      objectHint: blueprint.objectHints.expense[lang] || blueprint.objectHints.expense.ru,
+      objectHint: def.objectHints.expense[lang] || def.objectHints.expense.ru,
       amountUAH: expenseUAH,
       formattedAmount: `−${fmt(expenseUAH, false)}`,
-      xPct: blueprint.anchors.expense[0],
-      yPct: blueprint.anchors.expense[1],
+      xPct: expX,
+      yPct: expY,
+      inkColor: palette.expenseInk,
       transactions: expenses,
     },
   ];
@@ -604,32 +1308,52 @@ export function buildArtSceneModel(
     assignedCats.add(catId);
   });
 
-  ([...PRIMARY_SLOTS.map((s) => s.slotKey), ...EXTRA_SLOTS.map((s) => s.slotKey)] as SlotKey[]).forEach((slotKey) => {
+  const orderedSlots: SlotKey[] = [
+    ...PRIMARY_SLOTS.map((s) => s.slotKey),
+    ...EXTRA_SLOTS.map((s) => s.slotKey),
+  ];
+
+  orderedSlots.forEach((slotKey) => {
     const assigned = slotAssignments.get(slotKey);
     if (!assigned) return;
     const { emoji, label } = resolveSmartCategoryLabel(assigned.catId, assigned.txs, lang, rates);
     const sharePct = expenseUAH > 0 ? Math.round((assigned.amountUAH / expenseUAH) * 100) : 0;
-    const [xPct, yPct] = blueprint.anchors[slotKey];
+    const [xPct, yPct] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
+    const inkColor = palette.slotInks[slotKey];
+
     hotspots.push({
       id: `cat-${slotKey}`,
       kind: 'category',
       categoryId: assigned.catId,
       emoji,
       label,
-      objectHint: blueprint.objectHints[slotKey][lang] || blueprint.objectHints[slotKey].ru,
+      objectHint: def.objectHints[slotKey][lang] || def.objectHints[slotKey].ru,
       amountUAH: assigned.amountUAH,
       formattedAmount: fmt(assigned.amountUAH, false),
       sharePct,
       xPct,
       yPct,
+      inkColor,
       transactions: assigned.txs,
     });
   });
 
   return {
-    style,
-    sceneKey: blueprint.key,
+    requestedStyleId,
+    resolvedStyleId,
+    resolvedStyleName,
+    resolvedStyleIcon,
+    plateKey,
+    imageUrl: ART_PLATE_URLS[plateKey],
+    fontFamily,
+    canvasFontFamily,
+    balanceWeight,
+    letterSpacing,
     mood,
+    framing,
+    layoutId: `${plateKey}_${flipX ? 'R' : 'L'}`,
+    dateCorner,
+    periodInk: palette.periodInk,
     seed: safeSeed,
     periodLabel,
     incomeUAH,

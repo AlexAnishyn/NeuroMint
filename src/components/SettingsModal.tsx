@@ -27,7 +27,10 @@ import {
 } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import { formatMoney } from '../utils/currency';
-import type { CreatedGoogleSheetResult } from '../utils/googleSheetsTemplate';
+import {
+  tryOpenNativeExternalUrl,
+  type CreatedGoogleSheetResult,
+} from '../utils/googleSheetsTemplate';
 import type { SmartImportResult } from '../utils/smartSpreadsheetParser';
 
 export interface SettingsModalProps {
@@ -493,15 +496,15 @@ export const SettingsModal = React.memo(function SettingsModal({
                   {googleSheetsBusy
                     ? pickLang(
                         lang,
-                        'Creating Google Sheet...',
-                        'Создаём Google Таблицу...',
-                        'Створюємо Google Таблицю...'
+                        'Saving to Google Drive...',
+                        'Сохраняем на Google Диск...',
+                        'Зберігаємо на Google Диск...'
                       )
                     : pickLang(
                         lang,
-                        'Open template in Google Sheets',
-                        'Открыть образец в Google Таблицах',
-                        'Відкрити зразок у Google Таблицях'
+                        'Save template to Google Drive',
+                        'Сохранить образец на Google Диск',
+                        'Зберегти зразок на Google Диск'
                       )}
                 </span>
               </button>
@@ -519,15 +522,15 @@ export const SettingsModal = React.memo(function SettingsModal({
                     {googleSheetsBusy
                       ? pickLang(
                           lang,
-                          'Creating Google Sheet...',
-                          'Создаём Google Таблицу...',
-                          'Створюємо Google Таблицю...'
+                          'Saving to Google Drive...',
+                          'Сохраняем на Google Диск...',
+                          'Зберігаємо на Google Диск...'
                         )
                       : pickLang(
                           lang,
-                          'Create & Open in Google Sheets',
-                          'Создать образец в Google Таблицах',
-                          'Створити зразок у Google Таблицях'
+                          'Save to Google Drive & Open',
+                          'Сохранить на Google Диск и открыть',
+                          'Зберегти на Google Диск та відкрити'
                         )}
                   </span>
                 </button>
@@ -553,8 +556,18 @@ export const SettingsModal = React.memo(function SettingsModal({
                 data-testid="google-sheets-created-card"
                 className="app-subsurface p-2.5 space-y-2 border border-emerald-500/40"
               >
-                <div className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 truncate">
-                  ✅ {createdGoogleSheet.title}
+                <div className="space-y-0.5">
+                  <div className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 truncate">
+                    ✅ {createdGoogleSheet.title}
+                  </div>
+                  <div className="text-[10px] font-bold text-muted">
+                    {pickLang(
+                      lang,
+                      'Saved directly to your Google Drive as a Google Sheet',
+                      'Сохранено на ваш Google Диск как Google Таблица',
+                      'Збережено на ваш Google Диск як Google Таблиця'
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <a
@@ -562,6 +575,11 @@ export const SettingsModal = React.memo(function SettingsModal({
                     target="_blank"
                     rel="noopener noreferrer"
                     data-testid="google-sheets-open-link"
+                    onClick={(e) => {
+                      if (tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
+                        e.preventDefault();
+                      }
+                    }}
                     className="flex-1 py-2 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5 shrink-0" />

@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -218,8 +219,29 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           _handleNativeJsonExport(msg.message);
         },
       )
+      ..addJavaScriptChannel(
+        'NeuroMintOpenUrl',
+        onMessageReceived: (JavaScriptMessage msg) async {
+          final String raw = msg.message.trim();
+          final Uri? uri = Uri.tryParse(raw);
+          if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+          }
+        },
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
+          onNavigationRequest: (NavigationRequest request) {
+            final Uri? uri = Uri.tryParse(request.url);
+            if (uri != null &&
+                (uri.scheme == 'https' || uri.scheme == 'http') &&
+                uri.host != '127.0.0.1' &&
+                uri.host != 'localhost') {
+              launchUrl(uri, mode: LaunchMode.externalApplication);
+              return NavigationDecision.prevent;
+            }
+            return NavigationDecision.navigate;
+          },
           onProgress: (int progress) {
             if (mounted && _isLoading) {
               setState(() {

@@ -8,10 +8,16 @@
   "theme_color": "#040d16",
   "icons": [
     {
-      "src": "/assets/neuromint-logo.png",
+      "src": "/app-icon.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/neuromint-logo-attached.png",
+      "sizes": "384x384",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

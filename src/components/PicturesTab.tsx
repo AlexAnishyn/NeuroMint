@@ -1,81 +1,25 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Building2,
-  Clapperboard,
-  Download,
-  Mountain,
-  Palette,
-  RefreshCw,
-  Waves,
-  X,
-} from 'lucide-react';
-import imgPixarHarbor from '../assets/images/art_pixar_harbor_1796608893745.jpg';
-import imgPixarMountain from '../assets/images/art_pixar_mountain_1796608895323.jpg';
-import imgPixarVillage from '../assets/images/art_pixar_village_1796608850286.jpg';
-import imgCityBistro from '../assets/images/art_real_city_bistro_1796608847442.jpg';
-import imgCityKyoto from '../assets/images/art_real_city_kyoto_1796608921952.jpg';
-import imgCityPrague from '../assets/images/art_real_city_prague_1796608890812.jpg';
-import imgCoastAmalfi from '../assets/images/art_real_coast_amalfi_1796608849581.jpg';
-import imgCoastRiviera from '../assets/images/art_real_coast_riviera_1796608924881.jpg';
-import imgCoastSantorini from '../assets/images/art_real_coast_santorini_1796608891802.jpg';
-import imgNatureAlpine from '../assets/images/art_real_nature_alpine_1796608842135.jpg';
-import imgNatureNordic from '../assets/images/art_real_nature_nordic_1796608892517.jpg';
-import imgNatureTuscany from '../assets/images/art_real_nature_tuscany_1796608843555.jpg';
-import imgOilAutumn from '../assets/images/art_real_oil_autumn_1796608919515.jpg';
-import imgOilMaritime from '../assets/images/art_real_oil_maritime_1796608887887.jpg';
-import imgOilPastoral from '../assets/images/art_real_oil_pastoral_1796608845945.jpg';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Download, Maximize2, RefreshCw, X } from 'lucide-react';
 import { pickLang } from '../data/constants';
-import type { CurrencyCode, ExchangeRates, LangCode, Transaction } from '../types';
+import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import {
-  ART_STYLE_THEMES,
   buildArtSceneModel,
+  getDropdownStyleGroups,
+  getExclusiveStylesForUiTheme,
+  isValidArtStyleId,
   nextArtSeed,
   type ArtSceneHotspot,
   type ArtSceneModel,
   type ArtStyleId,
-  type HiddenSceneKey,
 } from '../utils/artSceneModel';
 import { formatMoney, txAmountUAH } from '../utils/currency';
 
-const ART_STYLE_STORAGE_KEY = 'neuromint_art_style_v2';
-const ART_SEED_STORAGE_KEY = 'neuromint_art_seed_v2';
-
-// Hidden pre-generated internal artwork pool (never listed or previewed as a gallery)
-const HIDDEN_SCENE_IMAGES: Record<HiddenSceneKey, string> = {
-  real_nature_alpine: imgNatureAlpine,
-  real_nature_tuscany: imgNatureTuscany,
-  real_nature_nordic: imgNatureNordic,
-  real_oil_pastoral: imgOilPastoral,
-  real_oil_maritime: imgOilMaritime,
-  real_oil_autumn: imgOilAutumn,
-  real_city_bistro: imgCityBistro,
-  real_city_prague: imgCityPrague,
-  real_city_kyoto: imgCityKyoto,
-  real_coast_amalfi: imgCoastAmalfi,
-  real_coast_santorini: imgCoastSantorini,
-  real_coast_riviera: imgCoastRiviera,
-  pixar_village: imgPixarVillage,
-  pixar_harbor: imgPixarHarbor,
-  pixar_mountain: imgPixarMountain,
-};
-
-function StyleIcon({ id, className }: { id: ArtStyleId; className?: string }) {
-  switch (id) {
-    case 'real_nature':
-      return <Mountain className={className} />;
-    case 'real_oil':
-      return <Palette className={className} />;
-    case 'real_city':
-      return <Building2 className={className} />;
-    case 'real_coast':
-      return <Waves className={className} />;
-    case 'pixar':
-      return <Clapperboard className={className} />;
-  }
-}
+const ART_STYLE_STORAGE_KEY = 'neuromint_art_style_v4';
+const ART_SEED_STORAGE_KEY = 'neuromint_art_seed_v4';
 
 export interface PicturesTabProps {
   lang: LangCode;
+  uiStyle: UiStyle;
   displayCurrency: CurrencyCode;
   rates: ExchangeRates;
   periodTransactions: Transaction[];
@@ -85,17 +29,26 @@ export interface PicturesTabProps {
 }
 
 /**
- * Renders the composed frameless artwork (with lighting grade + soft radial atmospheric depth
- * + organic borderless editorial typography) onto an offscreen 810x1080 PNG.
+ * Renders the composed frameless artwork (exact optical framing, mirror flip, lighting mood,
+ * individual style font, corner date, 3-tier frameless typography, and same-color Income/Expense)
+ * onto an offscreen 810x1080 PNG.
  */
-async function renderFramelessArtToPngBytes(scene: ArtSceneModel, imgSrc: string): Promise<Uint8Array> {
+async function renderFramelessArtToPngBytes(scene: ArtSceneModel): Promise<Uint8Array> {
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
     el.crossOrigin = 'anonymous';
     el.onload = () => resolve(el);
     el.onerror = reject;
-    el.src = imgSrc;
+    el.src = scene.imageUrl;
   });
+
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // non-fatal
+    }
+  }
 
   const W = 810;
   const H = 1080;
@@ -105,120 +58,147 @@ async function renderFramelessArtToPngBytes(scene: ArtSceneModel, imgSrc: string
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable');
 
-  // 1. Cover-fit hidden scene with mood lighting filter
+  // 1. Cover-fit plate with framing crop, scale, flipX, and lighting grade
   ctx.save();
   try {
     ctx.filter = scene.mood.canvasFilter;
   } catch {
-    // ignore unsupported canvas filter on older webviews
+    // ignore unsupported filter
   }
   const srcRatio = img.width / Math.max(1, img.height);
   const dstRatio = W / H;
-  let sx = 0;
-  let sy = 0;
-  let sw = img.width;
-  let sh = img.height;
+  let baseW = img.width;
+  let baseH = img.height;
   if (srcRatio > dstRatio) {
-    sw = img.height * dstRatio;
-    sx = (img.width - sw) / 2;
+    baseW = img.height * dstRatio;
   } else {
-    sh = img.width / dstRatio;
-    sy = (img.height - sh) / 2;
+    baseH = img.width / dstRatio;
+  }
+  const sw = baseW / scene.framing.scale;
+  const sh = baseH / scene.framing.scale;
+  const sx = Math.max(0, Math.min(img.width - sw, (img.width - sw) * scene.framing.posX));
+  const sy = Math.max(0, Math.min(img.height - sh, (img.height - sh) * scene.framing.posY));
+
+  if (scene.framing.flipX) {
+    ctx.translate(W, 0);
+    ctx.scale(-1, 1);
   }
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
   ctx.restore();
 
-  // 2. Subtle atmospheric sky & edge feathering (NO visible boxes or frames)
-  const topGrad = ctx.createLinearGradient(0, 0, 0, 260);
-  topGrad.addColorStop(0, 'rgba(8, 12, 24, 0.44)');
-  topGrad.addColorStop(0.6, 'rgba(8, 12, 24, 0.14)');
+  // 2. Very delicate atmospheric top/bottom sky polish (zero dark muddy bands)
+  const topGrad = ctx.createLinearGradient(0, 0, 0, 140);
+  topGrad.addColorStop(0, 'rgba(6, 10, 20, 0.22)');
   topGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = topGrad;
-  ctx.fillRect(0, 0, W, 260);
+  ctx.fillRect(0, 0, W, 140);
 
-  const botGrad = ctx.createLinearGradient(0, H - 220, 0, H);
-  botGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  botGrad.addColorStop(1, 'rgba(8, 12, 24, 0.52)');
-  ctx.fillStyle = botGrad;
-  ctx.fillRect(0, H - 220, W, 220);
+  const fontStack = `"Noto Sans", ${scene.canvasFontFamily}, Georgia, serif`;
 
-  // 3. Frameless Period Header floating organically at top
+  // 3. Frameless Corner Period Date with crisp contour outline
   ctx.save();
-  ctx.textAlign = 'center';
+  ctx.font = `800 21px ${fontStack}`;
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+  ctx.strokeStyle = 'rgba(6, 8, 16, 0.94)';
+  ctx.lineWidth = 4.2;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+  ctx.shadowBlur = 3;
+  ctx.shadowOffsetY = 1.5;
+  ctx.fillStyle = scene.periodInk;
   ctx.textBaseline = 'middle';
-  ctx.font = '700 20px "Noto Sans", Inter, sans-serif';
-  ctx.shadowColor = 'rgba(5, 8, 18, 0.9)';
-  ctx.shadowBlur = 12;
-  ctx.shadowOffsetY = 2;
-  ctx.fillStyle = 'rgba(255, 250, 236, 0.92)';
-  ctx.fillText(`— ${scene.periodLabel.toUpperCase()} —`, W / 2, 42);
+  const dateText = /Pacifico|Marck Script|cursive/i.test(scene.fontFamily)
+    ? scene.periodLabel
+    : scene.periodLabel.toUpperCase();
+  if (scene.dateCorner === 'top-left') {
+    ctx.textAlign = 'left';
+    ctx.strokeText(dateText, 34, 42);
+    ctx.fillText(dateText, 34, 42);
+  } else if (scene.dateCorner === 'top-right') {
+    ctx.textAlign = 'right';
+    ctx.strokeText(dateText, W - 34, 42);
+    ctx.fillText(dateText, W - 34, 42);
+  } else {
+    ctx.textAlign = 'left';
+    ctx.strokeText(dateText, 34, H - 36);
+    ctx.fillText(dateText, 34, H - 36);
+  }
   ctx.restore();
 
-  // 4. Organic frameless typographic callouts (NO rectangles, NO borders, NO pills)
+  // 4. Clean 3-Tier Frameless Callouts (ZERO boxes/smudges — crisp dark letter outline directly on art)
+  const isCursiveCanvas = /Pacifico|Marck Script|cursive/i.test(scene.fontFamily);
   scene.hotspots.forEach((spot) => {
-    const cx = Math.max(125, Math.min(W - 125, (spot.xPct / 100) * W));
-    const cy = Math.max(96, Math.min(H - 68, (spot.yPct / 100) * H));
+    const cx = Math.max(115, Math.min(W - 115, (spot.xPct / 100) * W));
+    const cy = Math.max(88, Math.min(H - 64, (spot.yPct / 100) * H));
     const isBalance = spot.kind === 'balance';
     const isFlow = spot.kind === 'income' || spot.kind === 'expense';
-
-    // Wide invisible radial ambient contrast pocket (softly feathered to 0% alpha)
-    const rx = isBalance ? 210 : 145;
-    const ry = isBalance ? 76 : 58;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(1, ry / rx);
-    const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, rx);
-    halo.addColorStop(0, isBalance ? 'rgba(10, 12, 22, 0.52)' : 'rgba(8, 11, 20, 0.50)');
-    halo.addColorStop(0.55, 'rgba(8, 11, 20, 0.18)');
-    halo.addColorStop(1, 'rgba(8, 11, 20, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(0, 0, rx, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
 
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(4, 7, 16, 0.95)';
-    ctx.shadowBlur = 14;
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+    ctx.strokeStyle = 'rgba(6, 8, 16, 0.95)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+    ctx.shadowBlur = 4;
     ctx.shadowOffsetY = 2;
 
+    const balanceFontStack = '"Inter", "Noto Sans", system-ui, sans-serif';
     const labelStr = isBalance
-      ? spot.label.toUpperCase()
+      ? spot.label
       : isFlow
         ? `${spot.emoji} ${spot.label}`
         : spot.label;
 
-    ctx.font = isBalance
-      ? '700 17px "Noto Sans", Inter, sans-serif'
-      : '700 18px "Noto Sans", Inter, sans-serif';
-    ctx.fillStyle = isBalance ? 'rgba(255, 245, 214, 0.90)' : 'rgba(255, 252, 245, 0.92)';
-    ctx.fillText(labelStr, cx, cy - (isBalance ? 22 : 16));
+    if (isBalance) {
+      ctx.font = `800 24px ${balanceFontStack}`;
+      ctx.lineWidth = 5;
+      ctx.strokeText(labelStr, cx, cy - 30);
+      ctx.fillStyle = spot.inkColor;
+      ctx.fillText(labelStr, cx, cy - 30);
 
-    ctx.font = isBalance
-      ? '900 44px "Philosopher", "Playfair Display", Georgia, serif'
-      : '900 28px "Noto Sans", Inter, sans-serif';
-    ctx.fillStyle =
-      spot.kind === 'income'
-        ? scene.style.incomeInk
-        : spot.kind === 'expense'
-          ? scene.style.expenseInk
-          : isBalance
-            ? scene.style.balanceInk
-            : scene.style.categoryInk;
-    ctx.fillText(spot.formattedAmount, cx, cy + (isBalance ? 16 : 14));
+      ctx.font = `900 56px ${balanceFontStack}`;
+      ctx.lineWidth = 6.5;
+      ctx.strokeText(spot.formattedAmount, cx, cy + 16);
+      ctx.fillStyle = spot.inkColor;
+      ctx.fillText(spot.formattedAmount, cx, cy + 16);
+    } else if (isFlow) {
+      // Income (Emerald Green) & Expenses (Crimson Red): SAME vivid inkColor for BOTH label and amount
+      ctx.font = `800 22px ${fontStack}`;
+      ctx.lineWidth = 4.8;
+      ctx.strokeText(labelStr, cx, cy - 20);
+      ctx.fillStyle = spot.inkColor;
+      ctx.fillText(labelStr, cx, cy - 20);
+
+      ctx.font = `800 37px ${fontStack}`;
+      ctx.lineWidth = 5.4;
+      ctx.strokeText(spot.formattedAmount, cx, cy + 16);
+      ctx.fillStyle = spot.inkColor;
+      ctx.fillText(spot.formattedAmount, cx, cy + 16);
+    } else {
+      ctx.font = `800 18px ${fontStack}`;
+      ctx.lineWidth = 4.2;
+      ctx.strokeText(labelStr, cx, cy - 14);
+      ctx.fillStyle = spot.inkColor;
+      ctx.fillText(labelStr, cx, cy - 14);
+
+      ctx.font = `800 25px ${fontStack}`;
+      ctx.lineWidth = 4.8;
+      ctx.strokeText(spot.formattedAmount, cx, cy + 14);
+      ctx.fillStyle = spot.inkColor;
+      ctx.fillText(spot.formattedAmount, cx, cy + 14);
+    }
     ctx.restore();
   });
 
-  // Subtle signature
+  // Subtle corner signature (bottom-right)
   ctx.save();
-  ctx.font = '700 14px "Noto Sans", Inter, sans-serif';
+  ctx.font = `700 14px ${fontStack}`;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
   ctx.shadowBlur = 8;
-  ctx.textAlign = 'center';
-  ctx.fillText('NeuroMint', W / 2, H - 18);
+  ctx.textAlign = 'right';
+  ctx.fillText('NeuroMint', W - 26, H - 22);
   ctx.restore();
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png', 0.94));
@@ -227,8 +207,239 @@ async function renderFramelessArtToPngBytes(scene: ArtSceneModel, imgSrc: string
   return new Uint8Array(buf);
 }
 
+interface ArtworkStageProps {
+  scene: ArtSceneModel;
+  displayedUrl: string;
+  isTransitioning: boolean;
+  selectedSpotId: string | null;
+  fullscreen?: boolean;
+  savingPng: boolean;
+  lang: LangCode;
+  onSelectSpot: (id: string) => void;
+  onExpand?: () => void;
+  onDownload: () => void;
+}
+
+function ArtworkStage({
+  scene,
+  displayedUrl,
+  isTransitioning,
+  selectedSpotId,
+  fullscreen = false,
+  savingPng,
+  lang,
+  onSelectSpot,
+  onExpand,
+  onDownload,
+}: ArtworkStageProps) {
+  const dateCornerClass =
+    scene.dateCorner === 'top-left'
+      ? 'top-3 left-3.5 text-left'
+      : scene.dateCorner === 'top-right'
+        ? 'top-3 right-3.5 text-right'
+        : 'bottom-3 left-3.5 text-left';
+
+  const imgTransform = `${scene.framing.flipX ? 'scaleX(-1) ' : ''}scale(${scene.framing.scale})`;
+  const isCursiveFont = /Pacifico|Marck Script|cursive/i.test(scene.fontFamily);
+
+  return (
+    <div
+      data-testid={fullscreen ? 'art-fullscreen-stage' : 'art-canvas-stage'}
+      data-scene-key={scene.plateKey}
+      data-style-resolved={scene.resolvedStyleId}
+      data-layout={scene.layoutId}
+      data-date-corner={scene.dateCorner}
+      data-mood={scene.mood.id}
+      role={fullscreen ? undefined : 'button'}
+      tabIndex={fullscreen ? undefined : 0}
+      aria-label={
+        fullscreen
+          ? undefined
+          : pickLang(
+              lang,
+              'Open artwork fullscreen',
+              'Открыть картину на весь экран',
+              'Відкрити картину на весь екран'
+            )
+      }
+      onClick={() => {
+        if (!fullscreen && onExpand) onExpand();
+      }}
+      onKeyDown={(e) => {
+        if (!fullscreen && onExpand && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onExpand();
+        }
+      }}
+      style={
+        {
+          '--art-font-family': scene.fontFamily,
+        } as React.CSSProperties
+      }
+      className={`art-custom-font relative w-full aspect-[3/4] overflow-hidden shadow-xl select-none bg-slate-950 ${
+        fullscreen ? 'rounded-[22px] max-h-[82vh] w-auto mx-auto' : 'rounded-[20px] cursor-zoom-in'
+      }`}
+    >
+      <img
+        src={displayedUrl}
+        alt={scene.resolvedStyleName[lang] || scene.resolvedStyleName.ru}
+        decoding="async"
+        style={{
+          filter: scene.mood.cssFilter,
+          objectPosition: scene.framing.objectPosition,
+          transform: imgTransform,
+        }}
+        className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 will-change-transform ${
+          isTransitioning ? 'opacity-80' : 'opacity-100'
+        }`}
+      />
+
+      {/* Subtle atmospheric mood tint ONLY (ZERO heavy black top/bottom bands or dark smudges!) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{ background: scene.mood.tintOverlay }}
+      />
+
+      {/* Corner Period Date (cleanly anchored to a corner, never blocking bottom-right buttons) */}
+      <div className={`absolute z-10 pointer-events-none ${dateCornerClass}`}>
+        <span
+          data-testid={fullscreen ? 'art-fullscreen-period-badge' : 'art-period-badge'}
+          style={{ color: scene.periodInk }}
+          className={`art-frameless-period ${
+            isCursiveFont
+              ? 'text-[14px] sm:text-[15.5px] font-normal tracking-wide'
+              : 'text-[11px] sm:text-[12px] font-bold uppercase tracking-[0.14em]'
+          }`}
+        >
+          {scene.periodLabel}
+        </span>
+      </div>
+
+      {/* 100% Frameless, Object-Bound 3-Tier Financial Callouts (NO dark oval clouds!) */}
+      {scene.hotspots.map((spot) => {
+        const isBalance = spot.kind === 'balance';
+        const isFlow = spot.kind === 'income' || spot.kind === 'expense';
+        const isSelected = selectedSpotId === spot.id;
+
+        return (
+          <button
+            key={spot.id}
+            type="button"
+            data-testid={fullscreen ? `art-fs-hotspot-${spot.id}` : `art-hotspot-${spot.id}`}
+            aria-pressed={isSelected}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectSpot(spot.id);
+            }}
+            style={{
+              left: `${spot.xPct}%`,
+              top: `${spot.yPct}%`,
+              transform: 'translate(-50%, -50%)',
+            }}
+            className={`art-frameless-spot absolute z-10 flex flex-col items-center justify-center text-center bg-transparent border-0 px-1.5 py-1 cursor-pointer transition-transform duration-200 ${
+              isSelected ? 'scale-[1.07] z-20 is-selected' : 'hover:scale-[1.04]'
+            }`}
+          >
+            {/* Label — standard visible white text for Balance & Categories, Green/Red for Income/Expense */}
+            <span
+              style={{
+                color: spot.inkColor,
+                letterSpacing: isBalance ? '0.04em' : scene.letterSpacing,
+                WebkitTextStroke: isBalance
+                  ? '1.6px rgba(6, 8, 16, 0.96)'
+                  : isFlow
+                    ? '1.5px rgba(6, 8, 16, 0.95)'
+                    : '1.45px rgba(6, 8, 16, 0.96)',
+                paintOrder: 'stroke fill',
+              }}
+              className={`relative z-10 leading-tight whitespace-nowrap ${
+                isBalance
+                  ? 'art-balance-standard text-[13.5px] sm:text-[15px] font-black'
+                  : isFlow
+                    ? 'art-frameless-flow text-[13.5px] sm:text-[14.5px] font-black tracking-wide'
+                    : 'text-[11.5px] sm:text-[12.5px] font-black'
+              }`}
+            >
+              {isFlow ? (
+                <>
+                  <span className="art-arrow-glyph" aria-hidden="true">
+                    {spot.emoji}
+                  </span>
+                  {spot.label}
+                </>
+              ) : (
+                spot.label
+              )}
+            </span>
+
+            {/* Amount — Tier 1 Standard Crisp White Balance > Tier 2 Green Income / Red Expense > Tier 3 White Categories */}
+            <span
+              style={{
+                color: spot.inkColor,
+                fontWeight: 900,
+                WebkitTextStroke: isBalance
+                  ? '2.4px rgba(6, 8, 16, 0.96)'
+                  : isFlow
+                    ? '1.9px rgba(6, 8, 16, 0.95)'
+                    : '1.75px rgba(6, 8, 16, 0.96)',
+                paintOrder: 'stroke fill',
+              }}
+              className={`relative z-10 tabular-nums leading-none whitespace-nowrap mt-0.5 ${
+                isBalance
+                  ? 'art-balance-standard art-frameless-balance text-[30px] sm:text-[35px] tracking-tight'
+                  : isFlow
+                    ? 'art-frameless-flow text-[21px] sm:text-[24px] tracking-tight'
+                    : 'text-[15.5px] sm:text-[17px] tracking-tight'
+              }`}
+            >
+              {spot.formattedAmount}
+            </span>
+
+            {isSelected && (
+              <span
+                aria-hidden="true"
+                className="relative z-10 mt-1 w-8 h-[2px] rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.95)]"
+              />
+            )}
+          </button>
+        );
+      })}
+
+      {/* Sleek Bottom-Right Corner Actions (Expand + Download PNG) */}
+      <div
+        className="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {!fullscreen && onExpand && (
+          <button
+            type="button"
+            data-testid="art-expand-btn"
+            onClick={onExpand}
+            aria-label={pickLang(lang, 'Expand fullscreen', 'На весь экран', 'На весь екран')}
+            className="art-corner-btn w-8 h-8 rounded-full flex items-center justify-center transition-transform active:scale-90 cursor-pointer shadow-md"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid={fullscreen ? 'art-fs-save-png-btn' : 'art-save-png-btn'}
+          disabled={savingPng}
+          onClick={onDownload}
+          aria-label={pickLang(lang, 'Download PNG', 'Скачать PNG', 'Завантажити PNG')}
+          className="art-corner-btn w-8 h-8 rounded-full flex items-center justify-center transition-transform active:scale-90 cursor-pointer shadow-md disabled:opacity-50"
+        >
+          <Download className={`w-3.5 h-3.5 ${savingPng ? 'animate-pulse' : ''}`} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export const PicturesTab = React.memo(function PicturesTab({
   lang,
+  uiStyle,
   displayCurrency,
   rates,
   periodTransactions,
@@ -238,36 +449,38 @@ export const PicturesTab = React.memo(function PicturesTab({
 }: PicturesTabProps) {
   const [styleId, setStyleId] = useState<ArtStyleId>(() => {
     try {
-      const saved = localStorage.getItem(ART_STYLE_STORAGE_KEY) as ArtStyleId | null;
-      if (saved && ART_STYLE_THEMES.some((t) => t.id === saved)) return saved;
+      const saved = localStorage.getItem(ART_STYLE_STORAGE_KEY);
+      if (saved && isValidArtStyleId(saved, uiStyle)) return saved;
     } catch {
       // ignore
     }
-    return 'real_nature';
+    return 'random';
   });
 
-  const [seedByStyle, setSeedByStyle] = useState<Record<ArtStyleId, number>>(() => {
+  const [seedByStyle, setSeedByStyle] = useState<Record<string, number>>(() => {
     try {
       const raw = localStorage.getItem(ART_SEED_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<Record<ArtStyleId, number>>;
-        return {
-          real_nature: Number(parsed.real_nature) || 0,
-          real_oil: Number(parsed.real_oil) || 0,
-          real_city: Number(parsed.real_city) || 0,
-          real_coast: Number(parsed.real_coast) || 0,
-          pixar: Number(parsed.pixar) || 0,
-        };
-      }
+      if (raw) return JSON.parse(raw) as Record<string, number>;
     } catch {
       // ignore
     }
-    return { real_nature: 0, real_oil: 0, real_city: 0, real_coast: 0, pixar: 0 };
+    return {};
   });
 
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
-  const [composing, setComposing] = useState(false);
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
+  const [spinning, setSpinning] = useState(false);
   const [savingPng, setSavingPng] = useState(false);
+
+  // If user switches app UI theme while viewing an exclusive style from the previous theme,
+  // switch cleanly to the new theme's exclusive style
+  useEffect(() => {
+    if (!isValidArtStyleId(styleId, uiStyle)) {
+      const newExclusives = getExclusiveStylesForUiTheme(uiStyle);
+      const fallbackId = newExclusives[0]?.id;
+      setStyleId(fallbackId && isValidArtStyleId(fallbackId, uiStyle) ? fallbackId : 'random');
+    }
+  }, [uiStyle, styleId]);
 
   useEffect(() => {
     try {
@@ -296,53 +509,131 @@ export const PicturesTab = React.memo(function PicturesTab({
         lang,
         displayCurrency,
         rates,
-        activeSeed
+        activeSeed,
+        uiStyle
       ),
-    [styleId, periodTransactions, periodLabel, lang, displayCurrency, rates, activeSeed]
+    [
+      styleId,
+      periodTransactions,
+      periodLabel,
+      lang,
+      displayCurrency,
+      rates,
+      activeSeed,
+      uiStyle,
+    ]
   );
+
+  // Zero-lag async image swap: keep current decoded image visible until next one decodes
+  const [displayedUrl, setDisplayedUrl] = useState<string>(scene.imageUrl);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const latestRequestedUrlRef = useRef<string>(scene.imageUrl);
+
+  useEffect(() => {
+    latestRequestedUrlRef.current = scene.imageUrl;
+    if (scene.imageUrl === displayedUrl) {
+      setIsTransitioning(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsTransitioning(true);
+    const loader = new Image();
+    loader.decoding = 'async';
+    loader.src = scene.imageUrl;
+
+    const commit = () => {
+      if (cancelled || latestRequestedUrlRef.current !== scene.imageUrl) return;
+      setDisplayedUrl(scene.imageUrl);
+      setIsTransitioning(false);
+    };
+
+    if (typeof loader.decode === 'function') {
+      loader.decode().then(commit).catch(commit);
+    } else {
+      loader.onload = commit;
+      loader.onerror = commit;
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [scene.imageUrl, displayedUrl]);
+
+  // Quietly prefetch the next regeneration's image so "Перегенерировать" feels instant
+  useEffect(() => {
+    const nextScene = buildArtSceneModel(
+      styleId,
+      periodTransactions,
+      periodLabel,
+      lang,
+      displayCurrency,
+      rates,
+      nextArtSeed(activeSeed),
+      uiStyle
+    );
+    if (nextScene.imageUrl !== scene.imageUrl) {
+      const pre = new Image();
+      pre.decoding = 'async';
+      pre.src = nextScene.imageUrl;
+    }
+  }, [
+    styleId,
+    activeSeed,
+    uiStyle,
+    scene.imageUrl,
+    periodTransactions,
+    periodLabel,
+    lang,
+    displayCurrency,
+    rates,
+  ]);
+
+  // Close fullscreen modal on Escape key
+  useEffect(() => {
+    if (!fullscreenOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullscreenOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fullscreenOpen]);
+
+  const dropdownGroups = useMemo(() => getDropdownStyleGroups(uiStyle, lang), [uiStyle, lang]);
 
   const selectedSpot: ArtSceneHotspot | null = useMemo(() => {
     if (!selectedSpotId) return null;
     return scene.hotspots.find((h) => h.id === selectedSpotId) || null;
   }, [scene.hotspots, selectedSpotId]);
 
-  const activeImage = HIDDEN_SCENE_IMAGES[scene.sceneKey];
-
-  const triggerComposeAnim = () => {
-    setComposing(true);
-    window.setTimeout(() => setComposing(false), 320);
+  const triggerSpin = () => {
+    setSpinning(true);
+    window.setTimeout(() => setSpinning(false), 260);
   };
 
-  const handleReassemble = () => {
+  const handleRegenerate = () => {
     setSelectedSpotId(null);
-    triggerComposeAnim();
+    triggerSpin();
     setSeedByStyle((prev) => ({
       ...prev,
-      [styleId]: nextArtSeed(prev[styleId] || 0, styleId),
+      [styleId]: nextArtSeed(prev[styleId] || 0),
     }));
   };
 
-  const handleSelectStyle = (nextStyle: ArtStyleId) => {
+  const handleChangeDropdown = (nextValue: string) => {
+    if (!isValidArtStyleId(nextValue, uiStyle)) return;
     setSelectedSpotId(null);
-    triggerComposeAnim();
-    if (nextStyle === styleId) {
-      // Tapping the active style also composes a fresh hidden scene!
-      setSeedByStyle((prev) => ({
-        ...prev,
-        [nextStyle]: nextArtSeed(prev[nextStyle] || 0, nextStyle),
-      }));
-    } else {
-      setStyleId(nextStyle);
-    }
+    triggerSpin();
+    setStyleId(nextValue);
   };
 
   const handleSaveArtwork = async () => {
     if (savingPng) return;
     setSavingPng(true);
     try {
-      const bytes = await renderFramelessArtToPngBytes(scene, activeImage);
+      const bytes = await renderFramelessArtToPngBytes(scene);
       const safeStamp = new Date().toISOString().slice(0, 10);
-      const fileName = `NeuroMint_${styleId}_${safeStamp}.png`;
+      const fileName = `NeuroMint_${scene.resolvedStyleId}_${safeStamp}.png`;
       onDownloadBinary(
         bytes,
         fileName,
@@ -369,212 +660,72 @@ export const PicturesTab = React.memo(function PicturesTab({
   };
 
   return (
-    <section id="view-pictures" data-testid="view-pictures" className="space-y-3">
-      {/* Hidden-library Style Selector (ZERO image thumbnails / ZERO visible list of hidden artworks) */}
+    <section id="view-pictures" data-testid="view-pictures" className="space-y-2.5">
+      {/* Compact Ergonomic Style Dropdown + Universally Legible "Перегенерировать" Button */}
       <div className="app-surface p-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-2 flex-nowrap">
-          <h2 className="font-black text-[13px] min-w-0 truncate">
-            {pickLang(lang, 'Art Style', 'Стиль картины', 'Стиль картини')}
-          </h2>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              data-testid="art-reassemble-btn"
-              onClick={handleReassemble}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-black bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-transform active:scale-95 cursor-pointer"
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <label htmlFor="art-style-select" className="sr-only">
+              {pickLang(lang, 'Art Style', 'Стиль картины', 'Стиль картини')}
+            </label>
+            <select
+              id="art-style-select"
+              data-testid="art-style-select"
+              value={styleId}
+              onChange={(e) => handleChangeDropdown(e.target.value)}
+              className="w-full appearance-none app-subsurface rounded-[var(--radius-input)] pl-3 pr-8 py-2 text-xs font-extrabold truncate cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-400/70"
             >
-              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${composing ? 'animate-spin' : ''}`} />
-              <span>{pickLang(lang, 'Reassemble', 'Пересобрать', 'Перезібрати')}</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="art-save-png-btn"
-              disabled={savingPng}
-              onClick={() => void handleSaveArtwork()}
-              aria-label={pickLang(lang, 'Save PNG', 'Сохранить PNG', 'Зберегти PNG')}
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-black app-subsurface hover:opacity-90 transition-transform active:scale-95 cursor-pointer disabled:opacity-60"
-            >
-              <Download className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-              <span className="hidden sm:inline">
-                {savingPng
-                  ? pickLang(lang, 'Saving...', 'Сохранение...', 'Збереження...')
-                  : pickLang(lang, 'Save', 'PNG', 'PNG')}
-              </span>
-            </button>
+              {dropdownGroups.special.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.icon} {opt.label}
+                </option>
+              ))}
+              <optgroup label={dropdownGroups.exclusiveGroupLabel}>
+                {dropdownGroups.exclusive.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.icon} {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label={dropdownGroups.thematicGroupLabel}>
+                {dropdownGroups.thematic.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.icon} {opt.label}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted" />
           </div>
-        </div>
 
-        {/* Pure typographic style picker — hidden scenes are never previewed ahead of time */}
-        <div data-testid="art-style-strip" className="flex flex-wrap gap-1.5">
-          {ART_STYLE_THEMES.map((theme) => {
-            const isActive = theme.id === styleId;
-            return (
-              <button
-                key={theme.id}
-                type="button"
-                data-testid={`art-style-btn-${theme.id}`}
-                aria-pressed={isActive}
-                onClick={() => handleSelectStyle(theme.id)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer border ${
-                  isActive
-                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white shadow-sm'
-                    : 'app-subsurface border-transparent hover:opacity-90'
-                }`}
-              >
-                <StyleIcon
-                  id={theme.id}
-                  className={`w-3.5 h-3.5 shrink-0 ${isActive ? '' : 'opacity-75'}`}
-                />
-                <span>{theme.name[lang] || theme.name.ru}</span>
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            data-testid="art-reassemble-btn"
+            onClick={handleRegenerate}
+            className="art-regen-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius-input)] text-xs font-black shrink-0 transition-transform active:scale-95 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${spinning ? 'animate-spin' : ''}`} />
+            <span>{pickLang(lang, 'Regenerate', 'Перегенерировать', 'Перегенерувати')}</span>
+          </button>
         </div>
       </div>
 
-      {/* Main 3:4 Frameless Artwork Canvas */}
+      {/* Main 3:4 Frameless Artwork Card (Zero helper text, Zero empty-period overlay) */}
       <div className="app-surface p-2 sm:p-2.5 space-y-2.5">
-        <div
-          data-testid="art-canvas-stage"
-          data-scene-key={scene.sceneKey}
-          data-mood={scene.mood.id}
-          className="relative w-full aspect-[3/4] rounded-[20px] overflow-hidden shadow-lg select-none bg-slate-950"
-        >
-          <img
-            key={`${scene.sceneKey}-${scene.seed}`}
-            src={activeImage}
-            alt={scene.style.name[lang] || scene.style.name.ru}
-            decoding="async"
-            style={{ filter: scene.mood.cssFilter }}
-            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
-              composing ? 'opacity-65 scale-[1.015]' : 'opacity-100 scale-100'
-            }`}
-          />
+        <ArtworkStage
+          scene={scene}
+          displayedUrl={displayedUrl}
+          isTransitioning={isTransitioning}
+          selectedSpotId={selectedSpotId}
+          savingPng={savingPng}
+          lang={lang}
+          onSelectSpot={(id) => setSelectedSpotId((prev) => (prev === id ? null : id))}
+          onExpand={() => setFullscreenOpen(true)}
+          onDownload={() => void handleSaveArtwork()}
+        />
 
-          {/* Subtle mood atmosphere & top/bottom optical feathering (NO boxes or borders) */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{ background: scene.mood.tintOverlay }}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-32"
-            style={{
-              background:
-                'linear-gradient(180deg, rgba(7,11,22,0.50) 0%, rgba(7,11,22,0.14) 62%, rgba(7,11,22,0) 100%)',
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-28"
-            style={{
-              background:
-                'linear-gradient(0deg, rgba(7,11,22,0.54) 0%, rgba(7,11,22,0.14) 60%, rgba(7,11,22,0) 100%)',
-            }}
-          />
-
-          {/* Organic Frameless Period Caption */}
-          <div className="absolute top-3 inset-x-0 flex justify-center pointer-events-none z-10">
-            <span
-              data-testid="art-period-badge"
-              className="art-frameless-period text-[10.5px] font-extrabold uppercase tracking-[0.2em] text-amber-50/92"
-            >
-              — {scene.periodLabel} —
-            </span>
-          </div>
-
-          {/* 100% FRAMELESS Organic Floating Financial Callouts — ZERO boxes, ZERO borders */}
-          {scene.hotspots.map((spot) => {
-            const isBalance = spot.kind === 'balance';
-            const isFlow = spot.kind === 'income' || spot.kind === 'expense';
-            const isSelected = selectedSpot?.id === spot.id;
-            const inkColor =
-              spot.kind === 'income'
-                ? scene.style.incomeInk
-                : spot.kind === 'expense'
-                  ? scene.style.expenseInk
-                  : isBalance
-                    ? scene.style.balanceInk
-                    : scene.style.categoryInk;
-
-            return (
-              <button
-                key={spot.id}
-                type="button"
-                data-testid={`art-hotspot-${spot.id}`}
-                aria-pressed={isSelected}
-                onClick={() => setSelectedSpotId((prev) => (prev === spot.id ? null : spot.id))}
-                style={{
-                  left: `${spot.xPct}%`,
-                  top: `${spot.yPct}%`,
-                  transform: 'translate(-50%, -50%)',
-                }}
-                className={`art-frameless-spot absolute z-10 flex flex-col items-center justify-center text-center bg-transparent border-0 p-2 cursor-pointer transition-transform duration-200 ${
-                  isSelected ? 'scale-[1.08] z-20 is-selected' : 'hover:scale-[1.04]'
-                }`}
-              >
-                {/* Invisible wide feathered ambient pocket behind glyphs (NO edges, NO frame) */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-x-6 -inset-y-3 rounded-full"
-                  style={{
-                    background: isBalance
-                      ? 'radial-gradient(ellipse at center, rgba(8,10,20,0.48) 0%, rgba(8,10,20,0.16) 46%, rgba(8,10,20,0) 74%)'
-                      : 'radial-gradient(ellipse at center, rgba(7,10,18,0.50) 0%, rgba(7,10,18,0.18) 44%, rgba(7,10,18,0) 72%)',
-                  }}
-                />
-
-                <span
-                  className={`relative z-10 font-bold leading-tight whitespace-nowrap ${
-                    isBalance
-                      ? 'text-[10px] uppercase tracking-[0.18em] text-amber-100/92'
-                      : 'text-[11px] tracking-wide text-white/92'
-                  }`}
-                >
-                  {isBalance ? spot.label : isFlow ? `${spot.emoji} ${spot.label}` : spot.label}
-                </span>
-
-                <span
-                  style={{ color: inkColor }}
-                  className={`relative z-10 tabular-nums leading-none whitespace-nowrap mt-0.5 ${
-                    isBalance
-                      ? 'art-frameless-balance text-2xl sm:text-[28px] font-black tracking-tight'
-                      : 'text-sm sm:text-base font-black tracking-tight'
-                  }`}
-                >
-                  {spot.formattedAmount}
-                </span>
-
-                {/* Delicate glowing pinpoint beneath selected item only (still 100% frameless) */}
-                {isSelected && (
-                  <span
-                    aria-hidden="true"
-                    className="relative z-10 mt-1 w-8 h-[2px] rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.95)]"
-                  />
-                )}
-              </button>
-            );
-          })}
-
-          {scene.activeCategoryCount === 0 && (
-            <div className="absolute bottom-6 inset-x-5 flex justify-center pointer-events-none z-10">
-              <p className="art-frameless-period text-xs font-bold text-white/92 text-center max-w-xs leading-snug">
-                {pickLang(
-                  lang,
-                  'Add expenses in this period to weave your categories into the scene',
-                  'Добавьте расходы за выбранный период — категории органично появятся в картине',
-                  'Додайте витрати за обраний період — категорії органічно з’являться у картині'
-                )}
-              </p>
-            </div>
-          )}
-        </div>
-
-        {/* Interactive Selected Object Breakdown Card */}
-        {selectedSpot ? (
+        {/* Interactive Selected Object Breakdown Card (appears ONLY when user taps a figure) */}
+        {selectedSpot && (
           <div
             data-testid="art-hotspot-detail"
             className="app-subsurface p-3 space-y-2 border border-indigo-500/35"
@@ -600,7 +751,7 @@ export const PicturesTab = React.memo(function PicturesTab({
                 type="button"
                 onClick={() => setSelectedSpotId(null)}
                 aria-label={pickLang(lang, 'Close details', 'Закрыть детали', 'Закрити деталі')}
-                className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:opacity-80 shrink-0"
+                className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:opacity-80 shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -647,17 +798,66 @@ export const PicturesTab = React.memo(function PicturesTab({
               </div>
             )}
           </div>
-        ) : (
-          <div className="text-[11px] font-bold text-muted text-center px-2 pb-0.5">
-            {pickLang(
-              lang,
-              'Tap Reassemble for a new composition, or tap any sum on the artwork to view entries',
-              'Нажмите «Пересобрать» для новой композиции или нажмите на любую цифру в картине',
-              'Натисніть «Перезібрати» для нової композиції або торкніться будь-якої цифри на картині'
-            )}
-          </div>
         )}
       </div>
+
+      {/* Immersive Fullscreen Artwork Lightbox */}
+      {fullscreenOpen && (
+        <div
+          data-testid="art-fullscreen-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={scene.resolvedStyleName[lang] || scene.resolvedStyleName.ru}
+          onClick={() => setFullscreenOpen(false)}
+          className="fixed inset-0 z-[120] bg-slate-950/92 backdrop-blur-md flex flex-col items-center justify-center p-3 sm:p-5"
+        >
+          <div
+            className="w-full max-w-md flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between gap-2 text-white">
+              <div className="min-w-0 flex items-center gap-1.5 text-xs font-extrabold truncate">
+                <span>{scene.resolvedStyleIcon}</span>
+                <span className="truncate">
+                  {scene.resolvedStyleName[lang] || scene.resolvedStyleName.ru}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="art-fs-regen-btn"
+                  onClick={handleRegenerate}
+                  className="art-regen-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-black cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${spinning ? 'animate-spin' : ''}`} />
+                  <span>{pickLang(lang, 'Regenerate', 'Перегенерировать', 'Перегенерувати')}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="art-fs-close-btn"
+                  onClick={() => setFullscreenOpen(false)}
+                  aria-label={pickLang(lang, 'Close fullscreen', 'Закрыть', 'Закрити')}
+                  className="art-corner-btn w-8 h-8 rounded-full flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <ArtworkStage
+              scene={scene}
+              displayedUrl={displayedUrl}
+              isTransitioning={isTransitioning}
+              selectedSpotId={selectedSpotId}
+              fullscreen
+              savingPng={savingPng}
+              lang={lang}
+              onSelectSpot={(id) => setSelectedSpotId((prev) => (prev === id ? null : id))}
+              onDownload={() => void handleSaveArtwork()}
+            />
+          </div>
+        </div>
+      )}
     </section>
   );
 });

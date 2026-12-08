@@ -781,18 +781,18 @@ html.high-zoom-layout .btn-action-voice {
 .cal-month-pane { border-radius: 14px; transition: background 0.2s ease; }
 .cal-hue-legend span { display: inline-flex; align-items: center; gap: 0.28rem; }
 
-/* Navigation tabs (4 tabs) — scale smoothly with --ui-scale while fitting cleanly on 390px screens */
+/* Navigation tabs (4 tabs) — scale genuinely with --ui-scale; reflow into 2x2 when enlarged */
 #main-tabs {
   min-width: 0;
   padding: 0.24rem !important;
-  gap: 0.2rem !important;
+  gap: 0.22rem !important;
 }
 #main-tabs button {
   border-radius: var(--radius-btn) !important;
-  font-size: clamp(10px, calc(11.6px * var(--ui-scale)), min(15px, 3.25vw)) !important;
-  padding: calc(0.45rem * var(--ui-scale)) 0.16rem !important;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+  font-size: clamp(10.5px, calc(12.2px * var(--ui-scale)), 17.5px) !important;
+  padding: calc(0.46rem * var(--ui-scale)) 0.22rem !important;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -802,8 +802,20 @@ html[data-ui-style="gothic"] #main-tabs button,
 html[data-ui-style="organic"] #main-tabs button,
 html[data-ui-style="minimal"] #main-tabs button,
 html[data-ui-style="glass"] #main-tabs button {
-  font-size: clamp(9.5px, calc(11px * var(--ui-scale)), min(14px, 3.05vw)) !important;
-  letter-spacing: -0.03em;
+  font-size: clamp(10px, calc(11.6px * var(--ui-scale)), 17px) !important;
+  letter-spacing: -0.025em;
+}
+#main-tabs.tabs-grid-2x2,
+html.high-zoom-layout #main-tabs {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 0.3rem !important;
+  padding: 0.3rem !important;
+}
+#main-tabs.tabs-grid-2x2 button,
+html.high-zoom-layout #main-tabs button {
+  font-size: clamp(11.5px, calc(13px * var(--ui-scale)), 18px) !important;
+  padding: calc(0.5rem * var(--ui-scale)) 0.5rem !important;
+  letter-spacing: -0.01em;
 }
 .tab-btn-active.tab-active-operations { background: var(--btn-voice-bg) !important; color: #ffffff !important; }
 .tab-btn-active.tab-active-analytics { background: var(--btn-inc-bg) !important; color: #ffffff !important; }
@@ -1164,11 +1176,27 @@ html.high-zoom-layout .period-group-chip {
 }
 
 /* 100% Frameless Art Tab Organic Typography — zero boxes, borders, or pill frames */
+.art-custom-font,
+.art-custom-font *,
+.art-custom-font button,
+.art-custom-font span {
+  font-family: 'Noto Sans', var(--art-font-family, 'Philosopher'), Georgia, serif !important;
+}
+.art-custom-font .art-arrow-glyph {
+  font-family: 'Inter', system-ui, sans-serif !important;
+  font-weight: 900 !important;
+  margin-right: 0.16em;
+}
+.art-custom-font .art-balance-standard {
+  font-family: 'Inter', 'Noto Sans', system-ui, sans-serif !important;
+}
 .art-frameless-period {
   text-shadow:
-    0 1px 2px rgba(4, 7, 16, 0.95),
-    0 3px 12px rgba(4, 7, 16, 0.85),
-    0 0 22px rgba(4, 7, 16, 0.65);
+    -1px -1px 0 rgba(6, 8, 16, 0.92),
+     1px -1px 0 rgba(6, 8, 16, 0.92),
+    -1px  1px 0 rgba(6, 8, 16, 0.92),
+     1px  1px 0 rgba(6, 8, 16, 0.92),
+     0 2px 3px rgba(0, 0, 0, 0.72);
 }
 button.art-frameless-spot {
   background: transparent !important;
@@ -1181,17 +1209,57 @@ button.art-frameless-spot {
 }
 .art-frameless-spot > span:not([aria-hidden="true"]) {
   text-shadow:
-    0 1px 2px rgba(4, 7, 16, 0.96),
-    0 2px 10px rgba(4, 7, 16, 0.88),
-    0 4px 20px rgba(4, 7, 16, 0.72);
+    -1px -1px 0 rgba(6, 8, 16, 0.94),
+     1px -1px 0 rgba(6, 8, 16, 0.94),
+    -1px  1px 0 rgba(6, 8, 16, 0.94),
+     1px  1px 0 rgba(6, 8, 16, 0.94),
+     0 2px 4px rgba(0, 0, 0, 0.78);
 }
 .art-frameless-balance {
-  font-family: 'Philosopher', 'Playfair Display', Georgia, serif !important;
   font-variant-numeric: lining-nums tabular-nums !important;
   text-shadow:
-    0 1px 3px rgba(4, 7, 16, 0.96),
-    0 3px 14px rgba(4, 7, 16, 0.88),
-    0 6px 26px rgba(4, 7, 16, 0.74) !important;
+    -1.25px -1.25px 0 rgba(5, 7, 15, 0.96),
+     1.25px -1.25px 0 rgba(5, 7, 15, 0.96),
+    -1.25px  1.25px 0 rgba(5, 7, 15, 0.96),
+     1.25px  1.25px 0 rgba(5, 7, 15, 0.96),
+     0 2.5px 5px rgba(0, 0, 0, 0.72) !important;
+}
+.art-frameless-flow {
+  font-variant-numeric: lining-nums tabular-nums !important;
+  text-shadow:
+    -1px -1px 0 rgba(5, 7, 15, 0.95),
+     1px -1px 0 rgba(5, 7, 15, 0.95),
+    -1px  1px 0 rgba(5, 7, 15, 0.95),
+     1px  1px 0 rgba(5, 7, 15, 0.95),
+     0 2px 4px rgba(0, 0, 0, 0.76) !important;
+}
+
+/* Universally legible Regenerate button across ALL 6 UI styles & fonts */
+.art-regen-btn {
+  background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%) !important;
+  color: #0f172a !important;
+  border: 1px solid rgba(180, 83, 9, 0.35) !important;
+  box-shadow: 0 3px 10px -2px rgba(245, 158, 11, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+}
+.art-regen-btn:hover {
+  background: linear-gradient(135deg, #fef08a 0%, #fbbf24 100%) !important;
+  color: #0f172a !important;
+}
+.art-regen-btn svg,
+.art-regen-btn span {
+  color: #0f172a !important;
+}
+
+/* Sleek corner floating icon buttons on the artwork */
+.art-corner-btn {
+  background: rgba(8, 12, 24, 0.58) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.art-corner-btn:hover {
+  background: rgba(15, 23, 42, 0.8) !important;
 }
 
 /* Official Google Sign-In button styling for Google Sheets integration */

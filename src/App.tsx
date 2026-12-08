@@ -54,7 +54,15 @@ import {
   limitsAreHealthy,
   validateGoalSavedAmount,
 } from './utils/forecastMath';
-import type { CreatedGoogleSheetResult } from './utils/googleSheetsTemplate';
+import {
+  createGoogleSheetsTemplate,
+  getCachedSheetsToken,
+  initGoogleSheetsAuth,
+  openExternalUrlInNewTab,
+  signInForGoogleSheets,
+  signOutGoogleSheets,
+  type CreatedGoogleSheetResult,
+} from './utils/googleSheetsTemplate';
 import type { SmartImportResult } from './utils/smartSpreadsheetParser';
 
 function safeStorageGet(key: string): string | null {
@@ -232,21 +240,11 @@ export default function App() {
   useEffect(() => {
     if (!settingsOpen || googleAuthInitRef.current) return;
     googleAuthInitRef.current = true;
-    let unsubscribe: (() => void) | null = null;
-    let cancelled = false;
-    void import('./utils/googleSheetsTemplate')
-      .then((mod) => {
-        if (cancelled) return;
-        unsubscribe = mod.initGoogleSheetsAuth((state) => {
-          setGoogleAuth(state);
-        });
-      })
-      .catch(() => {
-        // Offline or unavailable Firebase auth — user can still download local .xlsx
-      });
+    const unsubscribe = initGoogleSheetsAuth((state) => {
+      setGoogleAuth(state);
+    });
     return () => {
-      cancelled = true;
-      if (unsubscribe) unsubscribe();
+      unsubscribe();
     };
   }, [settingsOpen]);
 
@@ -286,6 +284,10 @@ export default function App() {
   const headerControlsRef = useRef<HTMLDivElement | null>(null);
   const titleNaturalWidthRef = useRef<number>(96);
   const [hideHeaderTitle, setHideHeaderTitle] = useState<boolean>(false);
+
+  // Dynamic #main-tabs overflow detection: reflow into 2x2 grid whenever enlarged labels won't fit in 4 columns
+  const mainTabsRef = useRef<HTMLElement | null>(null);
+  const [tabsWrapped2x2, setTabsWrapped2x2] = useState<boolean>(false);
 
   // Toast
   const [toastMsg, setToastMsg] = useState('');
@@ -420,6 +422,40 @@ export default function App() {
       window.removeEventListener('resize', measureHeaderFit);
     };
   }, [uiScale, uiStyle, periodLabel, lang]);
+
+  // Measure #main-tabs label widths against 4-column slot width so tabs smoothly switch to 2x2 before clipping
+  useEffect(() => {
+    const measureTabsFit = () => {
+      if (uiScale >= 115) {
+        setTabsWrapped2x2(true);
+        return;
+      }
+      const nav = mainTabsRef.current;
+      if (!nav) return;
+      const cs = window.getComputedStyle(nav);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const colWidth4 = (nav.clientWidth - padX - 12) / 4;
+      const labels = Array.from(nav.querySelectorAll<HTMLElement>('.tab-label-text'));
+      const maxLabelW = labels.reduce((max, el) => Math.max(max, el.scrollWidth), 0);
+      setTabsWrapped2x2(maxLabelW + 10 > colWidth4);
+    };
+
+    const rafId = window.requestAnimationFrame(measureTabsFit);
+    window.addEventListener('resize', measureTabsFit);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && mainTabsRef.current) {
+      ro = new ResizeObserver(measureTabsFit);
+      ro.observe(mainTabsRef.current);
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(measureTabsFit).catch(() => {});
+    }
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', measureTabsFit);
+      ro?.disconnect();
+    };
+  }, [uiScale, uiStyle, lang]);
 
   const periodTransactions = useMemo(() => {
     if (isAllTime) return transactions;
@@ -936,21 +972,22 @@ export default function App() {
     if (googleSheetsBusy) return;
     setGoogleSheetsBusy(true);
     try {
-      const mod = await import('./utils/googleSheetsTemplate');
+      // Synchronous call to signInForGoogleSheets inside click gesture so popup stays trusted
       let email = googleAuth.email;
-      if (!mod.getCachedSheetsToken()) {
-        const signed = await mod.signInForGoogleSheets();
+      if (!getCachedSheetsToken()) {
+        const signed = await signInForGoogleSheets();
         email = signed.email;
         setGoogleAuth({ signedIn: true, email, hasToken: true });
       }
-      const created = await mod.createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
+      const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
       setCreatedGoogleSheet(created);
+      openExternalUrlInNewTab(created.spreadsheetUrl);
       showToast(
         pickLang(
           lang,
-          'Template ready in Google Sheets — tap Open',
-          'Образец создан в Google Таблицах — нажмите «Открыть»',
-          'Зразок створено у Google Таблицях — натисніть «Відкрити»'
+          'Saved to Google Drive & opened in Google Sheets',
+          'Сохранено на Google Диск и открыто в Google Таблицах',
+          'Збережено на Google Диск та відкрито у Google Таблицях'
         )
       );
     } catch (err) {
@@ -963,6 +1000,15 @@ export default function App() {
             'Google sign-in canceled',
             'Вход через Google отменён',
             'Вхід через Google скасовано'
+          )
+        );
+      } else if (code === 'auth/popup-blocked') {
+        showToast(
+          pickLang(
+            lang,
+            'Please allow popups for Google sign-in and try again',
+            'Разрешите всплывающее окно для входа в Google и повторите',
+            'Дозвольте спливаюче вікно для входу в Google та повторіть'
           )
         );
       } else if (msg === 'AUTH_EXPIRED') {
@@ -979,9 +1025,9 @@ export default function App() {
         showToast(
           pickLang(
             lang,
-            'Could not create Google Sheet — you can download .xlsx below',
-            'Не удалось создать Google Таблицу — можно скачать .xlsx ниже',
-            'Не вдалося створити Google Таблицю — можна завантажити .xlsx нижче'
+            'Could not save template to Google Drive — please try again',
+            'Не удалось сохранить шаблон на Google Диск — попробуйте ещё раз',
+            'Не вдалося зберегти шаблон на Google Диск — спробуйте ще раз'
           )
         );
       }
@@ -992,8 +1038,7 @@ export default function App() {
 
   const handleSignOutGoogleSheets = async () => {
     try {
-      const mod = await import('./utils/googleSheetsTemplate');
-      await mod.signOutGoogleSheets();
+      await signOutGoogleSheets();
     } catch {
       // ignore
     }
@@ -1201,11 +1246,15 @@ export default function App() {
           planSummary={planBalanceSummary}
         />
 
-        {/* MAIN 4-TAB NAVIGATION */}
+        {/* MAIN 4-TAB NAVIGATION (auto-reflows to 2x2 when zoomed so labels never clip) */}
         <nav
+          ref={mainTabsRef}
           id="main-tabs"
+          data-layout={tabsWrapped2x2 ? '2x2' : '1x4'}
           aria-label="Main navigation"
-          className="app-surface p-1.5 grid grid-cols-4 gap-1 mb-3"
+          className={`app-surface p-1.5 grid gap-1 mb-3 ${
+            tabsWrapped2x2 ? 'grid-cols-2 tabs-grid-2x2' : 'grid-cols-4'
+          }`}
         >
           {(
             [
@@ -1228,7 +1277,7 @@ export default function App() {
                     : 'text-muted hover:opacity-85'
                 }`}
               >
-                {label}
+                <span className="tab-label-text inline-block">{label}</span>
               </button>
             );
           })}
@@ -1307,6 +1356,7 @@ export default function App() {
           {activeTab === 'pictures' && (
             <PicturesTab
               lang={lang}
+              uiStyle={uiStyle}
               displayCurrency={displayCurrency}
               rates={rates}
               periodTransactions={periodTransactions}

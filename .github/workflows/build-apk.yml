@@ -63,22 +63,35 @@ jobs:
           fi
 
           cd android_shell
-          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0'
+          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0' url_launcher
+
+          # Bump versionCode monotonically on every CI run so Android updates the APK in place without reinstalling
+          BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
+          VERSION_CODE=$((100 + BUILD_NUM))
+          sed -i "s/^version:.*/version: 1.0.${BUILD_NUM}+${VERSION_CODE}/" pubspec.yaml
+          echo "Set Android APK version to 1.0.${BUILD_NUM}+${VERSION_CODE}"
+
+          # Prepare persistent release keystore so every APK build shares the exact same Android signing certificate
+          if [ -f "../android-signing/neuromint-sideload.p12" ]; then
+            cp "../android-signing/neuromint-sideload.p12" android/app/neuromint-release.p12
+            chmod 644 android/app/neuromint-release.p12
+            echo "Installed persistent NeuroMint signing keystore"
+          fi
 
           # Ensure Pillow (PIL) is available before invoking Python
           if ! python3 -c "from PIL import Image" 2>/dev/null; then
             sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil || python3 -m pip install --user --break-system-packages -q Pillow
           fi
 
-          # Generate Android launcher icons (standard + round + adaptive) directly from the exact user NeuroMint logo
+          # Generate Android launcher icons (standard + round + adaptive) directly from the exact attached NeuroMint logo
           python3 - <<'PY'
           import os
           from PIL import Image
 
           candidates = [
-              "../public/assets/neuromint-logo-bg.jpg",
-              "../public/assets/neuromint-logo.png",
+              "../public/assets/neuromint-logo-attached.png",
               "../public/app-icon.png",
+              "../public/assets/neuromint-logo-bg.jpg",
           ]
           icon_src = next((p for p in candidates if os.path.exists(p)), None)
           if icon_src:
@@ -139,9 +152,32 @@ jobs:
               print("Warning: launcher logo source not found; keeping default launcher icon")
           PY
 
-          # Patch Android compileSdk to 37, disable release lint, and enable fast-install packaging & R8 shrinking
+          # Patch Android compileSdk to 37, disable release lint, configure persistent release signing, and enable fast-install packaging & R8 shrinking
           python3 - <<'PY'
           import os, re
+          has_keystore = os.path.exists("android/app/neuromint-release.p12")
+          kts_signing = (
+              "\n    signingConfigs {\n"
+              "        create(\"release\") {\n"
+              "            storeFile = file(\"neuromint-release.p12\")\n"
+              "            storePassword = \"android\"\n"
+              "            keyAlias = \"neuromint\"\n"
+              "            keyPassword = \"android\"\n"
+              "            storeType = \"PKCS12\"\n"
+              "        }\n"
+              "    }\n"
+          ) if has_keystore else ""
+          groovy_signing = (
+              "\n    signingConfigs {\n"
+              "        release {\n"
+              "            storeFile file('neuromint-release.p12')\n"
+              "            storePassword 'android'\n"
+              "            keyAlias 'neuromint'\n"
+              "            keyPassword 'android'\n"
+              "            storeType 'PKCS12'\n"
+              "        }\n"
+              "    }\n"
+          ) if has_keystore else ""
           kts_patch = (
               "compileSdk = 37\n\n"
               "    lint {\n"
@@ -153,6 +189,7 @@ jobs:
               "            useLegacyPackaging = false\n"
               "        }\n"
               "    }"
+              + kts_signing
           )
           groovy_patch = (
               "compileSdk 37\n\n"
@@ -165,6 +202,7 @@ jobs:
               "            useLegacyPackaging false\n"
               "        }\n"
               "    }"
+              + groovy_signing
           )
           for gradle_path in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
               if os.path.exists(gradle_path):
@@ -172,6 +210,12 @@ jobs:
                       g = f.read()
                   if gradle_path.endswith(".kts"):
                       g = re.sub(r"compileSdk\s*=\s*[^\n]+", kts_patch, g, count=1)
+                      if has_keystore:
+                          g = re.sub(
+                              r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
+                              'signingConfig = signingConfigs.getByName("release")',
+                              g,
+                          )
                       if "isMinifyEnabled" not in g:
                           g = re.sub(
                               r"(release\s*\{)",
@@ -181,6 +225,12 @@ jobs:
                           )
                   else:
                       g = re.sub(r"compileSdk\s+[^\n]+", groovy_patch, g, count=1)
+                      if has_keystore:
+                          g = re.sub(
+                              r"signingConfig\s+signingConfigs\.debug",
+                              "signingConfig signingConfigs.release",
+                              g,
+                          )
                       if "minifyEnabled" not in g:
                           g = re.sub(
                               r"(release\s*\{)",
@@ -190,7 +240,7 @@ jobs:
                           )
                   with open(gradle_path, "w", encoding="utf-8") as f:
                       f.write(g)
-                  print("Patched compileSdk = 37 + fast-install packaging + R8 shrink in", gradle_path)
+                  print("Patched compileSdk = 37 + persistent signing + fast-install packaging in", gradle_path)
           PY
 
           # Register every nested directory under assets/web in pubspec.yaml
