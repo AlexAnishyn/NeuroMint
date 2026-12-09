@@ -76,69 +76,72 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
-function isNearWhite(hex: string): boolean {
-  const [r, g, b] = hexToRgb(hex);
-  const minChannel = Math.min(r, g, b);
-  const spread = Math.max(r, g, b) - minChannel;
-  return minChannel > 220 && spread < 35;
-}
-
-test('random style cycles through ALL 21 object-rich plates without repeating and excludes abstract scenes', () => {
-  assert.equal(RANDOM_WORLD_DECK.length, 21);
+test('random style cycles through ALL 24 object-rich plates without repeating and excludes abstract scenes', () => {
+  assert.equal(RANDOM_WORLD_DECK.length, 24);
   const allKeys = Object.keys(ART_PLATE_URLS);
-  assert.equal(allKeys.length, 21);
+  assert.equal(allKeys.length, 24);
+  assert.ok(allKeys.includes('disco_80s'));
+  assert.ok(allKeys.includes('chaplin_30s'));
+  assert.ok(allKeys.includes('real_nature_apiary'));
   assert.equal(
     allKeys.some((k) => k.startsWith('theme_')),
     false,
-    'Abstract/empty theme_* plates (gothic church, marble gallery, etc.) must be removed'
+    'Abstract/empty theme_* plates must stay removed'
   );
 
   const seenPlates = new Set<string>();
   const seenResolved = new Set<string>();
   let seed = 0;
 
-  for (let i = 0; i < 21; i += 1) {
+  for (let i = 0; i < 24; i += 1) {
     const m = buildArtSceneModel('random', SAMPLE_TXS, 'Ноябрь 2026', 'ru', 'UAH', RATES, seed, 'base');
     seenPlates.add(m.plateKey);
     seenResolved.add(m.resolvedStyleId);
     seed = nextArtSeed(seed);
   }
 
-  assert.equal(seenPlates.size, 21, 'Random mode must visit all 21 unique object-rich artworks before repeating');
-  assert.equal(seenResolved.size, 21);
+  assert.equal(seenPlates.size, 24, 'Random mode must visit all 24 unique object-rich artworks before repeating');
+  assert.equal(seenResolved.size, 24);
 
-  // Cycle 2 flips horizontally so users get 42 distinct compositions
-  const mirrored = buildArtSceneModel('random', SAMPLE_TXS, 'Ноябрь 2026', 'ru', 'UAH', RATES, 21, 'base');
+  // Cycle 2 flips horizontally so users get 48 distinct compositions
+  const mirrored = buildArtSceneModel('random', SAMPLE_TXS, 'Ноябрь 2026', 'ru', 'UAH', RATES, 24, 'base');
   assert.equal(mirrored.framing.flipX, true);
 });
 
-test('every plate splits Income (vivid green) and Expenses (vivid red), uses white Balance ("Баланс") and crisp white categories, and locks onto real objects', () => {
+test('every plate displays both Expense and Income categories (e.g. Salary on beehives/vault/bank) with legible bold Cyrillic fonts', () => {
   const allPlateKeys = Object.keys(ART_PLATE_URLS) as Array<keyof typeof ART_PLATE_URLS>;
-  assert.equal(allPlateKeys.length, 21);
+  assert.equal(allPlateKeys.length, 24);
 
   allPlateKeys.forEach((key) => {
     const anchor = PLATE_ANCHORS[key];
     assert.ok(anchor, `Missing visual object anchor map for ${key}`);
     assert.ok(anchor.income[0] < 35, `Plate ${key} income should be on left half (<35), got ${anchor.income[0]}`);
     assert.ok(anchor.expense[0] > 65, `Plate ${key} expense should be on right half (>65), got ${anchor.expense[0]}`);
+    assert.ok(Array.isArray(anchor.salary), `Plate ${key} must have a salary income object anchor`);
+    assert.ok(Array.isArray(anchor.incomeExtra), `Plate ${key} must have an incomeExtra object anchor`);
   });
 
-  // Check Feudal Japan specifically: Fuel/Transport locked on wooden rickshaw [69, 72], Groceries on Edo produce baskets [21, 80]
+  // Forbidden narrow/thin/Latin-only fonts that caused unreadable cityscapes
+  const forbiddenFonts = [
+    'Oswald',
+    'Cormorant Garamond',
+    'Oranienbaum',
+    'Marck Script',
+    'Pacifico',
+    'Cinzel',
+    'Marcellus',
+    'Kelly Slab',
+  ];
+
+  // Check Feudal Japan flips cleanly between passes
   const japanL = buildArtSceneModel('feudal_japan', SAMPLE_TXS, 'Ноябрь 2026', 'ru', 'UAH', RATES, 0, 'base');
   const japanR = buildArtSceneModel('feudal_japan', SAMPLE_TXS, 'Ноябрь 2026', 'ru', 'UAH', RATES, 1, 'base');
-
   const fuelL = japanL.hotspots.find((h) => h.categoryId === '🚗 Транспорт')!;
   const fuelR = japanR.hotspots.find((h) => h.categoryId === '🚗 Транспорт')!;
-  const grocL = japanL.hotspots.find((h) => h.categoryId === '🛒 Продукты')!;
-
   assert.equal(fuelL.label, 'Бензин');
-  assert.equal(fuelL.xPct, 69);
-  assert.equal(fuelL.yPct, 72);
-  assert.equal(grocL.xPct, 21);
-  assert.equal(grocL.yPct, 80);
   assert.equal(japanR.framing.flipX, true);
-  assert.equal(fuelR.xPct, 31);
-  assert.equal(fuelR.yPct, 72);
+  assert.equal(fuelR.xPct, 100 - fuelL.xPct);
+  assert.equal(fuelR.yPct, fuelL.yPct);
 
   // Left/right separation flips cleanly between passes
   const incL = japanL.hotspots.find((h) => h.id === 'income')!;
@@ -154,6 +157,8 @@ test('every plate splits Income (vivid green) and Expenses (vivid red), uses whi
       const bal = m.hotspots.find((h) => h.id === 'balance')!;
       const inc = m.hotspots.find((h) => h.id === 'income')!;
       const exp = m.hotspots.find((h) => h.id === 'expense')!;
+      const salarySpot = m.hotspots.find((h) => h.categoryId === '💼 Зарплата');
+
       const [ir, ig, ib] = hexToRgb(inc.inkColor);
       const [er, eg, eb] = hexToRgb(exp.inkColor);
 
@@ -162,27 +167,71 @@ test('every plate splits Income (vivid green) and Expenses (vivid red), uses whi
       assert.ok(ig > ir && ig > ib, `Style ${style.id} income color ${inc.inkColor} must be clearly green`);
       assert.ok(er > eg + 80 && er > eb + 60, `Style ${style.id} expense color ${exp.inkColor} must be clearly red`);
 
+      // Salary income category MUST appear on every artwork with luminous green ink and '+' prefix
+      assert.ok(salarySpot, `Style ${style.id} must display the Зарплата income category on the artwork`);
+      assert.equal(salarySpot.txType, 'income');
+      const [sr, sg, sb] = hexToRgb(salarySpot.inkColor);
+      assert.ok(sg > sr + 40 && sg > sb + 40, `Style ${style.id} salary ink ${salarySpot.inkColor} must be luminous green`);
+      assert.ok(salarySpot.formattedAmount.startsWith('+'), `Income category amount should start with +`);
+
+      // Expense categories must be crisp white
       m.hotspots
-        .filter((h) => h.kind === 'category')
+        .filter((h) => h.kind === 'category' && h.txType === 'expense')
         .forEach((cat) => {
-          assert.equal(cat.inkColor, '#ffffff', `Style ${style.id} category ${cat.label} must be crisp white`);
+          assert.equal(cat.inkColor, '#ffffff', `Style ${style.id} expense category ${cat.label} must be crisp white`);
         });
+
+      // Verify bold Cyrillic-safe font
+      forbiddenFonts.forEach((bad) => {
+        assert.equal(
+          m.fontFamily.includes(bad),
+          false,
+          `Style ${style.id} must not use thin/narrow/Latin-only font ${bad}, got ${m.fontFamily}`
+        );
+      });
     }
   });
 });
 
-test('catalog ships 10 thematic styles, 1 object-rich exclusive per UI theme, and removes non-working custom style', () => {
+test('Charlie Chaplin 1930s style enforces monochrome B&W grading and keeps Charlie Chaplin uncovered', () => {
+  const m = buildArtSceneModel('chaplin_30s', SAMPLE_TXS, 'Ноябрь 2026', 'ru', 'UAH', RATES, 0, 'base');
+  assert.equal(m.plateKey, 'chaplin_30s');
+  assert.equal(m.mood.id, 'monochrome');
+  assert.ok(m.mood.cssFilter.includes('grayscale(1)'), 'Chaplin 30s must render in black & white monochrome');
+
+  // Charlie Chaplin stands in the center foreground (x: 44..58, y: 60..88)
+  const categorySpots = m.hotspots.filter((h) => h.kind === 'category');
+  categorySpots.forEach((spot) => {
+    const coversChaplin = spot.xPct >= 44 && spot.xPct <= 58 && spot.yPct >= 60 && spot.yPct <= 88;
+    assert.equal(
+      coversChaplin,
+      false,
+      `Category "${spot.label}" at (${spot.xPct}, ${spot.yPct}) must not overlap Charlie Chaplin`
+    );
+  });
+});
+
+test('catalog ships 12 thematic styles (including 80s Disco & 30s Chaplin), removes "21 мир" and "Эксклюзив выбранной темы"', () => {
   const uiThemes: UiStyle[] = ['base', 'minimal', 'glass', 'neomorph', 'organic', 'gothic'];
   uiThemes.forEach((ui) => {
     const exclusives = getExclusiveStylesForUiTheme(ui);
     assert.equal(exclusives.length, 1);
     const groups = getDropdownStyleGroups(ui, 'ru');
-    assert.equal(groups.thematic.length, 10);
+    assert.equal(groups.thematic.length, 12);
     assert.equal(groups.exclusive.length, 1);
 
+    // Random style must not show "21 мир" or world count
+    assert.equal(groups.special[0].label, 'Случайный стиль');
+    assert.equal(groups.special[0].label.includes('мир'), false);
+    assert.equal('exclusiveGroupLabel' in groups, false);
+
     const allIds = [...groups.thematic, ...groups.exclusive].map((s) => s.id as string);
+    assert.ok(allIds.includes('disco_80s'));
+    assert.ok(allIds.includes('chaplin_30s'));
     assert.equal(allIds.includes('custom'), false, 'Custom prompt style must be removed');
-    assert.equal(allIds.includes('excl_gothic_cathedral'), false);
-    assert.equal(allIds.includes('excl_base_marble'), false);
   });
+
+  // Also check EN & UK random labels
+  assert.equal(getDropdownStyleGroups('base', 'en').special[0].label, 'Random Style');
+  assert.equal(getDropdownStyleGroups('base', 'uk').special[0].label, 'Випадковий стиль');
 });

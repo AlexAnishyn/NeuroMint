@@ -97,39 +97,36 @@ async function renderFramelessArtToPngBytes(scene: ArtSceneModel): Promise<Uint8
 
   // 3. Frameless Corner Period Date with crisp contour outline
   ctx.save();
-  ctx.font = `800 21px ${fontStack}`;
+  ctx.font = `800 25px ${fontStack}`;
   ctx.lineJoin = 'round';
   ctx.miterLimit = 2;
-  ctx.strokeStyle = 'rgba(6, 8, 16, 0.94)';
-  ctx.lineWidth = 4.2;
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-  ctx.shadowBlur = 3;
-  ctx.shadowOffsetY = 1.5;
+  ctx.strokeStyle = 'rgba(4, 6, 14, 0.96)';
+  ctx.lineWidth = 5.4;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = 5;
+  ctx.shadowOffsetY = 2;
   ctx.fillStyle = scene.periodInk;
   ctx.textBaseline = 'middle';
-  const dateText = /Pacifico|Marck Script|cursive/i.test(scene.fontFamily)
-    ? scene.periodLabel
-    : scene.periodLabel.toUpperCase();
+  const dateText = scene.periodLabel.toUpperCase();
   if (scene.dateCorner === 'top-left') {
     ctx.textAlign = 'left';
-    ctx.strokeText(dateText, 34, 42);
-    ctx.fillText(dateText, 34, 42);
+    ctx.strokeText(dateText, 32, 42);
+    ctx.fillText(dateText, 32, 42);
   } else if (scene.dateCorner === 'top-right') {
     ctx.textAlign = 'right';
-    ctx.strokeText(dateText, W - 34, 42);
-    ctx.fillText(dateText, W - 34, 42);
+    ctx.strokeText(dateText, W - 32, 42);
+    ctx.fillText(dateText, W - 32, 42);
   } else {
     ctx.textAlign = 'left';
-    ctx.strokeText(dateText, 34, H - 36);
-    ctx.fillText(dateText, 34, H - 36);
+    ctx.strokeText(dateText, 32, H - 36);
+    ctx.fillText(dateText, 32, H - 36);
   }
   ctx.restore();
 
-  // 4. Clean 3-Tier Frameless Callouts (ZERO boxes/smudges — crisp dark letter outline directly on art)
-  const isCursiveCanvas = /Pacifico|Marck Script|cursive/i.test(scene.fontFamily);
+  // 4. Clean 3-Tier High-Contrast Frameless Callouts (crisp dark contour + readable large scale)
   scene.hotspots.forEach((spot) => {
-    const cx = Math.max(115, Math.min(W - 115, (spot.xPct / 100) * W));
-    const cy = Math.max(88, Math.min(H - 64, (spot.yPct / 100) * H));
+    const cx = Math.max(132, Math.min(W - 132, (spot.xPct / 100) * W));
+    const cy = Math.max(92, Math.min(H - 68, (spot.yPct / 100) * H));
     const isBalance = spot.kind === 'balance';
     const isFlow = spot.kind === 'income' || spot.kind === 'expense';
 
@@ -138,12 +135,12 @@ async function renderFramelessArtToPngBytes(scene: ArtSceneModel): Promise<Uint8
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.miterLimit = 2;
-    ctx.strokeStyle = 'rgba(6, 8, 16, 0.95)';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 2;
+    ctx.strokeStyle = 'rgba(4, 6, 14, 0.98)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2.2;
 
-    const balanceFontStack = '"Inter", "Noto Sans", system-ui, sans-serif';
+    const balanceFontStack = '"Rubik", "Inter", "Noto Sans", system-ui, sans-serif';
     const labelStr = isBalance
       ? spot.label
       : isFlow
@@ -151,42 +148,41 @@ async function renderFramelessArtToPngBytes(scene: ArtSceneModel): Promise<Uint8
         : spot.label;
 
     if (isBalance) {
-      ctx.font = `800 24px ${balanceFontStack}`;
-      ctx.lineWidth = 5;
-      ctx.strokeText(labelStr, cx, cy - 30);
+      ctx.font = `800 28px ${balanceFontStack}`;
+      ctx.lineWidth = 6.2;
+      ctx.strokeText(labelStr, cx, cy - 34);
       ctx.fillStyle = spot.inkColor;
-      ctx.fillText(labelStr, cx, cy - 30);
+      ctx.fillText(labelStr, cx, cy - 34);
 
-      ctx.font = `900 56px ${balanceFontStack}`;
-      ctx.lineWidth = 6.5;
-      ctx.strokeText(spot.formattedAmount, cx, cy + 16);
+      ctx.font = `900 62px ${balanceFontStack}`;
+      ctx.lineWidth = 7.8;
+      ctx.strokeText(spot.formattedAmount, cx, cy + 18);
       ctx.fillStyle = spot.inkColor;
-      ctx.fillText(spot.formattedAmount, cx, cy + 16);
+      ctx.fillText(spot.formattedAmount, cx, cy + 18);
     } else if (isFlow) {
-      // Income (Emerald Green) & Expenses (Crimson Red): SAME vivid inkColor for BOTH label and amount
-      ctx.font = `800 22px ${fontStack}`;
-      ctx.lineWidth = 4.8;
-      ctx.strokeText(labelStr, cx, cy - 20);
+      ctx.font = `800 26px ${fontStack}`;
+      ctx.lineWidth = 6;
+      ctx.strokeText(labelStr, cx, cy - 23);
       ctx.fillStyle = spot.inkColor;
-      ctx.fillText(labelStr, cx, cy - 20);
+      ctx.fillText(labelStr, cx, cy - 23);
 
-      ctx.font = `800 37px ${fontStack}`;
-      ctx.lineWidth = 5.4;
-      ctx.strokeText(spot.formattedAmount, cx, cy + 16);
+      ctx.font = `900 42px ${fontStack}`;
+      ctx.lineWidth = 6.8;
+      ctx.strokeText(spot.formattedAmount, cx, cy + 18);
       ctx.fillStyle = spot.inkColor;
-      ctx.fillText(spot.formattedAmount, cx, cy + 16);
+      ctx.fillText(spot.formattedAmount, cx, cy + 18);
     } else {
-      ctx.font = `800 18px ${fontStack}`;
-      ctx.lineWidth = 4.2;
-      ctx.strokeText(labelStr, cx, cy - 14);
+      ctx.font = `800 24px ${fontStack}`;
+      ctx.lineWidth = 5.6;
+      ctx.strokeText(labelStr, cx, cy - 17);
       ctx.fillStyle = spot.inkColor;
-      ctx.fillText(labelStr, cx, cy - 14);
+      ctx.fillText(labelStr, cx, cy - 17);
 
-      ctx.font = `800 25px ${fontStack}`;
-      ctx.lineWidth = 4.8;
-      ctx.strokeText(spot.formattedAmount, cx, cy + 14);
+      ctx.font = `900 32px ${fontStack}`;
+      ctx.lineWidth = 6.4;
+      ctx.strokeText(spot.formattedAmount, cx, cy + 17);
       ctx.fillStyle = spot.inkColor;
-      ctx.fillText(spot.formattedAmount, cx, cy + 14);
+      ctx.fillText(spot.formattedAmount, cx, cy + 17);
     }
     ctx.restore();
   });
@@ -240,7 +236,6 @@ function ArtworkStage({
         : 'bottom-3 left-3.5 text-left';
 
   const imgTransform = `${scene.framing.flipX ? 'scaleX(-1) ' : ''}scale(${scene.framing.scale})`;
-  const isCursiveFont = /Pacifico|Marck Script|cursive/i.test(scene.fontFamily);
 
   return (
     <div
@@ -301,22 +296,22 @@ function ArtworkStage({
         style={{ background: scene.mood.tintOverlay }}
       />
 
-      {/* Corner Period Date (cleanly anchored to a corner, never blocking bottom-right buttons) */}
+      {/* Corner Period Date (clearly readable at standard scale without zooming) */}
       <div className={`absolute z-10 pointer-events-none ${dateCornerClass}`}>
         <span
           data-testid={fullscreen ? 'art-fullscreen-period-badge' : 'art-period-badge'}
-          style={{ color: scene.periodInk }}
-          className={`art-frameless-period ${
-            isCursiveFont
-              ? 'text-[14px] sm:text-[15.5px] font-normal tracking-wide'
-              : 'text-[11px] sm:text-[12px] font-bold uppercase tracking-[0.14em]'
-          }`}
+          style={{
+            color: scene.periodInk,
+            WebkitTextStroke: '1.8px rgba(4, 6, 14, 0.96)',
+            paintOrder: 'stroke fill',
+          }}
+          className="art-frameless-period text-[13px] sm:text-[14.5px] font-black uppercase tracking-[0.09em]"
         >
           {scene.periodLabel}
         </span>
       </div>
 
-      {/* 100% Frameless, Object-Bound 3-Tier Financial Callouts (NO dark oval clouds!) */}
+      {/* 100% Frameless, Object-Bound High-Legibility Financial Callouts (Income & Expense Categories) */}
       {scene.hotspots.map((spot) => {
         const isBalance = spot.kind === 'balance';
         const isFlow = spot.kind === 'income' || spot.kind === 'expense';
@@ -341,24 +336,24 @@ function ArtworkStage({
               isSelected ? 'scale-[1.07] z-20 is-selected' : 'hover:scale-[1.04]'
             }`}
           >
-            {/* Label — standard visible white text for Balance & Categories, Green/Red for Income/Expense */}
+            {/* Label — bold crisp outline so text is readable even over dense cityscapes without zooming */}
             <span
               style={{
                 color: spot.inkColor,
                 letterSpacing: isBalance ? '0.04em' : scene.letterSpacing,
                 WebkitTextStroke: isBalance
-                  ? '1.6px rgba(6, 8, 16, 0.96)'
+                  ? '2.2px rgba(4, 6, 14, 0.98)'
                   : isFlow
-                    ? '1.5px rgba(6, 8, 16, 0.95)'
-                    : '1.45px rgba(6, 8, 16, 0.96)',
+                    ? '2.1px rgba(4, 6, 14, 0.98)'
+                    : '2.2px rgba(4, 6, 14, 0.98)',
                 paintOrder: 'stroke fill',
               }}
               className={`relative z-10 leading-tight whitespace-nowrap ${
                 isBalance
-                  ? 'art-balance-standard text-[13.5px] sm:text-[15px] font-black'
+                  ? 'art-balance-standard text-[15px] sm:text-[16.5px] font-black'
                   : isFlow
-                    ? 'art-frameless-flow text-[13.5px] sm:text-[14.5px] font-black tracking-wide'
-                    : 'text-[11.5px] sm:text-[12.5px] font-black'
+                    ? 'art-frameless-flow text-[15px] sm:text-[16.5px] font-black tracking-wide'
+                    : 'text-[14px] sm:text-[15.5px] font-black'
               }`}
             >
               {isFlow ? (
@@ -373,24 +368,24 @@ function ArtworkStage({
               )}
             </span>
 
-            {/* Amount — Tier 1 Standard Crisp White Balance > Tier 2 Green Income / Red Expense > Tier 3 White Categories */}
+            {/* Amount — Tier 1 White Balance > Tier 2 Green Income / Red Expense > Tier 3 Income (Mint) & Expense (White) Categories */}
             <span
               style={{
                 color: spot.inkColor,
                 fontWeight: 900,
                 WebkitTextStroke: isBalance
-                  ? '2.4px rgba(6, 8, 16, 0.96)'
+                  ? '3px rgba(4, 6, 14, 0.98)'
                   : isFlow
-                    ? '1.9px rgba(6, 8, 16, 0.95)'
-                    : '1.75px rgba(6, 8, 16, 0.96)',
+                    ? '2.6px rgba(4, 6, 14, 0.98)'
+                    : '2.5px rgba(4, 6, 14, 0.98)',
                 paintOrder: 'stroke fill',
               }}
               className={`relative z-10 tabular-nums leading-none whitespace-nowrap mt-0.5 ${
                 isBalance
-                  ? 'art-balance-standard art-frameless-balance text-[30px] sm:text-[35px] tracking-tight'
+                  ? 'art-balance-standard art-frameless-balance text-[32px] sm:text-[37px] tracking-tight'
                   : isFlow
-                    ? 'art-frameless-flow text-[21px] sm:text-[24px] tracking-tight'
-                    : 'text-[15.5px] sm:text-[17px] tracking-tight'
+                    ? 'art-frameless-flow text-[22px] sm:text-[26px] tracking-tight'
+                    : 'text-[17.5px] sm:text-[19.5px] tracking-tight'
               }`}
             >
               {spot.formattedAmount}
@@ -680,13 +675,11 @@ export const PicturesTab = React.memo(function PicturesTab({
                   {opt.icon} {opt.label}
                 </option>
               ))}
-              <optgroup label={dropdownGroups.exclusiveGroupLabel}>
-                {dropdownGroups.exclusive.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.icon} {opt.label}
-                  </option>
-                ))}
-              </optgroup>
+              {dropdownGroups.exclusive.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.icon} {opt.label}
+                </option>
+              ))}
               <optgroup label={dropdownGroups.thematicGroupLabel}>
                 {dropdownGroups.thematic.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -742,7 +735,10 @@ export const PicturesTab = React.memo(function PicturesTab({
                   {typeof selectedSpot.sharePct === 'number' && selectedSpot.sharePct > 0 && (
                     <span className="text-[11px] font-bold text-muted ml-1.5">
                       ({selectedSpot.sharePct}%{' '}
-                      {pickLang(lang, 'of expenses', 'от расходов', 'від витрат')})
+                      {selectedSpot.txType === 'income'
+                        ? pickLang(lang, 'of income', 'от доходов', 'від доходів')
+                        : pickLang(lang, 'of expenses', 'от расходов', 'від витрат')}
+                      )
                     </span>
                   )}
                 </div>

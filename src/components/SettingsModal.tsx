@@ -5,7 +5,11 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  Fingerprint,
+  KeyRound,
+  Lock,
   LogOut,
+  ShieldCheck,
   Sparkles,
   Upload,
   X,
@@ -32,6 +36,15 @@ import {
   type CreatedGoogleSheetResult,
 } from '../utils/googleSheetsTemplate';
 import type { SmartImportResult } from '../utils/smartSpreadsheetParser';
+import {
+  generateSalt,
+  hashPin,
+  isBiometricPlatformAvailable,
+  isValidPinFormat,
+  registerBiometricCredential,
+  verifyPin,
+  type AppSecurityConfig,
+} from '../utils/appSecurity';
 
 export interface SettingsModalProps {
   open: boolean;
@@ -58,6 +71,9 @@ export interface SettingsModalProps {
   onSignOutGoogleSheets: () => void;
   onParseSpreadsheetFile: (file: File) => Promise<SmartImportResult>;
   onCommitImportedTransactions: (txs: Transaction[]) => void;
+  securityConfig: AppSecurityConfig;
+  onUpdateSecurityConfig: (next: AppSecurityConfig) => void;
+  onLockAppNow: () => void;
   onToast: (msg: string) => void;
   onClose: () => void;
 }
@@ -130,6 +146,9 @@ export const SettingsModal = React.memo(function SettingsModal({
   onSignOutGoogleSheets,
   onParseSpreadsheetFile,
   onCommitImportedTransactions,
+  securityConfig,
+  onUpdateSecurityConfig,
+  onLockAppNow,
   onToast,
   onClose,
 }: SettingsModalProps) {
@@ -143,12 +162,155 @@ export const SettingsModal = React.memo(function SettingsModal({
     result: SmartImportResult;
   } | null>(null);
 
+  // Security & App Lock inline state
+  type SecurityFlowMode = 'idle' | 'setup' | 'change' | 'disable';
+  const [secFlow, setSecFlow] = useState<SecurityFlowMode>('idle');
+  const [secCurrentPin, setSecCurrentPin] = useState('');
+  const [secNewPin, setSecNewPin] = useState('');
+  const [secConfirmPin, setSecConfirmPin] = useState('');
+  const [secError, setSecError] = useState<string | null>(null);
+  const [secBusy, setSecBusy] = useState(false);
+  const [bioAvailable, setBioAvailable] = useState<boolean | null>(null);
+  const [bioBusy, setBioBusy] = useState(false);
+
+  const resetSecurityFlow = () => {
+    setSecFlow('idle');
+    setSecCurrentPin('');
+    setSecNewPin('');
+    setSecConfirmPin('');
+    setSecError(null);
+    setSecBusy(false);
+  };
+
   useEffect(() => {
     if (!open) {
       setPendingImport(null);
       setParsingSheet(false);
+      resetSecurityFlow();
+      return;
     }
+    let cancelled = false;
+    void isBiometricPlatformAvailable().then((avail) => {
+      if (!cancelled) setBioAvailable(avail);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
+
+  const handleSaveSecurityPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (secBusy) return;
+    setSecError(null);
+    setSecBusy(true);
+    try {
+      if (secFlow === 'disable' || secFlow === 'change') {
+        if (!isValidPinFormat(secCurrentPin)) {
+          setSecError(
+            pickLang(lang, 'Enter your current 4-digit PIN', 'Введите текущий PIN из 4 цифр', 'Введіть поточний PIN з 4 цифр')
+          );
+          return;
+        }
+        const ok = await verifyPin(secCurrentPin, securityConfig);
+        if (!ok) {
+          setSecError(
+            pickLang(lang, 'Current PIN is incorrect', 'Неверный текущий PIN-код', 'Невірний поточний PIN-код')
+          );
+          return;
+        }
+      }
+
+      if (secFlow === 'disable') {
+        onUpdateSecurityConfig({
+          ...securityConfig,
+          enabled: false,
+          pinHash: '',
+          pinSalt: '',
+          biometricEnabled: false,
+          biometricCredentialId: null,
+          failedAttempts: 0,
+          lockoutUntil: 0,
+        });
+        resetSecurityFlow();
+        onToast(
+          pickLang(lang, 'App lock disabled', 'Защита входа отключена', 'Захист входу вимкнено')
+        );
+        return;
+      }
+
+      // setup or change
+      if (!isValidPinFormat(secNewPin)) {
+        setSecError(
+          pickLang(lang, 'PIN must be exactly 4 digits', 'PIN-код должен состоять из 4 цифр', 'PIN-код має складатися з 4 цифр')
+        );
+        return;
+      }
+      if (secNewPin !== secConfirmPin) {
+        setSecError(
+          pickLang(lang, 'PIN codes do not match', 'PIN-коды не совпадают', 'PIN-коди не збігаються')
+        );
+        return;
+      }
+
+      const salt = generateSalt();
+      const hash = await hashPin(secNewPin, salt);
+      onUpdateSecurityConfig({
+        ...securityConfig,
+        enabled: true,
+        pinSalt: salt,
+        pinHash: hash,
+        failedAttempts: 0,
+        lockoutUntil: 0,
+      });
+      resetSecurityFlow();
+      onToast(
+        secFlow === 'change'
+          ? pickLang(lang, 'PIN code updated', 'PIN-код обновлён', 'PIN-код оновлено')
+          : pickLang(lang, 'PIN protection enabled', 'Вход по PIN-коду включён', 'Вхід за PIN-кодом увімкнено')
+      );
+    } finally {
+      setSecBusy(false);
+    }
+  };
+
+  const handleToggleBiometric = async () => {
+    if (!securityConfig.enabled || bioBusy) return;
+    if (securityConfig.biometricEnabled) {
+      onUpdateSecurityConfig({
+        ...securityConfig,
+        biometricEnabled: false,
+        biometricCredentialId: null,
+      });
+      onToast(
+        pickLang(lang, 'Fingerprint unlock disabled', 'Вход по отпечатку отключён', 'Вхід за відбитком вимкнено')
+      );
+      return;
+    }
+
+    setBioBusy(true);
+    try {
+      const res = await registerBiometricCredential(lang);
+      if (res.ok) {
+        onUpdateSecurityConfig({
+          ...securityConfig,
+          biometricEnabled: true,
+          biometricCredentialId: res.credentialId,
+        });
+        onToast(
+          pickLang(
+            lang,
+            'Fingerprint / biometric unlock enabled',
+            'Вход по отпечатку пальца включён',
+            'Вхід за відбитком пальця увімкнено'
+          )
+        );
+      } else {
+        onToast(res.reason);
+      }
+    } finally {
+      setBioBusy(false);
+    }
+  };
 
   if (!open) return null;
 
@@ -412,6 +574,296 @@ export const SettingsModal = React.memo(function SettingsModal({
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        {/* Security & App Lock (PIN & Fingerprint) */}
+        <div className="space-y-2 pt-1" data-testid="settings-security-section">
+          <div className="text-[11px] font-extrabold text-muted flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-teal-500 shrink-0" />
+            <span>{pickLang(lang, 'Security', 'Безопасность', 'Безпека')}</span>
+          </div>
+
+          <div className="app-subsurface p-3 space-y-2.5">
+            {/* Master enable/disable row */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-black flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  <span className="truncate">
+                    {pickLang(lang, 'App Lock (PIN / Fingerprint)', 'Защита входа (PIN / отпечаток)', 'Захист входу (PIN / відбиток)')}
+                  </span>
+                </div>
+                <div className="text-[10px] font-bold text-muted">
+                  {securityConfig.enabled
+                    ? pickLang(
+                        lang,
+                        securityConfig.biometricEnabled
+                          ? 'Active: PIN code + Fingerprint'
+                          : 'Active: 4-digit PIN code',
+                        securityConfig.biometricEnabled
+                          ? 'Активно: PIN-код и отпечаток пальца'
+                          : 'Активно: PIN-код из 4 цифр',
+                        securityConfig.biometricEnabled
+                          ? 'Активно: PIN-код та відбиток пальця'
+                          : 'Активно: PIN-код з 4 цифр'
+                      )
+                    : pickLang(
+                        lang,
+                        'Protect your finances on app launch',
+                        'Защитите финансы при входе в приложение',
+                        'Захистіть фінанси при вході в додаток'
+                      )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                data-testid="settings-security-toggle"
+                onClick={() => {
+                  setSecError(null);
+                  if (secFlow !== 'idle') {
+                    resetSecurityFlow();
+                    return;
+                  }
+                  setSecFlow(securityConfig.enabled ? 'disable' : 'setup');
+                }}
+                className={`px-3 py-1.5 rounded-[var(--radius-input)] text-[11px] font-black shrink-0 transition-colors cursor-pointer ${
+                  securityConfig.enabled
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                }`}
+              >
+                {securityConfig.enabled
+                  ? pickLang(lang, 'Enabled', 'Вкл', 'Увімк')
+                  : pickLang(lang, 'Enable', 'Включить', 'Увімкнути')}
+              </button>
+            </div>
+
+            {/* Inline PIN setup / change / disable form */}
+            {secFlow !== 'idle' && (
+              <form
+                onSubmit={(e) => void handleSaveSecurityPin(e)}
+                data-testid="settings-security-form"
+                className="space-y-2 pt-2 border-t border-slate-500/15"
+              >
+                <div className="text-[11px] font-black">
+                  {secFlow === 'setup'
+                    ? pickLang(lang, 'Create a 4-digit PIN', 'Задайте PIN-код из 4 цифр', 'Задайте PIN-код з 4 цифр')
+                    : secFlow === 'change'
+                      ? pickLang(lang, 'Change 4-digit PIN', 'Изменить PIN-код', 'Змінити PIN-код')
+                      : pickLang(
+                          lang,
+                          'Enter current PIN to disable lock',
+                          'Введите текущий PIN для отключения',
+                          'Введіть поточний PIN для вимкнення'
+                        )}
+                </div>
+
+                {(secFlow === 'change' || secFlow === 'disable') && (
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={4}
+                    autoComplete="off"
+                    data-testid="settings-pin-current"
+                    value={secCurrentPin}
+                    onChange={(e) => {
+                      setSecError(null);
+                      setSecCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    }}
+                    placeholder={pickLang(lang, 'Current PIN (4 digits)', 'Текущий PIN (4 цифры)', 'Поточний PIN (4 цифри)')}
+                    className="app-input w-full px-3 py-2 text-xs font-black tracking-[0.35em] text-center"
+                  />
+                )}
+
+                {(secFlow === 'setup' || secFlow === 'change') && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={4}
+                      autoComplete="new-password"
+                      data-testid="settings-pin-input"
+                      value={secNewPin}
+                      onChange={(e) => {
+                        setSecError(null);
+                        setSecNewPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                      }}
+                      placeholder={pickLang(lang, 'New PIN', 'Новый PIN', 'Новий PIN')}
+                      className="app-input w-full px-2.5 py-2 text-xs font-black tracking-[0.3em] text-center"
+                    />
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={4}
+                      autoComplete="new-password"
+                      data-testid="settings-pin-confirm"
+                      value={secConfirmPin}
+                      onChange={(e) => {
+                        setSecError(null);
+                        setSecConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                      }}
+                      placeholder={pickLang(lang, 'Repeat PIN', 'Повтор PIN', 'Повтор PIN')}
+                      className="app-input w-full px-2.5 py-2 text-xs font-black tracking-[0.3em] text-center"
+                    />
+                  </div>
+                )}
+
+                {secError && (
+                  <div
+                    role="alert"
+                    data-testid="settings-pin-error"
+                    className="text-[11px] font-extrabold text-rose-500"
+                  >
+                    {secError}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={resetSecurityFlow}
+                    className="px-3 py-1.5 rounded-[var(--radius-input)] text-xs font-extrabold app-surface border text-muted cursor-pointer"
+                  >
+                    {pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={secBusy}
+                    data-testid="settings-pin-save"
+                    className={`flex-1 py-1.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white shadow-sm cursor-pointer disabled:opacity-60 ${
+                      secFlow === 'disable'
+                        ? 'bg-rose-600 hover:bg-rose-700'
+                        : 'bg-teal-600 hover:bg-teal-700'
+                    }`}
+                  >
+                    {secFlow === 'disable'
+                      ? pickLang(lang, 'Disable lock', 'Отключить защиту', 'Вимкнути захист')
+                      : pickLang(lang, 'Save PIN', 'Сохранить PIN', 'Зберегти PIN')}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Extra options once PIN lock is enabled */}
+            {securityConfig.enabled && secFlow === 'idle' && (
+              <div className="space-y-2 pt-2 border-t border-slate-500/15">
+                {/* Fingerprint / Biometric unlock */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-start gap-2">
+                    <Fingerprint className="w-4 h-4 text-teal-500 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold truncate">
+                        {pickLang(lang, 'Fingerprint / Biometrics', 'Отпечаток пальца / биометрия', 'Відбиток пальця / біометрія')}
+                      </div>
+                      <div className="text-[10px] font-bold text-muted leading-tight">
+                        {bioAvailable === false
+                          ? pickLang(
+                              lang,
+                              'Unavailable in this browser — PIN remains active',
+                              'Недоступно в этом браузере — используется PIN-код',
+                              'Недоступно у цьому браузері — діє PIN-код'
+                            )
+                          : securityConfig.biometricEnabled
+                            ? pickLang(
+                                lang,
+                                'Unlock with device fingerprint sensor or Face ID',
+                                'Вход по сканеру отпечатка пальца устройства',
+                                'Вхід за сканером відбитка пальця пристрою'
+                              )
+                            : pickLang(
+                                lang,
+                                'Fast unlock with your device biometrics',
+                                'Быстрый вход по отпечатку или лицу устройства',
+                                'Швидкий вхід за відбитком або обличчям пристрою'
+                              )}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-biometric-toggle"
+                    disabled={bioBusy || (bioAvailable === false && !securityConfig.biometricEnabled)}
+                    onClick={() => void handleToggleBiometric()}
+                    className={`px-2.5 py-1 rounded-[var(--radius-input)] text-[11px] font-black shrink-0 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      securityConfig.biometricEnabled
+                        ? 'bg-teal-600 text-white hover:bg-teal-700'
+                        : 'app-surface border text-main hover:opacity-90'
+                    }`}
+                  >
+                    {bioBusy
+                      ? '...'
+                      : securityConfig.biometricEnabled
+                        ? pickLang(lang, 'On', 'Вкл', 'Увімк')
+                        : pickLang(lang, 'Off', 'Выкл', 'Вимк')}
+                  </button>
+                </div>
+
+                {/* Auto-lock when leaving app */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold truncate">
+                    {pickLang(
+                      lang,
+                      'Auto-lock when switching apps',
+                      'Блокировать при сворачивании',
+                      'Блокувати при згортанні'
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="settings-autolock-toggle"
+                    onClick={() =>
+                      onUpdateSecurityConfig({
+                        ...securityConfig,
+                        autoLockOnHide: !securityConfig.autoLockOnHide,
+                      })
+                    }
+                    className={`px-2.5 py-1 rounded-[var(--radius-input)] text-[11px] font-black shrink-0 transition-colors cursor-pointer ${
+                      securityConfig.autoLockOnHide
+                        ? 'bg-indigo-600 text-white'
+                        : 'app-surface border text-muted'
+                    }`}
+                  >
+                    {securityConfig.autoLockOnHide
+                      ? pickLang(lang, 'On', 'Вкл', 'Увімк')
+                      : pickLang(lang, 'Off', 'Выкл', 'Вимк')}
+                  </button>
+                </div>
+
+                {/* Change PIN + Lock Now actions */}
+                <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    data-testid="settings-change-pin"
+                    onClick={() => {
+                      setSecError(null);
+                      setSecFlow('change');
+                    }}
+                    className="app-surface border py-1.5 px-2 text-[11px] font-extrabold rounded-[var(--radius-input)] flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span className="truncate">
+                      {pickLang(lang, 'Change PIN', 'Сменить PIN', 'Змінити PIN')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="settings-lock-now"
+                    onClick={onLockAppNow}
+                    className="py-1.5 px-2 text-[11px] font-black rounded-[var(--radius-input)] bg-slate-900 dark:bg-teal-600 text-white flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {pickLang(lang, 'Lock now', 'Заблокировать', 'Заблокувати')}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

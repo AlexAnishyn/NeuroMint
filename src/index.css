@@ -1188,15 +1188,15 @@ html.high-zoom-layout .period-group-chip {
   margin-right: 0.16em;
 }
 .art-custom-font .art-balance-standard {
-  font-family: 'Inter', 'Noto Sans', system-ui, sans-serif !important;
+  font-family: 'Rubik', 'Inter', 'Noto Sans', system-ui, sans-serif !important;
 }
 .art-frameless-period {
   text-shadow:
-    -1px -1px 0 rgba(6, 8, 16, 0.92),
-     1px -1px 0 rgba(6, 8, 16, 0.92),
-    -1px  1px 0 rgba(6, 8, 16, 0.92),
-     1px  1px 0 rgba(6, 8, 16, 0.92),
-     0 2px 3px rgba(0, 0, 0, 0.72);
+    -1.2px -1.2px 0 rgba(4, 6, 14, 0.96),
+     1.2px -1.2px 0 rgba(4, 6, 14, 0.96),
+    -1.2px  1.2px 0 rgba(4, 6, 14, 0.96),
+     1.2px  1.2px 0 rgba(4, 6, 14, 0.96),
+     0 2px 6px rgba(0, 0, 0, 0.9);
 }
 button.art-frameless-spot {
   background: transparent !important;
@@ -1209,29 +1209,32 @@ button.art-frameless-spot {
 }
 .art-frameless-spot > span:not([aria-hidden="true"]) {
   text-shadow:
-    -1px -1px 0 rgba(6, 8, 16, 0.94),
-     1px -1px 0 rgba(6, 8, 16, 0.94),
-    -1px  1px 0 rgba(6, 8, 16, 0.94),
-     1px  1px 0 rgba(6, 8, 16, 0.94),
-     0 2px 4px rgba(0, 0, 0, 0.78);
+    -1.4px -1.4px 0 rgba(4, 6, 14, 0.98),
+     1.4px -1.4px 0 rgba(4, 6, 14, 0.98),
+    -1.4px  1.4px 0 rgba(4, 6, 14, 0.98),
+     1.4px  1.4px 0 rgba(4, 6, 14, 0.98),
+     0 2px 7px rgba(0, 0, 0, 0.94),
+     0 0 12px rgba(0, 0, 0, 0.72);
 }
 .art-frameless-balance {
   font-variant-numeric: lining-nums tabular-nums !important;
   text-shadow:
-    -1.25px -1.25px 0 rgba(5, 7, 15, 0.96),
-     1.25px -1.25px 0 rgba(5, 7, 15, 0.96),
-    -1.25px  1.25px 0 rgba(5, 7, 15, 0.96),
-     1.25px  1.25px 0 rgba(5, 7, 15, 0.96),
-     0 2.5px 5px rgba(0, 0, 0, 0.72) !important;
+    -1.6px -1.6px 0 rgba(4, 6, 14, 0.98),
+     1.6px -1.6px 0 rgba(4, 6, 14, 0.98),
+    -1.6px  1.6px 0 rgba(4, 6, 14, 0.98),
+     1.6px  1.6px 0 rgba(4, 6, 14, 0.98),
+     0 3px 8px rgba(0, 0, 0, 0.92),
+     0 0 14px rgba(0, 0, 0, 0.72) !important;
 }
 .art-frameless-flow {
   font-variant-numeric: lining-nums tabular-nums !important;
   text-shadow:
-    -1px -1px 0 rgba(5, 7, 15, 0.95),
-     1px -1px 0 rgba(5, 7, 15, 0.95),
-    -1px  1px 0 rgba(5, 7, 15, 0.95),
-     1px  1px 0 rgba(5, 7, 15, 0.95),
-     0 2px 4px rgba(0, 0, 0, 0.76) !important;
+    -1.4px -1.4px 0 rgba(4, 6, 14, 0.98),
+     1.4px -1.4px 0 rgba(4, 6, 14, 0.98),
+    -1.4px  1.4px 0 rgba(4, 6, 14, 0.98),
+     1.4px  1.4px 0 rgba(4, 6, 14, 0.98),
+     0 2.5px 7px rgba(0, 0, 0, 0.92),
+     0 0 12px rgba(0, 0, 0, 0.72) !important;
 }
 
 /* Universally legible Regenerate button across ALL 6 UI styles & fonts */
@@ -1303,3 +1306,20 @@ html[data-ui-style="gothic"] .gsi-material-button:hover:not(:disabled) {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 
+/* App Lock PIN shake feedback */
+@keyframes nmPinShake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-8px); }
+  36% { transform: translateX(8px); }
+  54% { transform: translateX(-6px); }
+  72% { transform: translateX(6px); }
+  88% { transform: translateX(-3px); }
+}
+.nm-pin-shake {
+  animation: nmPinShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nm-pin-shake {
+    animation: none !important;
+  }
+}

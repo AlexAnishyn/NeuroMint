@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Mic, Moon, Sun } from 'lucide-react';
 import { AnalyticsTab } from './components/AnalyticsTab';
+import { AppLockScreen } from './components/AppLockScreen';
 import { CalendarModal } from './components/CalendarModal';
 import { FullscreenChartModal } from './components/FullscreenChartModal';
 import { HeroBalanceCard } from './components/HeroBalanceCard';
@@ -64,6 +65,12 @@ import {
   type CreatedGoogleSheetResult,
 } from './utils/googleSheetsTemplate';
 import type { SmartImportResult } from './utils/smartSpreadsheetParser';
+import {
+  loadSecurityConfig,
+  saveSecurityConfig,
+  shouldLockOnStartup,
+  type AppSecurityConfig,
+} from './utils/appSecurity';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -224,6 +231,31 @@ export default function App() {
   }>({ open: false, editing: null, initialType: 'expense' });
   const [planEditorTarget, setPlanEditorTarget] = useState<PlanEditorTarget>(null);
   const [datePickerReq, setDatePickerReq] = useState<UnifiedDateRequest | null>(null);
+
+  // App Security (PIN & Biometric lock)
+  const [securityConfig, setSecurityConfig] = useState<AppSecurityConfig>(() => loadSecurityConfig());
+  const [isAppLocked, setIsAppLocked] = useState<boolean>(() => shouldLockOnStartup(loadSecurityConfig()));
+
+  const handleUpdateSecurityConfig = useCallback((next: AppSecurityConfig) => {
+    setSecurityConfig(next);
+    saveSecurityConfig(next);
+    if (!next.enabled) {
+      setIsAppLocked(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!securityConfig.enabled || !securityConfig.autoLockOnHide) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        setIsAppLocked(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [securityConfig.enabled, securityConfig.autoLockOnHide]);
 
   // Google Sheets OAuth state (in-memory token only; Firebase Auth lazily loaded when Settings opens)
   const [googleAuth, setGoogleAuth] = useState<{
@@ -1098,6 +1130,17 @@ export default function App() {
     );
   };
 
+  if (onboarded && isAppLocked && shouldLockOnStartup(securityConfig)) {
+    return (
+      <AppLockScreen
+        lang={lang}
+        config={securityConfig}
+        onUpdateConfig={handleUpdateSecurityConfig}
+        onUnlock={() => setIsAppLocked(false)}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen pb-28">
       {!onboarded && (
@@ -1515,6 +1558,12 @@ export default function App() {
         onSignOutGoogleSheets={() => void handleSignOutGoogleSheets()}
         onParseSpreadsheetFile={handleParseSpreadsheetFile}
         onCommitImportedTransactions={handleCommitImportedTransactions}
+        securityConfig={securityConfig}
+        onUpdateSecurityConfig={handleUpdateSecurityConfig}
+        onLockAppNow={() => {
+          setSettingsOpen(false);
+          setIsAppLocked(true);
+        }}
         onToast={showToast}
         onClose={() => setSettingsOpen(false)}
       />
