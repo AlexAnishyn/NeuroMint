@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { hexToRgba, I18N, monthHue, pickLang } from '../data/constants';
 import type { LangCode, Transaction } from '../types';
 import { pad2 } from '../utils/analyticsMath';
-import { buildMonthGridCells, formatIsoDateFriendly } from './UnifiedDatePickerModal';
+import { buildMonthGridCells, formatIsoDateFriendly, type CalendarGridCell } from './UnifiedDatePickerModal';
 
 export interface CalendarModalProps {
   open: boolean;
@@ -20,7 +20,111 @@ export interface CalendarModalProps {
   onClose: () => void;
 }
 
-const SLIDE_DURATION_MS = 440;
+const SLIDE_DURATION_MS = 340;
+const SNAP_BACK_MS = 260;
+
+interface CalendarMonthPanelProps {
+  panelKey: string;
+  panelMonthLabel: string;
+  panelIdx: number;
+  cells: CalendarGridCell[];
+  activeRangeStart: string | null;
+  activeRangeEnd: string | null;
+  todayIso: string;
+  txDayFlags: Map<string, { inc: boolean; exp: boolean }>;
+  onTapDay: (iso: string) => void;
+}
+
+const CalendarMonthPanel = React.memo(function CalendarMonthPanel({
+  panelKey,
+  panelMonthLabel,
+  panelIdx,
+  cells,
+  activeRangeStart,
+  activeRangeEnd,
+  todayIso,
+  txDayFlags,
+  onTapDay,
+}: CalendarMonthPanelProps) {
+  const effEnd = activeRangeEnd || activeRangeStart;
+  return (
+    <div
+      data-testid={panelIdx === 1 ? 'cal-panel-current' : panelIdx === 0 ? 'cal-panel-prev' : 'cal-panel-next'}
+      data-panel-month={panelMonthLabel}
+      className="w-1/3 shrink-0 p-1 relative [contain:layout_style_paint]"
+      style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
+    >
+      <div className="grid grid-cols-7 gap-1.5 w-full">
+        {cells.map((cell) => {
+          const isSelected = activeRangeStart === cell.iso || effEnd === cell.iso;
+          const inRange = Boolean(
+            activeRangeStart && effEnd && cell.iso > activeRangeStart && cell.iso < effEnd
+          );
+          const isToday = cell.iso === todayIso;
+          const flags = txDayFlags.get(cell.iso);
+          const cellHue = monthHue(cell.monthIdx);
+
+          let cellClass = 'cal-day-btn w-full min-h-[2.35rem] relative pb-1';
+          let cellStyle: React.CSSProperties | undefined;
+
+          if (isSelected) {
+            cellClass += ' cal-day-selected';
+          } else if (inRange) {
+            cellClass += ' cal-day-in-range';
+          } else if (!cell.inMonth) {
+            cellClass += ' cal-day-other';
+            cellStyle = {
+              color: cellHue,
+              backgroundColor: hexToRgba(cellHue, 0.24),
+              border: `1.5px solid ${hexToRgba(cellHue, 0.9)}`,
+            };
+          } else {
+            cellStyle = {
+              color: cellHue,
+              backgroundColor: hexToRgba(cellHue, 0.12),
+              border: `1.5px solid ${hexToRgba(cellHue, 0.42)}`,
+              boxShadow: isToday ? `0 0 0 1.5px ${cellHue}` : undefined,
+            };
+          }
+
+          return (
+            <button
+              key={`${panelKey}-${cell.iso}`}
+              type="button"
+              data-cal-iso={panelIdx === 1 ? cell.iso : undefined}
+              onClick={() => onTapDay(cell.iso)}
+              style={cellStyle}
+              className={cellClass}
+            >
+              <span className="leading-none">{cell.day}</span>
+              {flags && (flags.inc || flags.exp) && (
+                <span
+                  className="absolute bottom-[3px] left-1/2 -translate-x-1/2 flex items-center gap-[3px] pointer-events-none"
+                  aria-hidden="true"
+                >
+                  {flags.inc && (
+                    <span
+                      data-testid={panelIdx === 1 ? 'cal-dot-income' : undefined}
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: '#10b981' }}
+                    />
+                  )}
+                  {flags.exp && (
+                    <span
+                      data-testid={panelIdx === 1 ? 'cal-dot-expense' : undefined}
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: '#f43f5e' }}
+                    />
+                  )}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
 
 export function CalendarModal({
   open,
@@ -45,10 +149,9 @@ export function CalendarModal({
   const [pickingBound, setPickingBound] = useState<'start' | 'end' | null>(null);
   const [rangePickStep, setRangePickStep] = useState<'first' | 'second'>('first');
 
-  const [trackOffsetPx, setTrackOffsetPx] = useState(0);
-  const [isAnimating, setIsAnimating] = useState(false);
-
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -61,6 +164,13 @@ export function CalendarModal({
   const animTimerRef = useRef<number | null>(null);
   const pendingDeltaRef = useRef<number>(0);
 
+  const cancelPendingRaf = useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
   const clearAnimTimer = useCallback(() => {
     if (animTimerRef.current !== null) {
       window.clearTimeout(animTimerRef.current);
@@ -68,21 +178,40 @@ export function CalendarModal({
     }
   }, []);
 
+  const applyTrackTransformImmediate = useCallback((dxPx: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    el.style.transition = 'none';
+    el.style.transform =
+      dxPx === 0
+        ? 'translate3d(-33.333333%, 0, 0)'
+        : `translate3d(calc(-33.333333% + ${dxPx.toFixed(1)}px), 0, 0)`;
+  }, []);
+
   useEffect(() => {
-    return () => clearAnimTimer();
-  }, [clearAnimTimer]);
+    return () => {
+      cancelPendingRaf();
+      clearAnimTimer();
+    };
+  }, [cancelPendingRaf, clearAnimTimer]);
 
   useEffect(() => {
     if (!open) return;
+    cancelPendingRaf();
     clearAnimTimer();
     pendingDeltaRef.current = 0;
     setViewYear(activeYear);
     setViewMonth(activeMonth);
     setPickingBound(null);
     setRangePickStep('first');
-    setIsAnimating(false);
-    setTrackOffsetPx(0);
-  }, [open, activeYear, activeMonth, clearAnimTimer]);
+    applyTrackTransformImmediate(0);
+  }, [open, activeYear, activeMonth, cancelPendingRaf, clearAnimTimer, applyTrackTransformImmediate]);
+
+  // Snap carousel track cleanly to center slot BEFORE browser paints new month cells
+  useLayoutEffect(() => {
+    if (!open) return;
+    applyTrackTransformImmediate(0);
+  }, [open, viewYear, viewMonth, applyTrackTransformImmediate]);
 
   // Track green dot (income) & red dot (expense) per day
   const txDayFlags = useMemo(() => {
@@ -97,7 +226,7 @@ export function CalendarModal({
     return map;
   }, [transactions]);
 
-  // Render [prevMonth, currentMonth, nextMonth] side by side for continuous slide transitions
+  // Render [prevMonth, currentMonth, nextMonth] side by side for continuous 60fps GPU slide
   const panelDates = useMemo(() => {
     const prev = new Date(viewYear, viewMonth - 1, 1);
     const curr = new Date(viewYear, viewMonth, 1);
@@ -106,9 +235,46 @@ export function CalendarModal({
       year: dt.getFullYear(),
       month: dt.getMonth(),
       key: `${dt.getFullYear()}-${dt.getMonth()}`,
+      label: `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}`,
       cells: buildMonthGridCells(dt.getFullYear(), dt.getMonth()),
     }));
   }, [viewYear, viewMonth]);
+
+  const handleDayTap = useCallback(
+    (iso: string) => {
+      if (didDragRef.current) {
+        didDragRef.current = false;
+        return;
+      }
+      if (pickingBound === 'start') {
+        const nextEnd = activeRangeEnd && activeRangeEnd >= iso ? activeRangeEnd : iso;
+        onApplyRange(iso, nextEnd);
+        setPickingBound('end');
+        setRangePickStep('first');
+        return;
+      }
+      if (pickingBound === 'end') {
+        const nextStart = activeRangeStart && activeRangeStart <= iso ? activeRangeStart : iso;
+        onApplyRange(nextStart, iso);
+        setPickingBound(null);
+        setRangePickStep('first');
+        return;
+      }
+
+      if (rangePickStep === 'first' || !activeRangeStart) {
+        onApplyRange(iso, iso);
+        setRangePickStep('second');
+      } else {
+        if (iso < activeRangeStart) {
+          onApplyRange(iso, activeRangeStart);
+        } else {
+          onApplyRange(activeRangeStart, iso);
+        }
+        setRangePickStep('first');
+      }
+    },
+    [pickingBound, activeRangeEnd, activeRangeStart, rangePickStep, onApplyRange]
+  );
 
   if (!open) return null;
 
@@ -120,60 +286,30 @@ export function CalendarModal({
   };
 
   const animateShiftMonth = (delta: -1 | 1) => {
+    cancelPendingRaf();
     if (pendingDeltaRef.current !== 0) {
       clearAnimTimer();
       const prevDelta = pendingDeltaRef.current;
       pendingDeltaRef.current = 0;
-      setIsAnimating(false);
-      setTrackOffsetPx(0);
+      applyTrackTransformImmediate(0);
       commitMonthDelta(prevDelta);
+      return;
     }
-    const width = viewportRef.current?.clientWidth || 340;
+    const el = trackRef.current;
+    if (!el) {
+      commitMonthDelta(delta);
+      return;
+    }
     pendingDeltaRef.current = delta;
-    setIsAnimating(true);
-    setTrackOffsetPx(delta === 1 ? -width : width);
+    el.style.transition = `transform ${SLIDE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+    el.style.transform = delta === 1 ? 'translate3d(-66.666667%, 0, 0)' : 'translate3d(0%, 0, 0)';
     clearAnimTimer();
     animTimerRef.current = window.setTimeout(() => {
       const d = pendingDeltaRef.current;
       pendingDeltaRef.current = 0;
       animTimerRef.current = null;
-      setIsAnimating(false);
-      setTrackOffsetPx(0);
       if (d !== 0) commitMonthDelta(d);
-    }, SLIDE_DURATION_MS + 20);
-  };
-
-  const handleDayTap = (iso: string) => {
-    if (didDragRef.current) {
-      didDragRef.current = false;
-      return;
-    }
-    if (pickingBound === 'start') {
-      const nextEnd = activeRangeEnd && activeRangeEnd >= iso ? activeRangeEnd : iso;
-      onApplyRange(iso, nextEnd);
-      setPickingBound('end');
-      setRangePickStep('first');
-      return;
-    }
-    if (pickingBound === 'end') {
-      const nextStart = activeRangeStart && activeRangeStart <= iso ? activeRangeStart : iso;
-      onApplyRange(nextStart, iso);
-      setPickingBound(null);
-      setRangePickStep('first');
-      return;
-    }
-
-    if (rangePickStep === 'first' || !activeRangeStart) {
-      onApplyRange(iso, iso);
-      setRangePickStep('second');
-    } else {
-      if (iso < activeRangeStart) {
-        onApplyRange(iso, activeRangeStart);
-      } else {
-        onApplyRange(activeRangeStart, iso);
-      }
-      setRangePickStep('first');
-    }
+    }, SLIDE_DURATION_MS + 16);
   };
 
   const years: number[] = [];
@@ -184,7 +320,10 @@ export function CalendarModal({
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (pendingDeltaRef.current !== 0) return;
     didDragRef.current = false;
-    setIsAnimating(false);
+    cancelPendingRaf();
+    if (trackRef.current) {
+      trackRef.current.style.transition = 'none';
+    }
     dragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -217,9 +356,16 @@ export function CalendarModal({
     }
     if (st.lockedAxis === 'x') {
       const panelW = viewportRef.current?.clientWidth || 340;
-      const clamped = Math.max(-panelW * 0.96, Math.min(panelW * 0.96, dx));
+      const clamped = Math.max(-panelW * 0.98, Math.min(panelW * 0.98, dx));
       st.lastDx = clamped;
-      setTrackOffsetPx(clamped);
+      if (rafRef.current === null) {
+        rafRef.current = window.requestAnimationFrame(() => {
+          rafRef.current = null;
+          if (dragRef.current) {
+            applyTrackTransformImmediate(dragRef.current.lastDx);
+          }
+        });
+      }
     }
   };
 
@@ -227,6 +373,7 @@ export function CalendarModal({
     const st = dragRef.current;
     if (!st || st.pointerId !== e.pointerId) return;
     dragRef.current = null;
+    cancelPendingRaf();
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -238,21 +385,24 @@ export function CalendarModal({
 
     const panelW = viewportRef.current?.clientWidth || 340;
     const elapsed = Math.max(16, performance.now() - st.startTime);
-    const velocity = st.lastDx / elapsed; // px per ms
-    const threshold = Math.max(44, panelW * 0.18);
+    const velocity = st.lastDx / elapsed;
+    const threshold = Math.max(40, panelW * 0.16);
 
-    if (st.lastDx <= -threshold || (velocity < -0.32 && st.lastDx < -22)) {
+    if (st.lastDx <= -threshold || (velocity < -0.28 && st.lastDx < -20)) {
       animateShiftMonth(1);
-    } else if (st.lastDx >= threshold || (velocity > 0.32 && st.lastDx > 22)) {
+    } else if (st.lastDx >= threshold || (velocity > 0.28 && st.lastDx > 20)) {
       animateShiftMonth(-1);
     } else {
-      setIsAnimating(true);
-      setTrackOffsetPx(0);
+      const el = trackRef.current;
+      if (el) {
+        el.style.transition = `transform ${SNAP_BACK_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+        el.style.transform = 'translate3d(-33.333333%, 0, 0)';
+      }
       clearAnimTimer();
       animTimerRef.current = window.setTimeout(() => {
         animTimerRef.current = null;
-        setIsAnimating(false);
-      }, 360);
+        applyTrackTransformImmediate(0);
+      }, SNAP_BACK_MS + 16);
     }
   };
 
@@ -275,9 +425,6 @@ export function CalendarModal({
 
   const prevM = (viewMonth + 11) % 12;
   const nextM = (viewMonth + 1) % 12;
-
-  const panelW = viewportRef.current?.clientWidth || 340;
-  const dragRatio = Math.max(-1, Math.min(1, trackOffsetPx / panelW));
 
   return (
     <div
@@ -431,7 +578,7 @@ export function CalendarModal({
           </button>
         </div>
 
-        {/* Styled From / To Range Buttons (Zero native input[type="date"]) */}
+        {/* Styled From / To Range Buttons */}
         <div className="grid grid-cols-2 gap-2 mb-2.5">
           <div>
             <div className="text-[10px] font-extrabold uppercase tracking-wide text-muted mb-1 px-0.5">
@@ -525,117 +672,44 @@ export function CalendarModal({
           ))}
         </div>
 
-        {/* Smooth 3-Panel Horizontal Sliding Month Carousel (Visible Month-Out / Month-In Glide) */}
+        {/* GPU-composited 3-Panel Horizontal Sliding Month Carousel (Zero React Re-renders During Drag) */}
         <div
           ref={viewportRef}
           data-testid="cal-swipe-viewport"
-          className="cal-swipe-zone w-full rounded-2xl overflow-hidden mb-3 touch-pan-y select-none cursor-grab active:cursor-grabbing"
+          className="cal-swipe-zone w-full rounded-2xl overflow-hidden mb-3 touch-pan-y select-none cursor-grab active:cursor-grabbing [contain:layout_paint]"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={finishDrag}
           onPointerCancel={finishDrag}
         >
           <div
+            ref={trackRef}
             data-testid="cal-carousel-track"
             className="flex w-[300%] will-change-transform"
             style={{
-              transform: `translate3d(calc(-33.333333% + ${trackOffsetPx}px), 0, 0)`,
-              transition: isAnimating
-                ? `transform ${SLIDE_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
-                : 'none',
+              transform: 'translate3d(-33.333333%, 0, 0)',
+              backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
             }}
           >
-            {panelDates.map((panel, panelIdx) => {
-              const distance = Math.abs(panelIdx - 1 - -dragRatio);
-              const panelOpacity = Math.max(0.55, 1 - distance * 0.22);
-
-              return (
-                <div
-                  key={panel.key}
-                  data-testid={panelIdx === 1 ? 'cal-panel-current' : panelIdx === 0 ? 'cal-panel-prev' : 'cal-panel-next'}
-                  data-panel-month={`${panel.year}-${pad2(panel.month + 1)}`}
-                  className="w-1/3 shrink-0 p-1 relative"
-                  style={{
-                    opacity: panelOpacity,
-                    transition: isAnimating ? `opacity ${SLIDE_DURATION_MS}ms ease-out` : 'none',
-                  }}
-                >
-                  <div className="grid grid-cols-7 gap-1.5 w-full">
-                    {panel.cells.map((cell) => {
-                      const effEnd = activeRangeEnd || activeRangeStart;
-                      const isSelected = activeRangeStart === cell.iso || effEnd === cell.iso;
-                      const inRange = Boolean(
-                        activeRangeStart && effEnd && cell.iso > activeRangeStart && cell.iso < effEnd
-                      );
-                      const isToday = cell.iso === todayIso;
-                      const flags = txDayFlags.get(cell.iso);
-                      const cellHue = monthHue(cell.monthIdx);
-
-                      let cellClass = 'cal-day-btn w-full min-h-[2.35rem] relative pb-1';
-                      let cellStyle: React.CSSProperties | undefined;
-
-                      if (isSelected) {
-                        cellClass += ' cal-day-selected';
-                      } else if (inRange) {
-                        cellClass += ' cal-day-in-range';
-                      } else if (!cell.inMonth) {
-                        cellClass += ' cal-day-other';
-                        cellStyle = {
-                          color: cellHue,
-                          backgroundColor: hexToRgba(cellHue, 0.24),
-                          border: `1.5px solid ${hexToRgba(cellHue, 0.9)}`,
-                        };
-                      } else {
-                        cellStyle = {
-                          color: cellHue,
-                          backgroundColor: hexToRgba(cellHue, 0.12),
-                          border: `1.5px solid ${hexToRgba(cellHue, 0.42)}`,
-                          boxShadow: isToday ? `0 0 0 1.5px ${cellHue}` : undefined,
-                        };
-                      }
-
-                      return (
-                        <button
-                          key={`${panel.key}-${cell.iso}`}
-                          type="button"
-                          data-cal-iso={panelIdx === 1 ? cell.iso : undefined}
-                          onClick={() => handleDayTap(cell.iso)}
-                          style={cellStyle}
-                          className={cellClass}
-                        >
-                          <span className="leading-none">{cell.day}</span>
-                          {flags && (flags.inc || flags.exp) && (
-                            <span
-                              className="absolute bottom-[3px] left-1/2 -translate-x-1/2 flex items-center gap-[3px] pointer-events-none"
-                              aria-hidden="true"
-                            >
-                              {flags.inc && (
-                                <span
-                                  data-testid={panelIdx === 1 ? 'cal-dot-income' : undefined}
-                                  className="w-1.5 h-1.5 rounded-full"
-                                  style={{ backgroundColor: '#10b981' }}
-                                />
-                              )}
-                              {flags.exp && (
-                                <span
-                                  data-testid={panelIdx === 1 ? 'cal-dot-expense' : undefined}
-                                  className="w-1.5 h-1.5 rounded-full"
-                                  style={{ backgroundColor: '#f43f5e' }}
-                                />
-                              )}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
+            {panelDates.map((panel, panelIdx) => (
+              <CalendarMonthPanel
+                key={panel.key}
+                panelKey={panel.key}
+                panelMonthLabel={panel.label}
+                panelIdx={panelIdx}
+                cells={panel.cells}
+                activeRangeStart={activeRangeStart}
+                activeRangeEnd={activeRangeEnd}
+                todayIso={todayIso}
+                txDayFlags={txDayFlags}
+                onTapDay={handleDayTap}
+              />
+            ))}
           </div>
         </div>
 
-        {/* Single Full-Width "Готово" Button (Original Layout) */}
+        {/* Single Full-Width "Готово" Button */}
         <button
           type="button"
           onClick={onClose}

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
-  Copy,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -46,6 +45,7 @@ import {
   type BiometricProviderKind,
 } from '../utils/appSecurity';
 import { PinSetupModal, type PinModalFlow } from './PinSetupModal';
+import { MonobankCardSection } from './MonobankCardSection';
 
 export interface SettingsModalProps {
   open: boolean;
@@ -72,6 +72,7 @@ export interface SettingsModalProps {
   onSignOutGoogleSheets: () => void;
   onParseSpreadsheetFile: (file: File) => Promise<SmartImportResult>;
   onCommitImportedTransactions: (txs: Transaction[]) => void;
+  onMergeBankTransactions: (txs: Transaction[]) => { addedCount: number; skippedCount: number };
   securityConfig: AppSecurityConfig;
   onUpdateSecurityConfig: (next: AppSecurityConfig) => void;
   onLockAppNow: () => void;
@@ -147,6 +148,7 @@ export const SettingsModal = React.memo(function SettingsModal({
   onSignOutGoogleSheets,
   onParseSpreadsheetFile,
   onCommitImportedTransactions,
+  onMergeBankTransactions,
   securityConfig,
   onUpdateSecurityConfig,
   onLockAppNow,
@@ -703,20 +705,6 @@ export const SettingsModal = React.memo(function SettingsModal({
                   />
                 </button>
               </div>
-
-              {securityConfig.lockMode === 'biometric' && (
-                <div className="pt-1 border-t border-slate-500/15">
-                  <button
-                    type="button"
-                    data-testid="settings-lock-now"
-                    onClick={onLockAppNow}
-                    className="w-full py-2 px-3 text-[11px] font-black rounded-[var(--radius-input)] bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center gap-1.5 whitespace-normal text-center leading-tight transition-colors cursor-pointer"
-                  >
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <span>{pickLang(lang, 'Lock now', 'Заблокировать сейчас', 'Заблокувати зараз')}</span>
-                  </button>
-                </div>
-              )}
             </div>
 
             {/* Auto-lock on app switch (shown whenever either Option 1 or Option 2 is active) */}
@@ -757,6 +745,14 @@ export const SettingsModal = React.memo(function SettingsModal({
             )}
           </div>
         </div>
+
+        {/* Monobank API Card Sync (Experimental Test Mode) */}
+        <MonobankCardSection
+          lang={lang}
+          rates={rates}
+          onMergeBankTransactions={onMergeBankTransactions}
+          onToast={onToast}
+        />
 
         {/* Data Export / Import & Smart Excel Parser */}
         <div className="space-y-2 pt-1" data-testid="settings-data-section">
@@ -921,79 +917,68 @@ export const SettingsModal = React.memo(function SettingsModal({
               </div>
             )}
 
-            {/* Google Ads-style Ready card with direct "Открыть" button */}
+            {/* Google Ads-style Ready card with single clean "Открыть в Google Таблицах" button */}
             {!googleSheetsBusy && createdGoogleSheet && (
               <div
                 ref={googleCardRef}
                 data-testid="google-sheets-created-card"
                 className="app-subsurface p-3 space-y-2.5 border border-emerald-500/45"
               >
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                   <div className="text-xs font-black text-emerald-700 dark:text-emerald-300 leading-snug break-words">
                     ✅{' '}
-                    {pickLang(
-                      lang,
-                      'Ready on Google Drive',
-                      'Готово — таблица создана для Google Диска',
-                      'Готово — таблицю створено для Google Диска'
-                    )}
-                  </div>
-                  <div className="text-[11px] font-bold text-muted leading-snug break-words">
-                    {createdGoogleSheet.spreadsheetId === 'sheets-new-clipboard'
+                    {createdGoogleSheet.clipboardFallback
                       ? pickLang(
                           lang,
-                          'Sample rows copied — click Open and press Paste (Ctrl+V) in Google Sheets.',
-                          'Образец скопирован — нажмите «Открыть» и вставьте (Ctrl+V) в Google Таблице.',
-                          'Зразок скопійовано — натисніть «Відкрити» та вставте (Ctrl+V) у Google Таблиці.'
+                          'Fillable template copied — ready for Google Sheets',
+                          'Шаблон таблицы готов (без данных)',
+                          'Шаблон таблиці готовий (без даних)'
                         )
-                      : createdGoogleSheet.title}
+                      : pickLang(
+                          lang,
+                          'Fillable template saved on Google Drive',
+                          'Шаблон создан на вашем Google Диске',
+                          'Шаблон створено на вашому Google Диску'
+                        )}
+                  </div>
+                  <div className="text-[11px] font-bold text-muted leading-snug break-words">
+                    {createdGoogleSheet.clipboardFallback
+                      ? pickLang(
+                          lang,
+                          'Headers & format hints are copied to clipboard. Open Google Sheets and paste (Ctrl+V) into cell A1, or download the ready .xlsx file below.',
+                          'Заголовки столбцов и подсказки формата скопированы. Нажмите кнопку ниже и вставьте (Ctrl+V / Вставить) в ячейку A1 — либо скачайте готовый файл Excel (.xlsx) ниже.',
+                          'Заголовки стовпців і підказки формату скопійовано. Натисніть кнопку нижче та вставте (Ctrl+V / Вставити) у клітинку A1 — або завантажте готовий файл Excel (.xlsx) нижче.'
+                        )
+                      : pickLang(
+                          lang,
+                          `${createdGoogleSheet.title} — start entering your data from Row 3.`,
+                          `${createdGoogleSheet.title} — заполняйте свои операции с 3-й строки.`,
+                          `${createdGoogleSheet.title} — заповнюйте свої операції з 3-го рядка.`
+                        )}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <a
-                    href={createdGoogleSheet.spreadsheetUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="google-sheets-open-link"
-                    onClick={(e) => {
-                      if (tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
-                        e.preventDefault();
-                      }
-                    }}
-                    className="flex-1 py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 text-center whitespace-normal leading-tight shadow-sm transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {pickLang(
-                        lang,
-                        'Open',
-                        'Открыть в Google Таблицах',
-                        'Відкрити у Google Таблицях'
-                      )}
-                    </span>
-                  </a>
-                  <button
-                    type="button"
-                    data-testid="google-sheets-copy-link"
-                    onClick={() => {
-                      if (navigator.clipboard?.writeText) {
-                        void navigator.clipboard.writeText(createdGoogleSheet.spreadsheetUrl);
-                        onToast(
-                          pickLang(
-                            lang,
-                            'Google Sheets link copied',
-                            'Ссылка на Google Таблицу скопирована',
-                            'Посилання на Google Таблицю скопійовано'
-                          )
-                        );
-                      }
-                    }}
-                    aria-label={pickLang(lang, 'Copy link', 'Копировать ссылку', 'Копіювати посилання')}
-                    className="p-2.5 rounded-[var(--radius-input)] app-surface border text-muted hover:opacity-85 shrink-0 cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <a
+                  href={createdGoogleSheet.spreadsheetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="google-sheets-open-link"
+                  onClick={(e) => {
+                    if (tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
+                      e.preventDefault();
+                    }
+                  }}
+                  className="w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 text-center whitespace-normal leading-tight shadow-sm transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {pickLang(
+                      lang,
+                      'Open in Google Sheets',
+                      'Открыть в Google Таблицах',
+                      'Відкрити у Google Таблицях'
+                    )}
+                  </span>
+                </a>
               </div>
             )}
           </div>

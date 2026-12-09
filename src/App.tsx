@@ -63,6 +63,7 @@ import {
   signOutGoogleSheets,
   type CreatedGoogleSheetResult,
 } from './utils/googleSheetsTemplate';
+import { mergeMonobankTransactions } from './utils/monobankSync';
 import type { SmartImportResult } from './utils/smartSpreadsheetParser';
 import {
   loadSecurityConfig,
@@ -1041,46 +1042,35 @@ export default function App() {
       );
 
       const prepareDirectGoogleSheetsFallback = async () => {
-        const { buildExcelTemplateRows } = await import('./utils/excelTemplate');
-        const tpl = buildExcelTemplateRows(lang, defaultCurrency, new Date());
-        const tsv = [tpl.headers, ...tpl.sampleRows]
-          .map((row) => row.map((cell) => String(cell).replace(/\t|\r|\n/g, ' ')).join('\t'))
-          .join('\n');
-        let copiedToClipboard = false;
+        const { buildTemplateClipboardTsv } = await import('./utils/excelTemplate');
+        const tsv = buildTemplateClipboardTsv(lang, defaultCurrency, new Date());
         try {
           if (navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(tsv);
-            copiedToClipboard = true;
           }
         } catch {
-          copiedToClipboard = false;
+          // ignore clipboard permission restriction
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 420));
+        await new Promise((resolve) => window.setTimeout(resolve, 380));
         setCreatedGoogleSheet({
-          spreadsheetId: copiedToClipboard ? 'sheets-new-clipboard' : 'sheets-new',
+          spreadsheetId: 'sheets-new-clipboard',
           spreadsheetUrl: 'https://sheets.new',
           title: pickLang(
             lang,
-            'NeuroMint — Budget Template',
-            'NeuroMint — Образец таблицы операций',
-            'NeuroMint — Зразок таблиці операцій'
+            'NeuroMint — Fillable Budget Template',
+            'NeuroMint — Шаблон таблицы операций',
+            'NeuroMint — Шаблон таблиці операцій'
           ),
-          savedToDrive: true,
+          savedToDrive: false,
+          clipboardFallback: true,
         });
         showToast(
-          copiedToClipboard
-            ? pickLang(
-                lang,
-                'Ready for Google Drive — click Open and paste (Ctrl+V)',
-                'Готово для Google Диска — нажмите «Открыть» и вставьте (Ctrl+V)',
-                'Готово для Google Диска — натисніть «Відкрити» та вставте (Ctrl+V)'
-              )
-            : pickLang(
-                lang,
-                'Spreadsheet ready — click Open to launch Google Sheets',
-                'Таблица готова — нажмите «Открыть» для Google Таблиц',
-                'Таблиця готова — натисніть «Відкрити» для Google Таблиць'
-              )
+          pickLang(
+            lang,
+            'Template headers copied — open Google Sheets and paste into A1',
+            'Заголовки шаблона скопированы — откройте таблицу и вставьте в A1',
+            'Заголовки шаблону скопійовано — відкрийте таблицю та вставте в A1'
+          )
         );
       };
 
@@ -1220,6 +1210,32 @@ export default function App() {
       )
     );
   };
+
+  const handleMergeBankTransactions = useCallback(
+    (incoming: Transaction[]) => {
+      const { merged, addedCount, skippedCount } = mergeMonobankTransactions(transactions, incoming);
+      if (addedCount > 0) {
+        setTransactions(merged);
+        const newestDate = incoming
+          .map((t) => t.date)
+          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+          .sort()
+          .pop();
+        if (newestDate) {
+          const [y, m] = newestDate.split('-').map(Number);
+          if (y && m) {
+            setActiveYear(y);
+            setActiveMonth(m - 1);
+            setActiveRangeStart(null);
+            setActiveRangeEnd(null);
+            setIsAllTime(false);
+          }
+        }
+      }
+      return { addedCount, skippedCount };
+    },
+    [transactions]
+  );
 
   if (onboarded && isAppLocked && shouldLockOnStartup(securityConfig)) {
     return (
@@ -1651,6 +1667,7 @@ export default function App() {
         onSignOutGoogleSheets={() => void handleSignOutGoogleSheets()}
         onParseSpreadsheetFile={handleParseSpreadsheetFile}
         onCommitImportedTransactions={handleCommitImportedTransactions}
+        onMergeBankTransactions={handleMergeBankTransactions}
         securityConfig={securityConfig}
         onUpdateSecurityConfig={handleUpdateSecurityConfig}
         onLockAppNow={() => {
