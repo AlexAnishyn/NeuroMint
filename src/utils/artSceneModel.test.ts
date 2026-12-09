@@ -77,29 +77,25 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
-test('includes all 41 distinct living-creature worlds including the 6 newest worlds, excludes Barbie, and verifies living creatures everywhere', () => {
+test('includes all 45 distinct living-creature worlds including the 6 newest worlds, excludes Barbie/Chaplin/Cyberpunk, and verifies living creatures everywhere', () => {
   const allPlateKeys = Object.keys(ART_PLATE_URLS) as Array<keyof typeof ART_PLATE_URLS>;
-  assert.equal(allPlateKeys.length, 41);
+  assert.equal(allPlateKeys.length, 45);
   assert.equal(allPlateKeys.some((k) => k.includes('barbie')), false);
+  assert.equal(allPlateKeys.some((k) => k.includes('chaplin')), false);
+  assert.equal(allPlateKeys.some((k) => k.includes('cyberpunk')), false);
+  assert.ok(allPlateKeys.includes('vintage_circus_carnival'));
+  assert.ok(allPlateKeys.includes('moroccan_spice_bazaar'));
+  assert.ok(allPlateKeys.includes('swiss_cuckoo_clockwork'));
+  assert.ok(allPlateKeys.includes('dia_de_muertos_fiesta'));
+  assert.ok(allPlateKeys.includes('greek_olympus_myth'));
+  assert.ok(allPlateKeys.includes('venetian_masquerade_ball'));
   assert.ok(allPlateKeys.includes('lego_brick_city'));
   assert.ok(allPlateKeys.includes('ancient_egypt_nile'));
   assert.ok(allPlateKeys.includes('russian_palekh_fairytale'));
   assert.ok(allPlateKeys.includes('floating_sky_bathhouse'));
   assert.ok(allPlateKeys.includes('art_nouveau_botanical'));
   assert.ok(allPlateKeys.includes('miniature_bug_kingdom'));
-  assert.ok(allPlateKeys.includes('arctic_polar_harbor'));
-  assert.ok(allPlateKeys.includes('wild_west_frontier'));
-  assert.ok(allPlateKeys.includes('retro_mars_1960s'));
-  assert.ok(allPlateKeys.includes('stained_glass_kingdom'));
-  assert.ok(allPlateKeys.includes('knitted_wool_village'));
-  assert.ok(allPlateKeys.includes('caribbean_pirate_cove'));
   assert.ok(allPlateKeys.includes('starwars_citadel'));
-  assert.ok(allPlateKeys.includes('pixel_rpg_16bit'));
-  assert.ok(allPlateKeys.includes('underwater_atlantis'));
-  assert.ok(allPlateKeys.includes('victorian_steampunk'));
-  assert.ok(allPlateKeys.includes('origami_papercraft'));
-  assert.ok(allPlateKeys.includes('prehistoric_dino_world'));
-  assert.ok(allPlateKeys.includes('comics_superheroes'));
   assert.ok(allPlateKeys.includes('wonka_factory'));
   assert.ok(allPlateKeys.includes('gothic_vampires_bloodmoon'));
 
@@ -121,12 +117,12 @@ test('includes all 41 distinct living-creature worlds including the 6 newest wor
     (s) => buildArtSceneModel('random', SAMPLE_TXS, 'Ноябрь 2026', 'ru', 'UAH', RATES, s, 'base').plateKey
   );
   assert.deepEqual(seq, [
-    'lego_brick_city',
-    'ancient_egypt_nile',
-    'russian_palekh_fairytale',
-    'floating_sky_bathhouse',
-    'art_nouveau_botanical',
-    'miniature_bug_kingdom',
+    'vintage_circus_carnival',
+    'moroccan_spice_bazaar',
+    'swiss_cuckoo_clockwork',
+    'dia_de_muertos_fiesta',
+    'greek_olympus_myth',
+    'venetian_masquerade_ball',
   ]);
 });
 
@@ -136,10 +132,10 @@ test('every UI style has strictly isolated theme-exclusive artwork that NEVER le
     assert.ok(ownExclusives.length >= 2, `UI style "${ui}" must have at least 2 exclusive scenes`);
 
     const deck = getDeckForUiStyle(ui);
-    assert.equal(deck.length, 31, `UI style "${ui}" deck should combine 2 exclusives + 29 shared worlds`);
+    assert.equal(deck.length, 35, `UI style "${ui}" deck should combine 2 exclusives + 33 shared worlds`);
 
     const deckPlates = new Set(deck.map((e) => e.plateKey));
-    assert.equal(deckPlates.size, 31, `UI style "${ui}" deck must have 31 unique plates without duplicates`);
+    assert.equal(deckPlates.size, 35, `UI style "${ui}" deck must have 35 unique plates without duplicates`);
 
     // Own exclusives MUST appear in this UI style's deck
     ownExclusives.forEach((ex) => {
@@ -157,7 +153,7 @@ test('every UI style has strictly isolated theme-exclusive artwork that NEVER le
       });
     });
 
-    // Verify full cycle of buildArtSceneModel visits all 31 plates cleanly
+    // Verify full cycle of buildArtSceneModel visits all 35 plates cleanly
     const visited = new Set<string>();
     let seed = 0;
     for (let i = 0; i < deck.length; i += 1) {
@@ -165,7 +161,7 @@ test('every UI style has strictly isolated theme-exclusive artwork that NEVER le
       visited.add(scene.plateKey);
       seed = nextArtSeed(seed);
     }
-    assert.equal(visited.size, 31);
+    assert.equal(visited.size, 35);
   });
 
   // Verify themed UI styles expose their flagship exclusive scene at index 0 of their deck
@@ -191,7 +187,7 @@ test('every UI style has strictly isolated theme-exclusive artwork that NEVER le
   );
 });
 
-test('all 41 plates have non-overlapping anchors, clear Salary ink, and bold Cyrillic fonts', () => {
+test('all 45 plates keep Balance centered-high, Income left, Expense right, zero overlap, clear Salary ink, and bold Cyrillic fonts', () => {
   const forbiddenFonts = [
     'Oswald',
     'Cormorant Garamond',
@@ -216,6 +212,10 @@ test('all 41 plates have non-overlapping anchors, clear Salary ink, and bold Cyr
 
       assert.equal(bal.label, 'Баланс');
       assert.equal(bal.inkColor, '#ffffff');
+      assert.ok(bal.xPct >= 44 && bal.xPct <= 56, `Balance on ${m.plateKey} should stay centered (got x=${bal.xPct})`);
+      assert.ok(bal.yPct <= 22, `Balance on ${m.plateKey} should stay high (got y=${bal.yPct})`);
+      assert.ok(inc.xPct <= 36, `Income on ${m.plateKey} should align left (got x=${inc.xPct})`);
+      assert.ok(exp.xPct >= 64, `Expense on ${m.plateKey} should align right (got x=${exp.xPct})`);
       assert.ok(ig > ir && ig > ib);
       assert.ok(er > eg + 80 && er > eb + 60);
 

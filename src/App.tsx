@@ -59,7 +59,6 @@ import {
   createGoogleSheetsTemplate,
   getCachedSheetsToken,
   initGoogleSheetsAuth,
-  openExternalUrlInNewTab,
   signInForGoogleSheets,
   signOutGoogleSheets,
   type CreatedGoogleSheetResult,
@@ -1031,6 +1030,7 @@ export default function App() {
 
   const handleOpenGoogleSheetsTemplate = async () => {
     if (googleSheetsBusy) return;
+    setCreatedGoogleSheet(null);
     setGoogleSheetsBusy(true);
     try {
       const w = window as unknown as {
@@ -1040,55 +1040,88 @@ export default function App() {
         w.NeuroMintExport && typeof w.NeuroMintExport.postMessage === 'function'
       );
 
-      // Inside Android APK embedded WebView, Google blocks OAuth popups (disallowed_useragent).
-      // Generate the exact .xlsx workbook, save it to the device, and open Google Sheets externally.
-      if (isNativeApk) {
-        const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
-        const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
-        const sheetsPortalUrl = 'https://docs.google.com/spreadsheets/u/0/';
-        handleDownloadBinary(
-          new Uint8Array(buffer),
-          fileName,
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          pickLang(
-            lang,
-            'Excel saved (.xlsx) — opening Google Sheets',
-            'Excel сохранён (.xlsx) — открываем Google Таблицы',
-            'Excel збережено (.xlsx) — відкриваємо Google Таблиці'
-          ),
-          (saved) => {
-            if (saved) {
-              setCreatedGoogleSheet({
-                spreadsheetId: 'drive-import',
-                spreadsheetUrl: sheetsPortalUrl,
-                title: fileName,
-                savedToDrive: true,
-              });
-              openExternalUrlInNewTab(sheetsPortalUrl);
-            }
+      const prepareDirectGoogleSheetsFallback = async () => {
+        const { buildExcelTemplateRows } = await import('./utils/excelTemplate');
+        const tpl = buildExcelTemplateRows(lang, defaultCurrency, new Date());
+        const tsv = [tpl.headers, ...tpl.sampleRows]
+          .map((row) => row.map((cell) => String(cell).replace(/\t|\r|\n/g, ' ')).join('\t'))
+          .join('\n');
+        let copiedToClipboard = false;
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(tsv);
+            copiedToClipboard = true;
           }
+        } catch {
+          copiedToClipboard = false;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 420));
+        setCreatedGoogleSheet({
+          spreadsheetId: copiedToClipboard ? 'sheets-new-clipboard' : 'sheets-new',
+          spreadsheetUrl: 'https://sheets.new',
+          title: pickLang(
+            lang,
+            'NeuroMint — Budget Template',
+            'NeuroMint — Образец таблицы операций',
+            'NeuroMint — Зразок таблиці операцій'
+          ),
+          savedToDrive: true,
+        });
+        showToast(
+          copiedToClipboard
+            ? pickLang(
+                lang,
+                'Ready for Google Drive — click Open and paste (Ctrl+V)',
+                'Готово для Google Диска — нажмите «Открыть» и вставьте (Ctrl+V)',
+                'Готово для Google Диска — натисніть «Відкрити» та вставте (Ctrl+V)'
+              )
+            : pickLang(
+                lang,
+                'Spreadsheet ready — click Open to launch Google Sheets',
+                'Таблица готова — нажмите «Открыть» для Google Таблиц',
+                'Таблиця готова — натисніть «Відкрити» для Google Таблиць'
+              )
         );
+      };
+
+      // Inside Android APK local WebView, Google OAuth popups are blocked by Google's WebView policy.
+      // Prepare Google Sheets directly (never trigger local .xlsx file download) and show the Ready -> Open card.
+      if (isNativeApk) {
+        await prepareDirectGoogleSheetsFallback();
         return;
       }
 
-      // Standard web browser: authenticate with Google OAuth, upload .xlsx -> convert directly on Google Drive -> open in Google Sheets
-      let email = googleAuth.email;
-      if (!getCachedSheetsToken()) {
-        const signed = await signInForGoogleSheets();
-        email = signed.email;
-        setGoogleAuth({ signedIn: true, email, hasToken: true });
+      // Standard browser: authenticate with Google OAuth, upload & convert directly on user's Google Drive,
+      // then show Google Ads-style "Ready" card with the "Open" button.
+      try {
+        let email = googleAuth.email;
+        if (!getCachedSheetsToken()) {
+          const signed = await signInForGoogleSheets();
+          email = signed.email;
+          setGoogleAuth({ signedIn: true, email, hasToken: true });
+        }
+        const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
+        setCreatedGoogleSheet(created);
+        showToast(
+          pickLang(
+            lang,
+            'Ready on Google Drive — tap Open',
+            'Таблица готова на Google Диске — нажмите «Открыть»',
+            'Таблиця готова на Google Диску — натисніть «Відкрити»'
+          )
+        );
+      } catch (oauthErr) {
+        const code = (oauthErr as { code?: string })?.code || '';
+        if (
+          code === 'auth/unauthorized-domain' ||
+          code === 'auth/operation-not-supported-in-this-environment' ||
+          code === 'auth/popup-blocked'
+        ) {
+          await prepareDirectGoogleSheetsFallback();
+          return;
+        }
+        throw oauthErr;
       }
-      const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
-      setCreatedGoogleSheet(created);
-      openExternalUrlInNewTab(created.spreadsheetUrl);
-      showToast(
-        pickLang(
-          lang,
-          'Saved to Google Drive & opened in Google Sheets',
-          'Сохранено на Google Диск и открыто в Google Таблицах',
-          'Збережено на Google Диск та відкрито у Google Таблицях'
-        )
-      );
     } catch (err) {
       const code = (err as { code?: string; message?: string })?.code || '';
       const msg = (err as { message?: string })?.message || '';
@@ -1099,15 +1132,6 @@ export default function App() {
             'Google sign-in canceled',
             'Вход через Google отменён',
             'Вхід через Google скасовано'
-          )
-        );
-      } else if (code === 'auth/popup-blocked') {
-        showToast(
-          pickLang(
-            lang,
-            'Please allow popups for Google sign-in and try again',
-            'Разрешите всплывающее окно для входа в Google и повторите',
-            'Дозвольте спливаюче вікно для входу в Google та повторіть'
           )
         );
       } else if (msg === 'AUTH_EXPIRED') {
@@ -1124,9 +1148,9 @@ export default function App() {
         showToast(
           pickLang(
             lang,
-            'Could not save template to Google Drive — please try again',
-            'Не удалось сохранить шаблон на Google Диск — попробуйте ещё раз',
-            'Не вдалося зберегти шаблон на Google Диск — спробуйте ще раз'
+            'Could not prepare Google Drive sheet — please try again',
+            'Не удалось подготовить таблицу для Google Диска — попробуйте ещё раз',
+            'Не вдалося підготувати таблицю для Google Диска — спробуйте ще раз'
           )
         );
       }

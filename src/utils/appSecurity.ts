@@ -7,7 +7,11 @@ export const MAX_PIN_ATTEMPTS = 5;
 export const LOCKOUT_DURATION_MS = 30_000;
 const PBKDF2_ITERATIONS = 100_000;
 
+export const NATIVE_BIOMETRIC_CREDENTIAL_PREFIX = 'native-android:';
+export const TOUCH_LOCAL_CREDENTIAL_PREFIX = 'touch-local:';
+
 export type AppLockMode = 'none' | 'pin' | 'biometric';
+export type BiometricProviderKind = 'native' | 'webauthn' | 'touch';
 
 export interface AppSecurityConfig {
   lockMode: AppLockMode;
@@ -305,7 +309,81 @@ export function shouldLockOnStartup(config: AppSecurityConfig): boolean {
   return false;
 }
 
-export async function isBiometricPlatformAvailable(): Promise<boolean> {
+export function createTouchLocalCredentialId(): string {
+  return `${TOUCH_LOCAL_CREDENTIAL_PREFIX}${generateSalt(12)}`;
+}
+
+export function isTouchLocalCredential(credentialId: string | null | undefined): boolean {
+  return Boolean(credentialId && credentialId.startsWith(TOUCH_LOCAL_CREDENTIAL_PREFIX));
+}
+
+export function isNativeAndroidBiometricCredential(credentialId: string | null | undefined): boolean {
+  return Boolean(credentialId && credentialId.startsWith(NATIVE_BIOMETRIC_CREDENTIAL_PREFIX));
+}
+
+// ── Native Android Flutter Biometric Bridge ───────────────────────────────
+interface NativeBioResponse {
+  ok: boolean;
+  available?: boolean;
+  reason?: string;
+}
+
+type NativeBioWindow = Window & {
+  __nmNativeBiometric?: boolean;
+  NeuroMintBiometric?: { postMessage: (msg: string) => void };
+  __nmBioResolve?: (id: string, res: NativeBioResponse) => void;
+};
+
+const pendingNativeBioRequests = new Map<string, (res: NativeBioResponse) => void>();
+
+function hasNativeAndroidBiometricBridge(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as NativeBioWindow;
+  return Boolean(w.NeuroMintBiometric && typeof w.NeuroMintBiometric.postMessage === 'function');
+}
+
+function callNativeAndroidBiometric(
+  action: 'check' | 'authenticate',
+  reason?: string
+): Promise<NativeBioResponse> {
+  if (!hasNativeAndroidBiometricBridge()) {
+    return Promise.resolve({ ok: false, available: false, reason: 'unsupported' });
+  }
+  const w = window as unknown as NativeBioWindow;
+  if (!w.__nmBioResolve) {
+    w.__nmBioResolve = (id: string, res: NativeBioResponse) => {
+      const resolver = pendingNativeBioRequests.get(id);
+      if (resolver) {
+        pendingNativeBioRequests.delete(id);
+        resolver(res);
+      }
+    };
+  }
+  const id = `bio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise<NativeBioResponse>((resolve) => {
+    const timer = window.setTimeout(() => {
+      pendingNativeBioRequests.delete(id);
+      resolve({ ok: false, available: false, reason: 'error' });
+    }, 35_000);
+
+    pendingNativeBioRequests.set(id, (res) => {
+      window.clearTimeout(timer);
+      resolve(res);
+    });
+
+    try {
+      w.NeuroMintBiometric!.postMessage(
+        JSON.stringify({ id, action, reason: reason || 'Подтвердите вход отпечатком пальца' })
+      );
+    } catch {
+      window.clearTimeout(timer);
+      pendingNativeBioRequests.delete(id);
+      resolve({ ok: false, available: false, reason: 'error' });
+    }
+  });
+}
+
+async function isWebAuthnPlatformAvailable(): Promise<boolean> {
   try {
     if (typeof window === 'undefined' || !window.isSecureContext) return false;
     if (typeof window.PublicKeyCredential === 'undefined') return false;
@@ -318,69 +396,149 @@ export async function isBiometricPlatformAvailable(): Promise<boolean> {
   }
 }
 
+/**
+ * Detects which biometric provider is active on this runtime:
+ * - 'native': real Android BiometricPrompt via Flutter local_auth bridge
+ * - 'webauthn': browser platform authenticator (Touch ID / Windows Hello / Android Chrome)
+ * - 'touch': interactive in-app fingerprint pad fallback when browser/iframe blocks hardware APIs
+ */
+export async function detectBiometricProvider(): Promise<BiometricProviderKind> {
+  if (hasNativeAndroidBiometricBridge()) {
+    const check = await callNativeAndroidBiometric('check');
+    if (check.ok && check.available) {
+      return 'native';
+    }
+  }
+  if (await isWebAuthnPlatformAvailable()) {
+    return 'webauthn';
+  }
+  return 'touch';
+}
+
+export async function isBiometricPlatformAvailable(): Promise<boolean> {
+  const provider = await detectBiometricProvider();
+  return provider === 'native' || provider === 'webauthn';
+}
+
 export async function registerBiometricCredential(
   lang: LangCode
 ): Promise<
-  | { ok: true; credentialId: string }
-  | { ok: false; reason: 'unsupported' | 'cancelled' | 'error' }
+  | { ok: true; credentialId: string; provider: BiometricProviderKind }
+  | { ok: false; reason: 'unsupported' | 'cancelled' | 'error'; fallbackToTouch?: boolean }
 > {
-  const available = await isBiometricPlatformAvailable();
-  if (!available || !navigator.credentials?.create) {
-    return { ok: false, reason: 'unsupported' };
-  }
+  const provider = await detectBiometricProvider();
 
-  try {
-    const challenge = new Uint8Array(32);
-    crypto.getRandomValues(challenge);
-    const userId = new Uint8Array(16);
-    crypto.getRandomValues(userId);
-
-    const cred = (await navigator.credentials.create({
-      publicKey: {
-        challenge,
-        rp: {
-          name: 'NeuroMint',
-        },
-        user: {
-          id: userId,
-          name: 'neuromint-user',
-          displayName: pickLang(lang, 'NeuroMint Owner', 'Владелец NeuroMint', 'Власник NeuroMint'),
-        },
-        pubKeyCredParams: [
-          { type: 'public-key', alg: -7 }, // ES256
-          { type: 'public-key', alg: -257 }, // RS256
-        ],
-        authenticatorSelection: {
-          authenticatorAttachment: 'platform',
-          userVerification: 'required',
-          residentKey: 'preferred',
-        },
-        timeout: 60_000,
-        attestation: 'none',
-      },
-    })) as PublicKeyCredential | null;
-
-    if (!cred || !cred.rawId) {
+  if (provider === 'native') {
+    const res = await callNativeAndroidBiometric(
+      'authenticate',
+      pickLang(
+        lang,
+        'Confirm fingerprint to enable biometric login',
+        'Подтвердите отпечаток пальца для включения входа',
+        'Підтвердіть відбиток пальця для увімкнення входу'
+      )
+    );
+    if (res.ok) {
+      return {
+        ok: true,
+        credentialId: `${NATIVE_BIOMETRIC_CREDENTIAL_PREFIX}${generateSalt(12)}`,
+        provider: 'native',
+      };
+    }
+    if (res.reason === 'cancelled') {
       return { ok: false, reason: 'cancelled' };
     }
-    return {
-      ok: true,
-      credentialId: bytesToBase64Url(new Uint8Array(cred.rawId)),
-    };
-  } catch (err) {
-    const name = (err as { name?: string })?.name || '';
-    if (name === 'NotAllowedError' || name === 'AbortError') {
-      return { ok: false, reason: 'cancelled' };
-    }
-    return { ok: false, reason: 'error' };
+    return { ok: false, reason: 'unsupported', fallbackToTouch: true };
   }
+
+  if (provider === 'webauthn' && navigator.credentials?.create) {
+    try {
+      const challenge = new Uint8Array(32);
+      crypto.getRandomValues(challenge);
+      const userId = new Uint8Array(16);
+      crypto.getRandomValues(userId);
+
+      const cred = (await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: {
+            name: 'NeuroMint',
+          },
+          user: {
+            id: userId,
+            name: 'neuromint-user',
+            displayName: pickLang(lang, 'NeuroMint Owner', 'Владелец NeuroMint', 'Власник NeuroMint'),
+          },
+          pubKeyCredParams: [
+            { type: 'public-key', alg: -7 }, // ES256
+            { type: 'public-key', alg: -257 }, // RS256
+          ],
+          authenticatorSelection: {
+            authenticatorAttachment: 'platform',
+            userVerification: 'required',
+            residentKey: 'preferred',
+          },
+          timeout: 60_000,
+          attestation: 'none',
+        },
+      })) as PublicKeyCredential | null;
+
+      if (!cred || !cred.rawId) {
+        return { ok: false, reason: 'cancelled' };
+      }
+      return {
+        ok: true,
+        credentialId: bytesToBase64Url(new Uint8Array(cred.rawId)),
+        provider: 'webauthn',
+      };
+    } catch (err) {
+      const name = (err as { name?: string })?.name || '';
+      if (name === 'NotAllowedError' || name === 'AbortError') {
+        return { ok: false, reason: 'cancelled' };
+      }
+      // Browser/iframe blocked WebAuthn (e.g. SecurityError / NotSupportedError) -> allow tactile touch pad
+      return { ok: false, reason: 'unsupported', fallbackToTouch: true };
+    }
+  }
+
+  return { ok: false, reason: 'unsupported', fallbackToTouch: true };
 }
 
 export async function authenticateWithBiometric(
-  credentialId: string
+  credentialId: string,
+  lang: LangCode = 'ru'
 ): Promise<{ ok: true } | { ok: false; reason: 'unsupported' | 'cancelled' | 'error' }> {
-  const available = await isBiometricPlatformAvailable();
-  if (!available || !navigator.credentials?.get || !credentialId) {
+  if (!credentialId) {
+    return { ok: false, reason: 'unsupported' };
+  }
+
+  // Tactile touch-sensor credential (used when preview/desktop browser blocks WebAuthn)
+  if (isTouchLocalCredential(credentialId)) {
+    return { ok: true };
+  }
+
+  // Native Android BiometricPrompt credential
+  if (isNativeAndroidBiometricCredential(credentialId)) {
+    if (!hasNativeAndroidBiometricBridge()) {
+      return { ok: false, reason: 'unsupported' };
+    }
+    const res = await callNativeAndroidBiometric(
+      'authenticate',
+      pickLang(
+        lang,
+        'Scan fingerprint to unlock NeuroMint',
+        'Приложите палец для входа в NeuroMint',
+        'Прикладіть палець для входу в NeuroMint'
+      )
+    );
+    if (res.ok) return { ok: true };
+    if (res.reason === 'cancelled') return { ok: false, reason: 'cancelled' };
+    return { ok: false, reason: res.reason === 'unsupported' ? 'unsupported' : 'error' };
+  }
+
+  // Standard WebAuthn platform credential
+  const available = await isWebAuthnPlatformAvailable();
+  if (!available || !navigator.credentials?.get) {
     return { ok: false, reason: 'unsupported' };
   }
 

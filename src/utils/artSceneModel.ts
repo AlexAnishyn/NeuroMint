@@ -3,7 +3,13 @@ import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from
 import { formatMoney, txAmountUAH } from './currency';
 
 export type ArtPlateKey =
-  // 29 Shared Radically Distinct Worlds (every single one has visible living creatures!)
+  // 33 Shared Radically Distinct Worlds (every single one has visible living creatures!)
+  | 'vintage_circus_carnival'
+  | 'moroccan_spice_bazaar'
+  | 'swiss_cuckoo_clockwork'
+  | 'dia_de_muertos_fiesta'
+  | 'greek_olympus_myth'
+  | 'venetian_masquerade_ball'
   | 'lego_brick_city'
   | 'ancient_egypt_nile'
   | 'russian_palekh_fairytale'
@@ -25,8 +31,6 @@ export type ArtPlateKey =
   | 'comics_superheroes'
   | 'wonka_factory'
   | 'disco_80s'
-  | 'chaplin_30s'
-  | 'cyberpunk_neon'
   | 'amalfi_yacht'
   | 'pixar_village'
   | 'pixar_harbor'
@@ -48,6 +52,12 @@ export type ArtPlateKey =
   | 'real_coast_riviera';
 
 export const ART_PLATE_URLS: Record<ArtPlateKey, string> = {
+  vintage_circus_carnival: '/assets/art/vintage_circus_carnival.jpg',
+  moroccan_spice_bazaar: '/assets/art/moroccan_spice_bazaar.jpg',
+  swiss_cuckoo_clockwork: '/assets/art/swiss_cuckoo_clockwork.jpg',
+  dia_de_muertos_fiesta: '/assets/art/dia_de_muertos_fiesta.jpg',
+  greek_olympus_myth: '/assets/art/greek_olympus_myth.jpg',
+  venetian_masquerade_ball: '/assets/art/venetian_masquerade_ball.jpg',
   lego_brick_city: '/assets/art/lego_brick_city.jpg',
   ancient_egypt_nile: '/assets/art/ancient_egypt_nile.jpg',
   russian_palekh_fairytale: '/assets/art/russian_palekh_fairytale.jpg',
@@ -69,8 +79,6 @@ export const ART_PLATE_URLS: Record<ArtPlateKey, string> = {
   comics_superheroes: '/assets/art/comics_superheroes.jpg',
   wonka_factory: '/assets/art/wonka_factory.jpg',
   disco_80s: '/assets/art/disco_80s.jpg',
-  chaplin_30s: '/assets/art/chaplin_30s.jpg',
-  cyberpunk_neon: '/assets/art/cyberpunk_neon.jpg',
   amalfi_yacht: '/assets/art/amalfi_yacht.jpg',
   pixar_village: '/assets/art/pixar_village.jpg',
   pixar_harbor: '/assets/art/pixar_harbor.jpg',
@@ -92,6 +100,12 @@ export const ART_PLATE_URLS: Record<ArtPlateKey, string> = {
 };
 
 export type BaseThematicStyleId =
+  | 'vintage_circus'
+  | 'moroccan_bazaar'
+  | 'swiss_clockwork'
+  | 'dia_de_muertos'
+  | 'greek_olympus'
+  | 'venetian_masquerade'
   | 'lego_bricks'
   | 'ancient_egypt'
   | 'russian_palekh'
@@ -113,8 +127,6 @@ export type BaseThematicStyleId =
   | 'comics'
   | 'wonka'
   | 'disco_80s'
-  | 'chaplin_30s'
-  | 'cyberpunk'
   | 'amalfi_marina'
   | 'pixar'
   | 'aztec'
@@ -613,35 +625,95 @@ export const PLATE_ANCHORS: Record<ArtPlateKey, PlateAnchors> = {
     extraCenter: [47, 68],
     extraBottom: [47, 92],
   },
-  chaplin_30s: {
+  vintage_circus_carnival: {
     dateCorner: 'top-left',
-    creatures: ['Charlie Chaplin', 'sidewalk bistro patrons'],
-    balance: [50, 13],
+    creatures: ['smiling circus ringmaster', 'juggling clown', 'friendly lion cub', 'performing white poodle', 'carnival guests'],
+    balance: [50, 12],
     income: [23, 25],
     expense: [77, 25],
-    salary: [55, 42], // Neoclassical 1930s city bank archway & canvas money sacks (keeps Chaplin uncovered!)
-    incomeExtra: [38, 54],
-    housing: [22, 39], // 1930s brick apartment townhouses
-    cafe: [80, 44], // Striped 1930s sidewalk bistro awning
-    groceries: [20, 85], // 1930s wooden pushcart with apples & crusty loaves
-    transport: [77, 77], // 1930s black Ford Model-A sedan
-    extraCenter: [25, 62],
-    extraBottom: [28, 92],
+    salary: [72, 82], // Ornate open crimson-and-gold circus treasury chest with gold coins & tickets
+    incomeExtra: [50, 42],
+    housing: [25, 41], // Red-and-cream striped circus Big-Top pavilion tent
+    cafe: [79, 41], // Vintage popcorn, cotton-candy & hot cocoa kiosk
+    groceries: [21, 83], // Caramel apples, pretzels & berries carnival wagon
+    transport: [85, 62], // Ornate gilded circus parade carriage
+    extraCenter: [47, 66],
+    extraBottom: [48, 92],
   },
-  cyberpunk_neon: {
+  moroccan_spice_bazaar: {
     dateCorner: 'top-left',
-    creatures: ['cyberpunk citizens', 'android ramen chef', 'bar patrons'],
-    balance: [50, 13],
+    creatures: ['smiling Moroccan tea merchant', 'two green bazaar parrots', 'napping ginger cat', 'teahouse guests'],
+    balance: [50, 12],
     income: [23, 25],
     expense: [77, 25],
-    salary: [50, 56], // Glowing golden holographic Cyber-Bank Data-Mint Vault & floating prisms
-    incomeExtra: [50, 37],
-    housing: [24, 40], // Holographic cyberpunk arcology megatower
-    cafe: [79, 44], // Neon synth-ramen canopy above android chef
-    groceries: [21, 84], // Glowing hydroponic bio-produce neon glass pods
-    transport: [66, 83], // Hovering matte-obsidian cyberpunk spinner
-    extraCenter: [48, 71],
-    extraBottom: [47, 92],
+    salary: [64, 67], // Open carved cedarwood Moorish treasury chest with gold dinars & emeralds
+    incomeExtra: [48, 43],
+    housing: [24, 42], // Terraced Moroccan horseshoe-arch riad palace
+    cafe: [80, 52], // Zellige-tiled Moroccan mint-tea terrace
+    groceries: [20, 82], // Pyramids of saffron, pomegranates, figs, dates & flatbreads
+    transport: [78, 84], // Vintage turquoise Vespa scooter with leather saddlebags
+    extraCenter: [48, 69],
+    extraBottom: [48, 92],
+  },
+  swiss_cuckoo_clockwork: {
+    dateCorner: 'top-left',
+    creatures: ['watchmaker gnome', 'two carved wooden mechanical owls', 'two red alpine squirrels'],
+    balance: [50, 11],
+    income: [23, 24],
+    expense: [77, 24],
+    salary: [73, 66], // Open brass-and-oak clockwork pendulum vault with golden cuckoo coins & gears
+    incomeExtra: [49, 43],
+    housing: [25, 43], // Multi-story carved Black Forest wooden chalet
+    cafe: [78, 43], // Carved wooden alpine coffee & strudel bakery window
+    groceries: [20, 86], // Miniature carved wooden harvest cart with apples, Swiss cheese & bread
+    transport: [81, 85], // Crimson-and-brass miniature alpine cable-car gondola
+    extraCenter: [47, 72],
+    extraBottom: [49, 93],
+  },
+  dia_de_muertos_fiesta: {
+    dateCorner: 'top-left',
+    creatures: ['two sugar-skull mariachi musicians', 'colorful alebrije spirit fox', 'marigold xolo dog', 'cantina celebrants'],
+    balance: [50, 12],
+    income: [23, 25],
+    expense: [77, 25],
+    salary: [72, 64], // Ornate candlelit silver-and-gold marigold treasure chest
+    incomeExtra: [49, 44],
+    housing: [23, 44], // Marigold-draped Mexican adobe colonial townhouses
+    cafe: [80, 44], // Candlelit hot-chocolate & churros street cantina
+    groceries: [20, 84], // Fiesta market stand with mangoes, avocados, pan dulce & chilies
+    transport: [77, 84], // Vintage turquoise 1950s pickup truck decorated with marigolds
+    extraCenter: [48, 68],
+    extraBottom: [48, 92],
+  },
+  greek_olympus_myth: {
+    dateCorner: 'top-left',
+    creatures: ['winged white Pegasus', 'smiling Greek artisan', 'golden owl of Athena', 'Olympus terrace diners'],
+    balance: [50, 12],
+    income: [23, 25],
+    expense: [77, 25],
+    salary: [73, 61], // Radiant open marble-and-gold Treasury Vault of Athena with drachmas & laurels
+    incomeExtra: [50, 42],
+    housing: [23, 42], // Sunlit Doric marble temple villa with grapevines
+    cafe: [80, 42], // Cloudside marble colonnade espresso & nectar pergola
+    groceries: [20, 83], // Marble amphora market stall with olives, grapes, figs & pita
+    transport: [78, 84], // Gilded bronze-and-ivory winged Greek chariot
+    extraCenter: [48, 69],
+    extraBottom: [48, 92],
+  },
+  venetian_masquerade_ball: {
+    dateCorner: 'top-left',
+    creatures: ['two Venetian masquerade revelers', 'masked tuxedo cat', 'white dove', 'piazza café guests'],
+    balance: [50, 12],
+    income: [23, 25],
+    expense: [77, 25],
+    salary: [69, 64], // Open crimson-velvet Venetian Doge Treasury Coffer with golden ducats & pearls
+    incomeExtra: [49, 43],
+    housing: [22, 46], // Pastel Venetian Gothic palazzos along the Grand Canal
+    cafe: [82, 54], // Velvet-and-gold Venetian Caffè & Gelateria terrace
+    groceries: [20, 83], // Wooden canal produce barge with Amalfi lemons, figs & pastries
+    transport: [80, 84], // Glossy black-and-gold Venetian gondola with crimson velvet seats
+    extraCenter: [48, 70],
+    extraBottom: [48, 92],
   },
   amalfi_yacht: {
     dateCorner: 'top-left',
@@ -1403,53 +1475,153 @@ export const ART_STYLE_DEFINITIONS: ArtStyleDefinition[] = [
     ),
   },
   {
-    id: 'chaplin_30s',
-    icon: '🎩',
-    name: { ru: '30-е · Чарли Чаплин (Ч/Б)', uk: '30-ті · Чарлі Чаплін (Ч/Б)', en: '1930s Charlie Chaplin B&W' },
+    id: 'vintage_circus',
+    icon: '🎪',
+    name: { ru: 'Винтажный Цирк Шапито', uk: 'Вінтажний Цирк Шапіто', en: 'Vintage 1920s Circus Carnival' },
     fontFamily: "'Playfair Display', 'Lora', Georgia, serif",
     canvasFontFamily: '"Playfair Display", Georgia, serif',
     balanceWeight: 900,
     letterSpacing: '0.02em',
-    plates: ['chaplin_30s'],
-    moodBias: ['monochrome'],
+    plates: ['vintage_circus_carnival'],
+    moodBias: ['golden', 'velvet', 'editorial'],
     palettes: PALETTES_NOCTURNE,
     objectHints: DEFAULT_HINTS(
-      ['Чёрно-белое небо немого кино', 'Чорно-біле небо німого кіно', '1930s silent-film monochrome sky'],
-      ['Фонарь старого бульвара слева', 'Ліхтар старого бульвару зліва', 'Left vintage streetlamp'],
-      ['Ар-Деко силуэт справа', 'Ар-Деко силует справа', 'Right 1930s skyline'],
-      ['Городской банк 30-х и тележка с мешками казны', 'Міський банк 30-х і візок із мішками скарбниці', '1930s city bank archway & canvas money sacks'],
-      ['Тележка с банковскими мешками', 'Візок із банківськими мішками', 'Hand-truck with vintage money sacks'],
-      ['Доходный кирпичный дом 1930-х', 'Прибутковий цегляний будинок 1930-х', '1930s brick apartment townhouses'],
-      ['Уличное бистро 30-х под навесом', 'Вуличне бістро 30-х під навісом', '1930s sidewalk bistro awning'],
-      ['Деревянная тележка зеленщика', 'Дерев’яний візок зеленника', '1930s pushcart with apples & loaves'],
-      ['Чёрный ретро-седан 1930-х', 'Чорний ретро-седан 1930-х', '1930s vintage black Ford Model-A'],
-      ['Мощёная улица немого кино', 'Брукована вулиця німого кіно', 'Wet 1930s cobblestone lane'],
-      ['Площадь старого города', 'Площа старого міста', 'Classic silent-cinema square']
+      ['Вечернее небо над шатром с огнями гирлянд и полумесяцем', 'Вечірнє небо над шатром із гірляндами та півмісяцем', 'Twilight carnival sky with glowing string lights & crescent moon'],
+      ['Вершины циркового шатра и тёплые огни слева', 'Верхівки циркового шатра та теплі вогні зліва', 'Striped big-top spires & warm lantern glow on left'],
+      ['Звёздный горизонт и фонари ярмарки справа', 'Зоряний горизонт і ліхтарі ярмарку справа', 'Starry twilight horizon & carnival lamps on right'],
+      ['Открытый резной цирковой сундук с золотыми монетами и билетами', 'Відкрита різьблена циркова скриня із золотими монетами й квитками', 'Open gilded crimson circus treasury trunk with gold coins & tickets'],
+      ['Площадь с конферансье, клоуном, львёнком и пуделем на шаре', 'Площа з конферансьє, клоуном, левеням і пуделем на кулі', 'Circus square with ringmaster, clown, lion cub & poodle'],
+      ['Полосатый красно-кремовый шатёр-шапито с золотыми шпилями', 'Смугастий червоно-кремовий шатер-шапіто із золотими шпилями', 'Grand red-and-cream striped Big-Top circus pavilion'],
+      ['Яркий киоск с попкорном, сладкой ватой и горячим какао', 'Яскравий кіоск із попкорном, солодкою ватою та гарячим какао', 'Vintage popcorn, cotton-candy & hot cocoa kiosk'],
+      ['Тележка с карамельными яблоками, кренделями и ягодами', 'Візок із карамельними яблуками, кренделями та ягодами', 'Carnival wagon with caramel apples, pretzels & berries'],
+      ['Парадная золочёная цирковая карета', 'Парадна позолочена циркова карета', 'Ornate painted circus parade carriage with golden wheels'],
+      ['Брусчатка ярмарочной площади у львёнка и пуделя', 'Бруківка ярмаркової площі біля левеняти та пуделя', 'Cobblestone carnival plaza beside lion cub & poodle'],
+      ['Огни вечернего парада', 'Вогні вечірнього параду', 'Twilight circus parade promenade']
     ),
   },
   {
-    id: 'cyberpunk',
-    icon: '🌆',
-    name: { ru: 'Киберпанк 2099', uk: 'Кіберпанк 2099', en: 'Cyberpunk 2099' },
-    fontFamily: "'JetBrains Mono', 'Rubik', monospace",
-    canvasFontFamily: '"JetBrains Mono", monospace',
+    id: 'moroccan_bazaar',
+    icon: '🕌',
+    name: { ru: 'Марокканский Базар · Марракеш', uk: 'Марокканський Базар · Марракеш', en: 'Moroccan Marrakesh Spice Bazaar' },
+    fontFamily: "'Philosopher', 'Lora', Georgia, serif",
+    canvasFontFamily: '"Philosopher", Georgia, serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['moroccan_spice_bazaar'],
+    moodBias: ['golden', 'luminous', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Ясное небо Марракеша между резными арками и латунными звёздами', 'Ясне небо Марракеша між різьбленими арками та латунними зірками', 'Clear Marrakesh sky framed by carved arches & brass star lanterns'],
+      ['Латунные фонари-звёзды и крыши риада слева', 'Латунні ліхтарі-зірки та дахи ріаду зліва', 'Brass star lanterns & sunlit riad arches on left'],
+      ['Резной свод галереи с восточными лампами справа', 'Різьблене склепіння галереї зі східними лампами справа', 'Carved terracotta gallery archway & brass lamps on right'],
+      ['Открытый резной кедровый сундук с золотыми динарами и изумрудами', 'Відкрита різьблена кедрова скриня із золотими динарами та смарагдами', 'Open hand-carved cedarwood chest with gold dinars & emeralds'],
+      ['Дворик с торговцем мятного чая, попугаями и рыжим котом', 'Дворик із продавцем м’ятного чаю, папугами та рудим котом', 'Courtyard with tea merchant, parrots & napping ginger cat'],
+      ['Террасный марокканский риад с арками и бугенвиллией', 'Терасний марокканський ріад з арками та бугенвілією', 'Terraced Moroccan riad palace with horseshoe arches'],
+      ['Мозаичная чайная терраса с подушками и медными чайниками', 'Мозаїчна чайна тераса з подушками та мідними чайниками', 'Zellige-tiled Moroccan mint-tea lounge terrace'],
+      ['Корзины с шафраном, гранатами, инжиром, финиками и лепёшками', 'Кошики із шафраном, гранатами, інжиром, фініками та коржами', 'Baskets of saffron spices, pomegranates, figs, dates & flatbreads'],
+      ['Бирюзовый ретро-скутер с кожаными сумками', 'Бірюзовий ретро-скутер зі шкіряними сумками', 'Vintage turquoise scooter with woven leather saddlebags'],
+      ['Ковёр с дремлющим рыжим котом в центре двора', 'Килим із рудим котом, що дрімає у центрі двору', 'Woven Moroccan rug with napping ginger cat'],
+      ['Каменная мостовая восточного базара', 'Кам’яна бруківка східного базару', 'Patterned stone courtyard flagstones']
+    ),
+  },
+  {
+    id: 'swiss_clockwork',
+    icon: '🕰️',
+    name: { ru: 'Швейцарские Часы с Кукушкой', uk: 'Швейцарський Годинник із Зозулею', en: 'Black Forest Cuckoo-Clock Diorama' },
+    fontFamily: "'Balsamiq Sans', 'Rubik', sans-serif",
+    canvasFontFamily: '"Balsamiq Sans", sans-serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['swiss_cuckoo_clockwork'],
+    moodBias: ['luminous', 'golden', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Альпийское небо над латунным солнцем и луной часов', 'Альпійське небо над латунним сонцем і місяцем годинника', 'Alpine blue backdrop above brass sun-and-moon clock finials'],
+      ['Резные деревянные ели и крыша часов слева', 'Різьблені дерев’яні ялини та дах годинника зліва', 'Carved wooden pines & clock gable on left'],
+      ['Резные ели над альпийской кондитерской справа', 'Різьблені ялини над альпійською кондитерською справа', 'Carved wooden pines above alpine bakery on right'],
+      ['Открытый латунный сейф-маятник с золотыми монетами и шестернями', 'Відкритий латунний сейф-маятник із золотими монетами та шестернями', 'Open gleaming brass pendulum vault with golden coins & gears'],
+      ['Мастерская с гномом-часовщиком, резными совами и белками', 'Майстерня з гномом-годинникарем, різьбленими совами та білками', 'Workshop with watchmaker gnome, carved owls & alpine squirrels'],
+      ['Резное деревянное альпийское шале с тёплыми окошками', 'Різьблене дерев’яне альпійське шале з теплими віконцями', 'Multi-story carved Black Forest wooden chalet'],
+      ['Уютное резное кафе с кружками кофе и штруделем', 'Затишне різьблене кафе з кухлями кави та штруделем', 'Carved wooden alpine coffee & strudel bakery'],
+      ['Деревянная тележка с яблоками, швейцарским сыром, мёдом и хлебом', 'Дерев’яний візок із яблуками, швейцарським сиром, медом і хлібом', 'Miniature carved wooden cart with apples, Swiss cheese & honey'],
+      ['Миниатюрная ало-латунная горная канатная гондола', 'Мініатюрна багряно-латунна гірська канатна гондола', 'Crimson-and-brass miniature alpine cable-car gondola'],
+      ['Полка с резными совами и белками с жёлудем', 'Полиця з різьбленими совами та білками з жолудем', 'Carved wooden ledge with owls & red squirrels'],
+      ['Деревянная сцена часовой диорамы', 'Дерев’яна сцена годинникової діорами', 'Carved oak diorama foreground']
+    ),
+  },
+  {
+    id: 'dia_de_muertos',
+    icon: '🎸',
+    name: { ru: 'Мексиканская Фиеста · Бархатцы', uk: 'Мексиканська Фієста · Чорнобривці', en: 'Mexican Marigold Fiesta' },
+    fontFamily: "'Comfortaa', 'Rubik', sans-serif",
+    canvasFontFamily: '"Comfortaa", sans-serif',
     balanceWeight: 800,
     letterSpacing: '0.02em',
-    plates: ['cyberpunk_neon'],
-    moodBias: ['cinema', 'twilight', 'luminous', 'editorial'],
+    plates: ['dia_de_muertos_fiesta'],
+    moodBias: ['twilight', 'velvet', 'golden'],
     palettes: PALETTES_NOCTURNE,
     objectHints: DEFAULT_HINTS(
-      ['Ночное неоновое небо 2099', 'Нічне неонове небо 2099', 'Cyberpunk 2099 metropolis sky'],
-      ['Мегабашни корпораций слева', 'Мегавежі корпорацій зліва', 'Left arcology mega-towers'],
-      ['Неоновый горизонт справа', 'Неоновий горизонт справа', 'Right neon skyline'],
-      ['Голографический кибер-банк и золотой крипто-сейф', 'Голографічний кібер-банк і золотий крипто-сейф', 'Glowing golden holographic cyber-bank vault'],
-      ['Неоновый мост над проспектом', 'Неоновий міст над проспектом', 'Neon skybridge & towers'],
-      ['Жилая мега-аркология с голограммами', 'Житлова мега-аркологія з голограмами', 'Cyberpunk holographic residential arcology'],
-      ['Неоновый синт-рамен бар с роботом-шефом', 'Неоновий синт-рамен бар із роботом-шефом', 'Neon synth-ramen bar & android chef'],
-      ['Гидропонный кибер-рынок в стеклянных капсулах', 'Гідропонний кібер-ринок у скляних капсулах', 'Hydroponic bio-produce neon glass pods'],
-      ['Парящий кибер-спиннер на антигравитации', 'Летючий кібер-спіннер на антигравітації', 'Hovering matte-obsidian cyberpunk spinner'],
-      ['Дождливый неоновый проспект', 'Дощовий неоновий проспект', 'Rain-slick holographic avenue'],
-      ['Светящийся мокрый асфальт', 'Блискучий мокрий асфальт', 'Wet neon-lit street']
+      ['Звёздное кобальтовое небо и полумесяц над площадью', 'Зоряне кобальтове небо та півмісяць над площею', 'Starry cobalt twilight sky & crescent moon above fiesta square'],
+      ['Цветные флажки папель-пикадо слева', 'Кольорові прапорці папель-пікадо зліва', 'Colorful papel-picado banners on left'],
+      ['Праздничные гирлянды над черепичной крышей справа', 'Святкові гірлянди над черепичним дахом справа', 'Festive banners above cantina rooftop on right'],
+      ['Освещённый свечами серебряно-золотой сундук с монетами', 'Освітлена свічками срібно-золота скриня з монетами', 'Candlelit silver-and-gold marigold treasure chest'],
+      ['Площадь с мариачи-гитаристами, лисой алебрихе и собачкой шоло', 'Площа з маріачі-гітаристами, лисицею алебріхе та песиком шоло', 'Plaza with mariachis, colorful alebrije fox & xolo dog'],
+      ['Колониальные дома, украшенные гирляндами бархатцев', 'Колоніальні будинки, прикрашені гірляндами чорнобривців', 'Marigold-draped colonial Mexican adobe townhouses'],
+      ['Уличная кантина с горячим шоколадом и чуррос', 'Вулична кантина з гарячим шоколадом і чурос', 'Candlelit street cantina with hot chocolate & churros'],
+      ['Лавка с манго, авокадо, сдобным хлебом и перцами чили', 'Ятка з манго, авокадо, здобним хлібом і перцями чилі', 'Market stand with mangoes, avocados, pan dulce & chilies'],
+      ['Винтажный бирюзовый пикап 1950-х в гирляндах бархатцев', 'Вінтажний бірюзовий пікап 1950-х у гірляндах чорнобривців', 'Restored turquoise 1950s pickup truck with marigold garlands'],
+      ['Мостовая в лепестках между алебрихе и мариачи', 'Бруківка в пелюстках між алебріхе та маріачі', 'Marigold-strewn cobblestone square'],
+      ['Свечи праздничной мексиканской площади', 'Свічки святкової мексиканської площі', 'Candlelit fiesta flagstones']
+    ),
+  },
+  {
+    id: 'greek_olympus',
+    icon: '🏛️',
+    name: { ru: 'Древняя Греция · Гора Олимп', uk: 'Стародавня Греція · Гора Олімп', en: 'Ancient Greece Mount Olympus' },
+    fontFamily: "'Playfair Display', 'Lora', Georgia, serif",
+    canvasFontFamily: '"Playfair Display", Georgia, serif',
+    balanceWeight: 900,
+    letterSpacing: '0.02em',
+    plates: ['greek_olympus_myth'],
+    moodBias: ['luminous', 'golden', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Лазурное небо Олимпа над мраморным акрополем в облаках', 'Лазурове небо Олімпу над мармуровим акрополем у хмарах', 'Mediterranean azure sky above Mount Olympus marble citadel'],
+      ['Золотистые облака над дорическим храмом слева', 'Золотисті хмари над доричним храмом зліва', 'Golden sunlit clouds above left Doric temple'],
+      ['Облачные вершины над мраморной перголой справа', 'Хмарні вершини над мармуровою перголою справа', 'Golden clouds above right marble colonnade'],
+      ['Сияющая мраморная Сокровищница Афины с драхмами и лавровыми венками', 'Сяюча мармурова Скарбниця Афіни з драхмами та лавровими вінками', 'Radiant marble-and-gold Treasury Vault of Athena with drachmas & laurels'],
+      ['Площадь с крылатым Пегасом, греческим мастером и совой Афины', 'Площа з крилатим Пегасом, грецьким майстром і совою Афіни', 'Marble agora with winged Pegasus, artisan & Athena’s golden owl'],
+      ['Белоснежный дорический храм-вилла с виноградными лозами', 'Білосніжний доричний храм-вілла з виноградними лозами', 'Sunlit white-and-gold Doric marble temple villa'],
+      ['Воздушная мраморная терраса-кофейня над облаками', 'Повітряна мармурова тераса-кав’ярня над хмарами', 'Cloudside marble colonnade espresso & nectar pergola'],
+      ['Мраморная лавка с оливками, виноградом, инжиром, мёдом и питой', 'Мармурова ятка з оливками, виноградом, інжиром, медом і пітою', 'Marble amphora stall with olives, grapes, figs, honey & pita'],
+      ['Золочёная древнегреческая колесница с крылатыми колёсами', 'Позолочена давньогрецька колісниця з крилатими колесами', 'Gilded Ancient Greek chariot with winged wheels'],
+      ['Светлый мраморный пол агоры рядом с Пегасом', 'Світла мармурова підлога агори поруч із Пегасом', 'Sunlit marble agora pavement beside Pegasus'],
+      ['Край облачной террасы Олимпа', 'Край хмарної тераси Олімпу', 'Cloud-rimmed Mount Olympus terrace']
+    ),
+  },
+  {
+    id: 'venetian_masquerade',
+    icon: '🎭',
+    name: { ru: 'Венецианский Маскарад', uk: 'Венеційський Маскарад', en: 'Venetian Carnival Masquerade' },
+    fontFamily: "'Philosopher', 'Lora', Georgia, serif",
+    canvasFontFamily: '"Philosopher", Georgia, serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['venetian_masquerade_ball'],
+    moodBias: ['golden', 'velvet', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Розово-золотое закатное небо над Гранд-каналом', 'Рожево-золоте вечірнє небо над Гранд-каналом', 'Rose-gold Venetian sunset sky over the Grand Canal'],
+      ['Тёплые облака над венецианскими палаццо слева', 'Теплі хмари над венеційськими палаццо зліва', 'Sunset clouds above pastel palazzos on left'],
+      ['Золотые купола собора Святого Марка справа', 'Золоті куполи собору Святого Марка справа', 'Venetian basilica domes glowing at sunset on right'],
+      ['Открытый бархатный ларец Дожа с золотыми дукатами и жемчугом', 'Відкрита оксамитова скринька Дожа із золотими дукатами та перлами', 'Open crimson-velvet Venetian Doge Treasury Coffer with ducats & pearls'],
+      ['Набережная с парой в карнавальных масках, котом в маске и голубем', 'Набережна з парою в карнавальних масках, котом у масці та голубом', 'Quay with masked revelers, masked tuxedo cat & white dove'],
+      ['Пастельные готические венецианские палаццо у канала', 'Пастельні готичні венеційські палаццо біля каналу', 'Pastel Venetian Gothic palazzos along the canal'],
+      ['Бархатная терраса Caffè & Gelateria с латунными фонарями', 'Оксамитова тераса Caffè & Gelateria з латунними ліхтарями', 'Ornate Venetian Piazza espresso & gelato terrace'],
+      ['Лодка-прилавок с лимонами Амальфи, инжиром, сыром и выпечкой', 'Човен-прилавок із лимонами Амальфі, інжиром, сиром і випічкою', 'Wooden canal produce barge with lemons, figs, pastries & cheese'],
+      ['Чёрно-золотая венецианская гондола с алыми бархатными креслами', 'Чорно-золота венеційська гондола з багряними оксамитовими кріслами', 'Ornate black-and-gold Venetian gondola on emerald water'],
+      ['Каменная набережная с котом в золотой маске', 'Кам’яна набережна з котом у золотій масці', 'Stone canal promenade with masked tuxedo cat'],
+      ['Край мраморной пристани Гранд-канала', 'Край мармурової пристані Гранд-каналу', 'Grand Canal marble quay edge']
     ),
   },
   {
@@ -1900,6 +2072,12 @@ export interface DeckWorldEntry {
 }
 
 const SHARED_WORLD_ENTRIES: DeckWorldEntry[] = [
+  { id: 'rnd_vintage_circus', plateKey: 'vintage_circus_carnival', baseStyleId: 'vintage_circus', icon: '🎪', name: { ru: 'Винтажный Цирк Шапито', uk: 'Вінтажний Цирк Шапіто', en: 'Vintage 1920s Circus' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 900, letterSpacing: '0.02em', moodId: 'golden' },
+  { id: 'rnd_moroccan_bazaar', plateKey: 'moroccan_spice_bazaar', baseStyleId: 'moroccan_bazaar', icon: '🕌', name: { ru: 'Марокканский Базар', uk: 'Марокканський Базар', en: 'Moroccan Spice Bazaar' }, fontFamily: "'Philosopher', Georgia, serif", canvasFontFamily: '"Philosopher", Georgia, serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'golden' },
+  { id: 'rnd_swiss_clockwork', plateKey: 'swiss_cuckoo_clockwork', baseStyleId: 'swiss_clockwork', icon: '🕰️', name: { ru: 'Швейцарские Часы', uk: 'Швейцарський Годинник', en: 'Cuckoo-Clock Diorama' }, fontFamily: "'Balsamiq Sans', 'Rubik', sans-serif", canvasFontFamily: '"Balsamiq Sans", sans-serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_dia_de_muertos', plateKey: 'dia_de_muertos_fiesta', baseStyleId: 'dia_de_muertos', icon: '🎸', name: { ru: 'Мексиканская Фиеста', uk: 'Мексиканська Фієста', en: 'Mexican Marigold Fiesta' }, fontFamily: "'Comfortaa', 'Rubik', sans-serif", canvasFontFamily: '"Comfortaa", sans-serif', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'twilight' },
+  { id: 'rnd_greek_olympus', plateKey: 'greek_olympus_myth', baseStyleId: 'greek_olympus', icon: '🏛️', name: { ru: 'Древняя Греция · Олимп', uk: 'Стародавня Греція · Олімп', en: 'Ancient Greece Olympus' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 900, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_venetian_masquerade', plateKey: 'venetian_masquerade_ball', baseStyleId: 'venetian_masquerade', icon: '🎭', name: { ru: 'Венецианский Маскарад', uk: 'Венеційський Маскарад', en: 'Venetian Masquerade' }, fontFamily: "'Philosopher', Georgia, serif", canvasFontFamily: '"Philosopher", Georgia, serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'golden' },
   { id: 'rnd_lego_bricks', plateKey: 'lego_brick_city', baseStyleId: 'lego_bricks', icon: '🧱', name: { ru: 'Город из Конструктора', uk: 'Місто з Конструктора', en: 'Toy-Brick City' }, fontFamily: "'Balsamiq Sans', 'Rubik', sans-serif", canvasFontFamily: '"Balsamiq Sans", sans-serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'luminous' },
   { id: 'rnd_ancient_egypt', plateKey: 'ancient_egypt_nile', baseStyleId: 'ancient_egypt', icon: '🏺', name: { ru: 'Древний Египет', uk: 'Стародавній Єгипет', en: 'Ancient Egypt Nile' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 900, letterSpacing: '0.02em', moodId: 'golden' },
   { id: 'rnd_russian_palekh', plateKey: 'russian_palekh_fairytale', baseStyleId: 'russian_palekh', icon: '🔥', name: { ru: 'Русская Сказка · Палех', uk: 'Казковий Палех', en: 'Palekh Lacquer Fairytale' }, fontFamily: "'Philosopher', Georgia, serif", canvasFontFamily: '"Philosopher", Georgia, serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'velvet' },
@@ -1921,9 +2099,7 @@ const SHARED_WORLD_ENTRIES: DeckWorldEntry[] = [
   { id: 'rnd_comics', plateKey: 'comics_superheroes', baseStyleId: 'comics', icon: '🦸', name: { ru: 'Комиксы · Супергерои', uk: 'Комікси · Супергерої', en: 'Superhero Comics' }, fontFamily: "'Balsamiq Sans', 'Rubik', sans-serif", canvasFontFamily: '"Balsamiq Sans", sans-serif', balanceWeight: 800, letterSpacing: '0.03em', moodId: 'luminous' },
   { id: 'rnd_wonka', plateKey: 'wonka_factory', baseStyleId: 'wonka', icon: '🍫', name: { ru: 'Фабрика Вилли Вонки', uk: 'Фабрика Віллі Вонки', en: 'Willy Wonka Factory' }, fontFamily: "'Comfortaa', 'Rubik', sans-serif", canvasFontFamily: '"Comfortaa", sans-serif', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'luminous' },
   { id: 'rnd_disco_80s', plateKey: 'disco_80s', baseStyleId: 'disco_80s', icon: '🪩', name: { ru: '80-е Диско', uk: '80-ті Диско', en: '80s Disco' }, fontFamily: "'Russo One', 'Rubik', sans-serif", canvasFontFamily: '"Russo One", sans-serif', balanceWeight: 800, letterSpacing: '0.03em', moodId: 'luminous' },
-  { id: 'rnd_cyberpunk', plateKey: 'cyberpunk_neon', baseStyleId: 'cyberpunk', icon: '🌆', name: { ru: 'Киберпанк 2099', uk: 'Кіберпанк 2099', en: 'Cyberpunk 2099' }, fontFamily: "'JetBrains Mono', monospace", canvasFontFamily: '"JetBrains Mono", monospace', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'cinema' },
   { id: 'rnd_amalfi_yacht', plateKey: 'amalfi_yacht', baseStyleId: 'amalfi_marina', icon: '⛵', name: { ru: 'Бухта Амальфи · Яхта', uk: 'Бухта Амальфі · Яхта', en: 'Amalfi Marina Yacht' }, fontFamily: "'Philosopher', Georgia, serif", canvasFontFamily: '"Philosopher", Georgia, serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'luminous' },
-  { id: 'rnd_chaplin_30s', plateKey: 'chaplin_30s', baseStyleId: 'chaplin_30s', icon: '🎩', name: { ru: '30-е · Чарли Чаплин', uk: '30-ті · Чарлі Чаплін', en: '1930s Charlie Chaplin B&W' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 900, letterSpacing: '0.02em', moodId: 'monochrome', lockMood: true },
   { id: 'rnd_pixar_village', plateKey: 'pixar_village', baseStyleId: 'pixar', icon: '🦊', name: { ru: 'Pixar · Деревня', uk: 'Pixar · Село', en: 'Pixar Village' }, fontFamily: "'Balsamiq Sans', sans-serif", canvasFontFamily: '"Balsamiq Sans", sans-serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'golden' },
   { id: 'rnd_feudal_japan', plateKey: 'feudal_japan', baseStyleId: 'feudal_japan', icon: '⛩️', name: { ru: 'Феодальная Япония', uk: 'Феодальна Японія', en: 'Feudal Japan' }, fontFamily: "'Philosopher', Georgia, serif", canvasFontFamily: '"Philosopher", Georgia, serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'velvet' },
   { id: 'rnd_aztec', plateKey: 'aztec_temple', baseStyleId: 'aztec', icon: '🗿', name: { ru: 'Империя Ацтеков', uk: 'Імперія Ацтеків', en: 'Aztec Empire' }, fontFamily: "'Russo One', sans-serif", canvasFontFamily: '"Russo One", sans-serif', balanceWeight: 700, letterSpacing: '0.03em', moodId: 'golden' },
@@ -2164,9 +2340,19 @@ export function buildArtSceneModel(
 
   const netUAH = incomeUAH - expenseUAH;
 
-  const [balX, balY] = resolveAnchorCoord(plateAnchors.balance, flipX);
-  const [incX, incY] = resolveAnchorCoord(plateAnchors.income, flipX);
-  const [expX, expY] = resolveAnchorCoord(plateAnchors.expense, flipX);
+  // Align Balance cleanly centered-high (bound near its upper sky/crown object without drifting off-center)
+  // and align Income symmetrically on the LEFT and Expenses symmetrically on the RIGHT on the same visual band.
+  const [rawBalX, rawBalY] = resolveAnchorCoord(plateAnchors.balance, flipX);
+  const balX = Math.max(47.5, Math.min(52.5, rawBalX));
+  const balY = Math.max(11.8, Math.min(13.8, rawBalY));
+  const triadRowY = Math.max(
+    27.4,
+    Math.min(29.2, Math.round(((plateAnchors.income[1] + plateAnchors.expense[1]) / 2 + 4.5) * 10) / 10)
+  );
+  const incX = 22.5;
+  const incY = triadRowY;
+  const expX = 77.5;
+  const expY = triadRowY;
 
   const hotspots: ArtSceneHotspot[] = [
     {
@@ -2225,7 +2411,8 @@ export function buildArtSceneModel(
     const slotKey = incomeSlots[idx];
     const { emoji, label } = resolveSmartCategoryLabel(catId, data.txs, lang, rates);
     const sharePct = incomeUAH > 0 ? Math.round((data.amountUAH / incomeUAH) * 100) : 0;
-    const [xPct, yPct] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
+    const [xPct, rawCatY] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
+    const yPct = Math.max(39.5, rawCatY);
     const inkColor = palette.incomeCategoryInk || palette.slotInks[slotKey];
 
     hotspots.push({
@@ -2287,7 +2474,8 @@ export function buildArtSceneModel(
     if (!assigned) return;
     const { emoji, label } = resolveSmartCategoryLabel(assigned.catId, assigned.txs, lang, rates);
     const sharePct = expenseUAH > 0 ? Math.round((assigned.amountUAH / expenseUAH) * 100) : 0;
-    const [xPct, yPct] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
+    const [xPct, rawCatY] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
+    const yPct = Math.max(39.5, rawCatY);
     const inkColor = palette.slotInks[slotKey];
 
     hotspots.push({
@@ -2456,7 +2644,7 @@ export function resolveHotspotCollisions(
     const box = estimateHotspotBoxPct(spot);
     const [cx, cy] = clampToStage(spot.xPct, spot.yPct, box);
     const priorityWeight =
-      spot.kind === 'balance' ? 0.22 : spot.kind === 'income' || spot.kind === 'expense' ? 0.42 : 0.65;
+      spot.kind === 'balance' ? 0.04 : spot.kind === 'income' || spot.kind === 'expense' ? 0.06 : 1.0;
     return {
       spot,
       box,
@@ -2487,14 +2675,8 @@ export function resolveHotspotCollisions(
         if (overlapX > 0 && overlapY > 0) {
           maxViolation = Math.max(maxViolation, Math.min(overlapX, overlapY));
           if (exTop === 0) {
-            // Top date corner: push down or sideways away from corner
-            if (n.spot.kind === 'balance' && exLeft === 0 && n.x + halfW < 92) {
-              n.x += Math.min(overlapX + 0.6, 6);
-            } else if (n.spot.kind === 'balance' && exRight === 100 && n.x - halfW > 8) {
-              n.x -= Math.min(overlapX + 0.6, 6);
-            } else {
-              n.y += overlapY + 0.6;
-            }
+            // Top date corner: always nudge downward to preserve horizontal centering of Balance
+            n.y += overlapY + 0.6;
           } else {
             // Bottom corner exclusion: push up or inward
             if (overlapY <= overlapX * 1.3) {

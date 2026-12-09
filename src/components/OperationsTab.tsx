@@ -74,10 +74,10 @@ export const OperationsTab = React.memo(function OperationsTab({
 
   const visible = useMemo(() => {
     const byType = transactions.filter((tx) => (filter === 'all' ? true : tx.type === filter));
-    const bySearch = searchQuery.trim()
-      ? filterTransactionsBySearch(byType, searchQuery, lang, displayCurrency, rates)
-      : byType;
-    return bySearch.sort(
+    if (searchQuery.trim()) {
+      return filterTransactionsBySearch(byType, searchQuery, lang, displayCurrency, rates);
+    }
+    return [...byType].sort(
       (a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)
     );
   }, [transactions, filter, searchQuery, lang, displayCurrency, rates]);
@@ -419,12 +419,12 @@ export const OperationsTab = React.memo(function OperationsTab({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               isVoiceListening
-                ? pickLang(lang, 'Listening...', 'Говорите запрос...', 'Говоріть запит...')
+                ? pickLang(lang, 'Listening... describe it in your own words', 'Говорите своими словами...', 'Говоріть своїми словами...')
                 : pickLang(
                     lang,
-                    'Search comments, categories, amounts...',
-                    'Поиск: комментарий, категория, сумма...',
-                    'Пошук: коментар, категорія, сума...'
+                    'Search or speak: "spent on car", "around 500"...',
+                    'Поиск или голосом: «на машину», «около 2000»...',
+                    'Пошук або голосом: «на авто», «близько 2000»...'
                   )
             }
             aria-label={pickLang(lang, 'Search transactions', 'Поиск по операциям', 'Пошук по операціях')}

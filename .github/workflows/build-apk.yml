@@ -63,7 +63,7 @@ jobs:
           fi
 
           cd android_shell
-          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0' url_launcher
+          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0' url_launcher 'local_auth:^2.3.0'
 
           # Bump versionCode monotonically on every CI run so Android updates the APK in place without reinstalling
           BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
@@ -83,15 +83,14 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil || python3 -m pip install --user --break-system-packages -q Pillow
           fi
 
-          # Generate Android launcher icons (standard + round + adaptive) directly from the exact attached NeuroMint logo
+          # Generate 100% transparent Android launcher icons directly from the exact attached NeuroMint brain emblem (zero black square edges)
           python3 - <<'PY'
-          import os
+          import os, shutil
           from PIL import Image
 
           candidates = [
               "../public/assets/neuromint-logo-attached.png",
               "../public/app-icon.png",
-              "../public/assets/neuromint-logo-bg.jpg",
           ]
           icon_src = next((p for p in candidates if os.path.exists(p)), None)
           if icon_src:
@@ -112,45 +111,50 @@ jobs:
                   "mipmap-xxxhdpi": 192,
               }
               res_dir = "android/app/src/main/res"
+              # Remove any default adaptive-icon black/white box wrapper so Android renders the pure transparent brain contour cleanly
+              anydpi_dir = os.path.join(res_dir, "mipmap-anydpi-v26")
+              if os.path.isdir(anydpi_dir):
+                  shutil.rmtree(anydpi_dir)
+
               for folder, size in densities.items():
                   out_dir = os.path.join(res_dir, folder)
                   os.makedirs(out_dir, exist_ok=True)
-                  legacy = Image.new("RGBA", (size, size), (4, 13, 22, 255))
-                  inner_sz = max(1, int(round(size * 0.84)))
+                  transparent = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+                  inner_sz = max(1, int(round(size * 0.96)))
                   pad = (size - inner_sz) // 2
                   resized = img.resize((inner_sz, inner_sz), resampling)
-                  legacy.paste(resized, (pad, pad), resized)
-                  legacy.save(os.path.join(out_dir, "ic_launcher.png"))
-                  legacy.save(os.path.join(out_dir, "ic_launcher_round.png"))
+                  transparent.paste(resized, (pad, pad), resized)
+                  transparent.save(os.path.join(out_dir, "ic_launcher.png"))
+                  transparent.save(os.path.join(out_dir, "ic_launcher_round.png"))
 
-              # Adaptive icon foreground (432x432 transparent canvas with centered emblem) + #040D16 background layer
-              fg_canvas = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-              fg_inner = img.resize((300, 300), resampling)
-              fg_canvas.paste(fg_inner, (66, 66), fg_inner)
-              drawable_dir = os.path.join(res_dir, "drawable")
-              os.makedirs(drawable_dir, exist_ok=True)
-              fg_canvas.save(os.path.join(drawable_dir, "ic_launcher_foreground.png"))
-
-              anydpi_dir = os.path.join(res_dir, "mipmap-anydpi-v26")
-              os.makedirs(anydpi_dir, exist_ok=True)
-              adaptive_xml = '''<?xml version="1.0" encoding="utf-8"?>
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@color/ic_launcher_background"/>
-              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
-          </adaptive-icon>
-          '''
-              with open(os.path.join(anydpi_dir, "ic_launcher.xml"), "w", encoding="utf-8") as f:
-                  f.write(adaptive_xml)
-              with open(os.path.join(anydpi_dir, "ic_launcher_round.xml"), "w", encoding="utf-8") as f:
-                  f.write(adaptive_xml)
-
-              values_dir = os.path.join(res_dir, "values")
-              os.makedirs(values_dir, exist_ok=True)
-              with open(os.path.join(values_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
-                  f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#040D16</color>\n</resources>\n')
-              print("Generated Android APK launcher icons from", icon_src)
+              print("Generated pure transparent Android APK launcher icons from", icon_src)
           else:
               print("Warning: launcher logo source not found; keeping default launcher icon")
+          PY
+
+          # Patch MainActivity to extend FlutterFragmentActivity (required by Android BiometricPrompt / local_auth)
+          python3 - <<'PY'
+          import os
+          for root, _, files in os.walk("android/app/src/main"):
+              for fn in files:
+                  if fn == "MainActivity.kt":
+                      p = os.path.join(root, fn)
+                      with open(p, "r", encoding="utf-8") as f:
+                          src = f.read()
+                      src = src.replace("io.flutter.embedding.android.FlutterActivity", "io.flutter.embedding.android.FlutterFragmentActivity")
+                      src = src.replace(": FlutterActivity()", ": FlutterFragmentActivity()")
+                      with open(p, "w", encoding="utf-8") as f:
+                          f.write(src)
+                      print("Patched MainActivity.kt -> FlutterFragmentActivity:", p)
+                  elif fn == "MainActivity.java":
+                      p = os.path.join(root, fn)
+                      with open(p, "r", encoding="utf-8") as f:
+                          src = f.read()
+                      src = src.replace("io.flutter.embedding.android.FlutterActivity", "io.flutter.embedding.android.FlutterFragmentActivity")
+                      src = src.replace("extends FlutterActivity", "extends FlutterFragmentActivity")
+                      with open(p, "w", encoding="utf-8") as f:
+                          f.write(src)
+                      print("Patched MainActivity.java -> FlutterFragmentActivity:", p)
           PY
 
           # Patch Android compileSdk to 37, disable release lint, configure persistent release signing, and enable fast-install packaging & R8 shrinking
@@ -279,6 +283,8 @@ jobs:
               '<uses-permission android:name="android.permission.INTERNET"/>',
               '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
               '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>',
+              '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>',
+              '<uses-permission android:name="android.permission.USE_FINGERPRINT"/>',
           ]
           inject = "\n    ".join(p for p in perms if p not in xml)
           if inject:

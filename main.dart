@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -131,6 +132,7 @@ class NeuroMintWebViewScreen extends StatefulWidget {
 
 class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
   final _LocalWebServer _localServer = _LocalWebServer();
+  final LocalAuthentication _localAuth = LocalAuthentication();
   WebViewController? _controller;
   bool _isLoading = true;
   bool _hideSplashMounted = false;
@@ -156,6 +158,86 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         setState(() => _hideSplashMounted = true);
       }
     });
+  }
+
+  Future<void> _handleNativeBiometric(String rawMessage) async {
+    final controller = _controller;
+    if (controller == null) return;
+    String reqId = '';
+    try {
+      final dynamic decoded = jsonDecode(rawMessage);
+      if (decoded is! Map<String, dynamic>) return;
+      reqId = (decoded['id'] as String?) ?? '';
+      final String action = (decoded['action'] as String?) ?? 'authenticate';
+      final String reason = (decoded['reason'] as String?)?.trim().isNotEmpty == true
+          ? (decoded['reason'] as String).trim()
+          : 'Подтвердите вход отпечатком пальца';
+
+      if (action == 'check') {
+        final bool canCheck = await _localAuth.canCheckBiometrics;
+        final bool isSupported = await _localAuth.isDeviceSupported();
+        final String payload = jsonEncode(<String, dynamic>{
+          'ok': true,
+          'available': canCheck || isSupported,
+        });
+        await controller.runJavaScript(
+          'window.__nmBioResolve && window.__nmBioResolve(${jsonEncode(reqId)}, $payload);',
+        );
+        return;
+      }
+
+      final bool canCheck = await _localAuth.canCheckBiometrics;
+      final bool isSupported = await _localAuth.isDeviceSupported();
+      if (!canCheck && !isSupported) {
+        final String payload = jsonEncode(<String, dynamic>{
+          'ok': false,
+          'reason': 'unsupported',
+        });
+        await controller.runJavaScript(
+          'window.__nmBioResolve && window.__nmBioResolve(${jsonEncode(reqId)}, $payload);',
+        );
+        return;
+      }
+
+      final bool authenticated = await _localAuth.authenticate(
+        localizedReason: reason,
+        options: const AuthenticationOptions(
+          biometricOnly: false,
+          stickyAuth: true,
+          useErrorDialogs: true,
+        ),
+      );
+
+      final String payload = jsonEncode(<String, dynamic>{
+        'ok': authenticated,
+        'reason': authenticated ? 'ok' : 'cancelled',
+      });
+      await controller.runJavaScript(
+        'window.__nmBioResolve && window.__nmBioResolve(${jsonEncode(reqId)}, $payload);',
+      );
+    } on PlatformException catch (err) {
+      final String code = err.code.toLowerCase();
+      final String reason = (code.contains('notavailable') ||
+              code.contains('notenrolled') ||
+              code.contains('passcodenotset'))
+          ? 'unsupported'
+          : (code.contains('cancel') ? 'cancelled' : 'error');
+      final String payload = jsonEncode(<String, dynamic>{
+        'ok': false,
+        'reason': reason,
+      });
+      await controller.runJavaScript(
+        'window.__nmBioResolve && window.__nmBioResolve(${jsonEncode(reqId)}, $payload);',
+      );
+    } catch (_) {
+      final String payload = jsonEncode(<String, dynamic>{
+        'ok': false,
+        'reason': 'error',
+      });
+      await controller.runJavaScript(
+        'window.__nmBioResolve && window.__nmBioResolve(${jsonEncode(reqId)}, $payload);',
+      );
+    }
   }
 
   Future<void> _handleNativeJsonExport(String rawMessage) async {
@@ -224,6 +306,12 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         },
       )
       ..addJavaScriptChannel(
+        'NeuroMintBiometric',
+        onMessageReceived: (JavaScriptMessage msg) {
+          _handleNativeBiometric(msg.message);
+        },
+      )
+      ..addJavaScriptChannel(
         'NeuroMintOpenUrl',
         onMessageReceived: (JavaScriptMessage msg) async {
           final String raw = msg.message.trim();
@@ -254,6 +342,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
             }
           },
           onPageFinished: (_) {
+            _controller?.runJavaScript('window.__nmNativeBiometric = true;');
             // Safety fallback in case React ready signal is delayed
             _readyFallbackTimer?.cancel();
             _readyFallbackTimer = Timer(const Duration(milliseconds: 1100), _dismissNativeSplash);

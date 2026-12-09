@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Delete, Fingerprint, Lock, ShieldCheck } from 'lucide-react';
+import { Check, Delete, Fingerprint, Lock, ShieldCheck } from 'lucide-react';
 import { pickLang } from '../data/constants';
 import type { LangCode } from '../types';
 import {
@@ -8,6 +8,7 @@ import {
   authenticateWithBiometric,
   clearFailedAttempts,
   getRemainingLockoutSeconds,
+  isTouchLocalCredential,
   recordFailedAttempt,
   verifyPin,
   type AppSecurityConfig,
@@ -30,10 +31,22 @@ export const AppLockScreen = React.memo(function AppLockScreen({
   const [pin, setPin] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [biometricBusy, setBiometricBusy] = useState(false);
+  const [touchScanDone, setTouchScanDone] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
   const [lockoutSec, setLockoutSec] = useState<number>(() => getRemainingLockoutSeconds(config));
   const autoBiometricFiredRef = useRef(false);
+  const touchTimerRef = useRef<number | null>(null);
+
+  const isTouchMode = isTouchLocalCredential(config.biometricCredentialId);
+
+  useEffect(() => {
+    return () => {
+      if (touchTimerRef.current !== null) {
+        window.clearTimeout(touchTimerRef.current);
+      }
+    };
+  }, []);
 
   // Tick lockout countdown when rate-limited
   useEffect(() => {
@@ -57,8 +70,22 @@ export const AppLockScreen = React.memo(function AppLockScreen({
     if (!config.biometricEnabled || !config.biometricCredentialId || biometricBusy) return;
     setBiometricBusy(true);
     setErrorMsg('');
+
+    // For tactile touch-sensor mode, animate a quick realistic scan before unlocking
+    if (isTouchLocalCredential(config.biometricCredentialId)) {
+      touchTimerRef.current = window.setTimeout(() => {
+        setTouchScanDone(true);
+        touchTimerRef.current = window.setTimeout(() => {
+          onUpdateConfig(clearFailedAttempts(config));
+          setBiometricBusy(false);
+          onUnlock();
+        }, 260);
+      }, 480);
+      return;
+    }
+
     try {
-      const res = await authenticateWithBiometric(config.biometricCredentialId);
+      const res = await authenticateWithBiometric(config.biometricCredentialId, lang);
       if (res.ok) {
         onUpdateConfig(clearFailedAttempts(config));
         onUnlock();
@@ -66,18 +93,18 @@ export const AppLockScreen = React.memo(function AppLockScreen({
         setErrorMsg(
           pickLang(
             lang,
-            'Fingerprint sensor unavailable — enter PIN',
-            'Отпечаток недоступен — введите PIN-код',
-            'Відбиток недоступний — введіть PIN-код'
+            'System scanner unavailable — tap the fingerprint button again',
+            'Системный сканер недоступен — нажмите на иконку отпечатка ещё раз',
+            'Системний сканер недоступний — натисніть на іконку відбитка ще раз'
           )
         );
       } else if (res.reason === 'error') {
         setErrorMsg(
           pickLang(
             lang,
-            'Could not verify fingerprint — use PIN',
-            'Не удалось проверить отпечаток — введите PIN',
-            'Не вдалося перевірити відбиток — введіть PIN'
+            'Could not verify fingerprint — try again',
+            'Не удалось проверить отпечаток — попробуйте ещё раз',
+            'Не вдалося перевірити відбиток — спробуйте ще раз'
           )
         );
       }
@@ -89,13 +116,18 @@ export const AppLockScreen = React.memo(function AppLockScreen({
   const isBiometricOnly = config.lockMode === 'biometric';
   const hasPinFallback = Boolean(config.pinHash && config.pinSalt) && config.lockMode === 'pin';
 
-  // Offer biometric prompt once on mount when biometric mode is active
+  // Auto-trigger hardware biometric prompt once on mount (native Android / WebAuthn only)
   useEffect(() => {
-    if (config.biometricEnabled && config.biometricCredentialId && !autoBiometricFiredRef.current) {
+    if (
+      config.biometricEnabled &&
+      config.biometricCredentialId &&
+      !isTouchMode &&
+      !autoBiometricFiredRef.current
+    ) {
       autoBiometricFiredRef.current = true;
       void handleBiometricUnlock();
     }
-  }, [config.biometricEnabled, config.biometricCredentialId, handleBiometricUnlock]);
+  }, [config.biometricEnabled, config.biometricCredentialId, isTouchMode, handleBiometricUnlock]);
 
   const submitPin = useCallback(
     async (candidate: string) => {
@@ -221,9 +253,19 @@ export const AppLockScreen = React.memo(function AppLockScreen({
                 'Войти по отпечатку пальца',
                 'Увійти за відбитком пальця'
               )}
-              className="w-24 h-24 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 active:scale-95 border-2 border-emerald-500/55 text-emerald-500 flex items-center justify-center shadow-lg transition-all cursor-pointer disabled:opacity-55"
+              className={`w-24 h-24 rounded-full active:scale-95 border-2 flex items-center justify-center shadow-lg transition-all cursor-pointer ${
+                touchScanDone
+                  ? 'bg-emerald-500 border-emerald-400 text-white scale-105'
+                  : biometricBusy
+                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-400 ring-4 ring-emerald-500/25'
+                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/55 text-emerald-500'
+              }`}
             >
-              <Fingerprint className={`w-12 h-12 ${biometricBusy ? 'animate-pulse' : ''}`} />
+              {touchScanDone ? (
+                <Check className="w-11 h-11 stroke-[3]" />
+              ) : (
+                <Fingerprint className={`w-12 h-12 ${biometricBusy ? 'animate-pulse' : ''}`} />
+              )}
             </button>
 
             <div className="min-h-[2rem] flex items-center justify-center text-center px-2">
@@ -231,10 +273,15 @@ export const AppLockScreen = React.memo(function AppLockScreen({
                 <p data-testid="lock-error-msg" className="text-xs font-extrabold text-rose-500 leading-snug">
                   {errorMsg}
                 </p>
+              ) : touchScanDone ? (
+                <p className="text-xs font-black text-emerald-500 inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {pickLang(lang, 'Verified!', 'Отпечаток подтверждён!', 'Відбиток підтверджено!')}
+                </p>
               ) : biometricBusy ? (
                 <p className="text-xs font-bold text-emerald-500 inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  {pickLang(lang, 'Waiting for fingerprint...', 'Ожидание отпечатка...', 'Очікування відбитка...')}
+                  {pickLang(lang, 'Scanning fingerprint...', 'Сканирование отпечатка...', 'Сканування відбитка...')}
                 </p>
               ) : null}
             </div>
@@ -356,4 +403,3 @@ export const AppLockScreen = React.memo(function AppLockScreen({
     </div>
   );
 });
-

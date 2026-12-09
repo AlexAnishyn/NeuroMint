@@ -137,5 +137,29 @@ describe('appSecurity', () => {
     assert.equal(off.enabled, false);
     assert.equal(shouldLockOnStartup(off), false);
   });
+
+  it('supports touch-local biometric credentials cleanly when hardware WebAuthn is unavailable', async () => {
+    const {
+      authenticateWithBiometric,
+      createTouchLocalCredentialId,
+      isTouchLocalCredential,
+      detectBiometricProvider,
+    } = await import('./appSecurity');
+
+    const credId = createTouchLocalCredentialId();
+    assert.equal(isTouchLocalCredential(credId), true);
+    assert.equal(isTouchLocalCredential('webauthn-raw-id'), false);
+
+    const cfg = activateBiometricSecurity(createDefaultSecurityConfig(), credId);
+    assert.equal(cfg.lockMode, 'biometric');
+    assert.equal(shouldLockOnStartup(cfg), true);
+
+    const authRes = await authenticateWithBiometric(credId, 'ru');
+    assert.equal(authRes.ok, true);
+
+    const provider = await detectBiometricProvider();
+    assert.equal(provider, 'touch');
+  });
 });
+
 

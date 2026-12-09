@@ -14,7 +14,7 @@ const TXS: Transaction[] = [
     amountUAH: 45000,
     type: 'income',
     category: '💼 Зарплата',
-    date: '2026-12-01',
+    date: '2026-12-01', // Tuesday (start of month)
   },
   {
     id: '2',
@@ -24,7 +24,7 @@ const TXS: Transaction[] = [
     amountUAH: 14000,
     type: 'expense',
     category: '🏠 Жильё',
-    date: '2026-12-02',
+    date: '2026-12-05', // Saturday (weekend, start of month)
   },
   {
     id: '3',
@@ -34,7 +34,7 @@ const TXS: Transaction[] = [
     amountUAH: 450,
     type: 'expense',
     category: '☕ Кафе',
-    date: '2026-12-03',
+    date: '2026-12-12', // Saturday (weekend, mid month)
   },
   {
     id: '4',
@@ -44,7 +44,7 @@ const TXS: Transaction[] = [
     amountUAH: 5200,
     type: 'expense',
     category: '🛒 Продукты',
-    date: '2026-12-04',
+    date: '2026-12-15', // Tuesday (mid month)
   },
   {
     id: '5',
@@ -54,7 +54,7 @@ const TXS: Transaction[] = [
     amountUAH: 2100,
     type: 'expense',
     category: '🚗 Транспорт',
-    date: '2026-12-05',
+    date: '2026-12-22', // Tuesday (end of month)
   },
   {
     id: '6',
@@ -64,7 +64,7 @@ const TXS: Transaction[] = [
     amountUAH: 206,
     type: 'expense',
     category: '🎬 Развлечения',
-    date: '2026-12-06',
+    date: '2026-12-26', // Saturday (weekend, end of month)
   },
 ];
 
@@ -75,48 +75,125 @@ describe('operationsSearch', () => {
   });
 
   it('matches comments with partial strings, inflections, and typos', () => {
-    // Partial stem
-    const fuel = filterTransactionsBySearch(TXS, 'бенз', 'ru', 'UAH', RATES);
-    assert.deepEqual(fuel.map((t) => t.id), ['5']);
-
-    // Typo tolerance ("капуччино" -> "капучино", "супермаркит" -> "супермаркет")
-    const coffee = filterTransactionsBySearch(TXS, 'капуччино', 'ru', 'UAH', RATES);
-    assert.deepEqual(coffee.map((t) => t.id), ['3']);
-
-    const market = filterTransactionsBySearch(TXS, 'супермаркит', 'ru', 'UAH', RATES);
-    assert.deepEqual(market.map((t) => t.id), ['4']);
-
-    // Inflection ("квартиру" -> "квартиры", "жилье" -> "жильё")
-    const rent = filterTransactionsBySearch(TXS, 'квартиру', 'ru', 'UAH', RATES);
-    assert.deepEqual(rent.map((t) => t.id), ['2']);
-
-    const housing = filterTransactionsBySearch(TXS, 'жилье', 'ru', 'UAH', RATES);
-    assert.deepEqual(housing.map((t) => t.id), ['2']);
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, 'бенз', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['5']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, 'капуччино', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['3']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, 'супермаркит', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['4']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, 'квартиру', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['2']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, 'жилье', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['2']
+    );
   });
 
   it('matches localized categories, amounts, currencies, and comparison filters', () => {
-    // Category search in English even when UI is Russian
-    const cafeEn = filterTransactionsBySearch(TXS, 'cafe', 'ru', 'UAH', RATES);
-    assert.deepEqual(cafeEn.map((t) => t.id), ['3']);
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, 'cafe', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['3']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, '14 000', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['2']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, '>10000', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['1', '2']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, 'транспорт 2100', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['5']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, 'usd', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['6']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(TXS, '15.12', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['4']
+    );
+  });
 
-    // Amount search with space separator ("14 000")
-    const amt = filterTransactionsBySearch(TXS, '14 000', 'ru', 'UAH', RATES);
-    assert.deepEqual(amt.map((t) => t.id), ['2']);
+  it('understands vague descriptive voice queries (concepts, filler words, approximate amounts, largest/smallest, time cues)', () => {
+    // Conversational vague query for car/fuel without saying "бензин" or "ОККО"
+    const carQuery = filterTransactionsBySearch(
+      TXS,
+      'найди где я вроде тратил на машину',
+      'ru',
+      'UAH',
+      RATES
+    );
+    assert.deepEqual(carQuery.map((t) => t.id), ['5']);
 
-    // Comparison operator ">10000"
-    const big = filterTransactionsBySearch(TXS, '>10000', 'ru', 'UAH', RATES);
-    assert.deepEqual(big.map((t) => t.id), ['1', '2']);
+    // Vague food/eating out query
+    const eatQuery = filterTransactionsBySearch(
+      TXS,
+      'покажи что-то вкусное поесть примерно 500',
+      'ru',
+      'UAH',
+      RATES
+    );
+    assert.deepEqual(eatQuery.map((t) => t.id), ['3']);
 
-    // Multi-token combined query (category + amount)
-    const combo = filterTransactionsBySearch(TXS, 'транспорт 2100', 'ru', 'UAH', RATES);
-    assert.deepEqual(combo.map((t) => t.id), ['5']);
+    // Approximate spoken number ("около двух тысяч" -> matches 2100)
+    const approxQuery = filterTransactionsBySearch(
+      TXS,
+      'кажется около двух тысяч',
+      'ru',
+      'UAH',
+      RATES
+    );
+    assert.deepEqual(approxQuery.map((t) => t.id), ['5']);
 
-    // Currency code search
-    const usd = filterTransactionsBySearch(TXS, 'usd', 'ru', 'UAH', RATES);
-    assert.deepEqual(usd.map((t) => t.id), ['6']);
+    // Largest expense intent ("куда ушли самые большие деньги" / "самый большой расход")
+    const biggestExpense = filterTransactionsBySearch(
+      TXS,
+      'самый большой расход',
+      'ru',
+      'UAH',
+      RATES
+    );
+    assert.equal(biggestExpense[0]?.id, '2');
+    assert.ok(biggestExpense.every((t) => t.type === 'expense'));
 
-    // Date search (DD.MM)
-    const byDate = filterTransactionsBySearch(TXS, '04.12', 'ru', 'UAH', RATES);
-    assert.deepEqual(byDate.map((t) => t.id), ['4']);
+    // Spoken range + income intent ("сколько я заработал")
+    const incomeIntent = filterTransactionsBySearch(
+      TXS,
+      'покажи сколько я заработал',
+      'ru',
+      'UAH',
+      RATES
+    );
+    assert.deepEqual(incomeIntent.map((t) => t.id), ['1']);
+
+    // Part of month + concept ("в конце месяца на дорогу")
+    const endOfMonthCar = filterTransactionsBySearch(
+      TXS,
+      'в конце месяца на дорогу',
+      'ru',
+      'UAH',
+      RATES
+    );
+    assert.deepEqual(endOfMonthCar.map((t) => t.id), ['5']);
+
+    // Weekend expenses ("траты на выходных")
+    const weekendExpenses = filterTransactionsBySearch(
+      TXS,
+      'траты на выходных',
+      'ru',
+      'UAH',
+      RATES
+    );
+    assert.deepEqual(weekendExpenses.map((t) => t.id), ['2', '3', '6']);
   });
 });
