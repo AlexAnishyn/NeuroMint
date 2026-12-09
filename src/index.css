@@ -673,6 +673,11 @@ html.high-zoom-layout .btn-action-voice {
   overflow: hidden;
   touch-action: none;
   user-select: none;
+  contain: layout paint;
+}
+#creature-canvas {
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 /* Surfaces & Inputs */

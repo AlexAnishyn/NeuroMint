@@ -3,7 +3,19 @@ import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from
 import { formatMoney, txAmountUAH } from './currency';
 
 export type ArtPlateKey =
-  // 17 Shared Radically Distinct Worlds (every single one has visible living creatures!)
+  // 29 Shared Radically Distinct Worlds (every single one has visible living creatures!)
+  | 'lego_brick_city'
+  | 'ancient_egypt_nile'
+  | 'russian_palekh_fairytale'
+  | 'floating_sky_bathhouse'
+  | 'art_nouveau_botanical'
+  | 'miniature_bug_kingdom'
+  | 'arctic_polar_harbor'
+  | 'wild_west_frontier'
+  | 'retro_mars_1960s'
+  | 'stained_glass_kingdom'
+  | 'knitted_wool_village'
+  | 'caribbean_pirate_cove'
   | 'starwars_citadel'
   | 'pixel_rpg_16bit'
   | 'underwater_atlantis'
@@ -36,6 +48,18 @@ export type ArtPlateKey =
   | 'real_coast_riviera';
 
 export const ART_PLATE_URLS: Record<ArtPlateKey, string> = {
+  lego_brick_city: '/assets/art/lego_brick_city.jpg',
+  ancient_egypt_nile: '/assets/art/ancient_egypt_nile.jpg',
+  russian_palekh_fairytale: '/assets/art/russian_palekh_fairytale.jpg',
+  floating_sky_bathhouse: '/assets/art/floating_sky_bathhouse.jpg',
+  art_nouveau_botanical: '/assets/art/art_nouveau_botanical.jpg',
+  miniature_bug_kingdom: '/assets/art/miniature_bug_kingdom.jpg',
+  arctic_polar_harbor: '/assets/art/arctic_polar_harbor.jpg',
+  wild_west_frontier: '/assets/art/wild_west_frontier.jpg',
+  retro_mars_1960s: '/assets/art/retro_mars_1960s.jpg',
+  stained_glass_kingdom: '/assets/art/stained_glass_kingdom.jpg',
+  knitted_wool_village: '/assets/art/knitted_wool_village.jpg',
+  caribbean_pirate_cove: '/assets/art/caribbean_pirate_cove.jpg',
   starwars_citadel: '/assets/art/starwars_citadel.jpg',
   pixel_rpg_16bit: '/assets/art/pixel_rpg_16bit.jpg',
   underwater_atlantis: '/assets/art/underwater_atlantis.jpg',
@@ -68,6 +92,18 @@ export const ART_PLATE_URLS: Record<ArtPlateKey, string> = {
 };
 
 export type BaseThematicStyleId =
+  | 'lego_bricks'
+  | 'ancient_egypt'
+  | 'russian_palekh'
+  | 'sky_bathhouse'
+  | 'art_nouveau'
+  | 'bug_kingdom'
+  | 'arctic_polar'
+  | 'wild_west'
+  | 'retro_mars'
+  | 'stained_glass'
+  | 'knitted_wool'
+  | 'pirate_cove'
   | 'starwars'
   | 'pixel_rpg'
   | 'atlantis'
@@ -272,11 +308,191 @@ export const ART_MOOD_GRADES: ArtMoodGrade[] = [
 ];
 
 /**
- * Visually verified, character-safe, object-bound anchor coordinates for ALL 29 living-creature plates.
+ * Visually verified, character-safe, object-bound anchor coordinates for ALL 41 living-creature plates.
  * Every plate has >= 1 visible living creature (never overlapped on faces!) and distinct scene objects.
  */
 export const PLATE_ANCHORS: Record<ArtPlateKey, PlateAnchors> = {
-  // ---- Shared Radically Distinct Worlds (17) ----
+  // ---- Shared Radically Distinct Worlds (29) ----
+  lego_brick_city: {
+    dateCorner: 'top-left',
+    creatures: ['smiling yellow brick banker in top hat', 'brick barista', 'waving citizen minifigure', 'red-vest minifigure', 'blocky Dalmatian dog', 'red-and-green brick parrot'],
+    balance: [58, 8],
+    income: [40, 18],
+    expense: [80, 17],
+    salary: [81, 52], // Open silver-and-gold toy-brick Bank Vault overflowing with gold brick ingots & coin studs
+    incomeExtra: [53, 33],
+    housing: [21, 25], // Red-and-white modular plastic-brick townhouse
+    cafe: [26, 44], // Teal-and-yellow striped toy-brick espresso kiosk roof cleanly above smiling barista
+    groceries: [79, 80], // Rainbow-awning brick market stall with apples, carrots, croissants & banana
+    transport: [26, 80], // Sleek blue-and-yellow toy-brick convertible car
+    extraCenter: [52, 74],
+    extraBottom: [50, 93],
+  },
+  ancient_egypt_nile: {
+    dateCorner: 'top-left',
+    creatures: ['soaring golden Horus falcon', 'smiling ancient Egyptian Queen', 'jackal-headed Anubis', 'sacred black Bastet cat', 'decorated desert camel', 'Nile merchant'],
+    balance: [54, 14],
+    income: [22, 16],
+    expense: [80, 17],
+    salary: [81, 47], // Open glowing Pharaoh Golden Treasury Chamber with gold ingots, turquoise scarabs & amphorae
+    incomeExtra: [54, 34],
+    housing: [32, 31], // Sandstone-and-lapis lotus-column Egyptian temple palace
+    cafe: [19, 46], // Crimson-and-gold linen Nile oasis lounge veranda with brass coffee pots & hibiscus cups
+    groceries: [76, 80], // Woven baskets of pomegranates, figs, dates, flatbreads & honey jars
+    transport: [26, 80], // Ornate gilded Pharaoh chariot & white-sailed Nile felucca
+    extraCenter: [54, 79],
+    extraBottom: [47, 94],
+  },
+  russian_palekh_fairytale: {
+    dateCorner: 'top-left',
+    creatures: ['glowing Firebird (Жар-птица)', 'smiling maiden in red sarafan & kokoshnik', 'folk Bear in brocade waistcoat', 'clever red Fox', 'talking silver Wolf'],
+    balance: [52, 9],
+    income: [24, 21],
+    expense: [78, 21],
+    salary: [79, 55], // Open Boyar gold-filigree Treasure Chest overflowing with gold coins, pearls & ingots
+    incomeExtra: [52, 36],
+    housing: [23, 35], // Ornate carved golden-wood Russian Terem palace with onion domes
+    cafe: [20, 54], // Painted folk tea porch with golden Samovar, steaming teacups & bubliki
+    groceries: [78, 80], // Painted folk feast table with red apples, honey pot, braided pie & rowan berries
+    transport: [25, 80], // Magical painted vermilion-and-gold Troika sleigh
+    extraCenter: [50, 74],
+    extraBottom: [49, 92],
+  },
+  floating_sky_bathhouse: {
+    dateCorner: 'top-left',
+    creatures: ['giant smiling Cloud Cat Spirit in lotus-leaf hat', 'three glowing white pebble-sprites', 'anime aviator girl in red scarf', 'straw-hat duck spirit', 'teahouse guests'],
+    balance: [54, 9],
+    income: [24, 21],
+    expense: [78, 21],
+    salary: [80, 54], // Open vermilion-and-gold Spirit Shrine Treasure Chest with gold koban coins, bars & star crystal
+    incomeExtra: [54, 38],
+    housing: [25, 34], // Multi-story red-tiled wooden Sky-Bathhouse on floating emerald cloud island
+    cafe: [20, 51], // Wooden sky-balcony veranda roof & glowing paper lanterns cleanly above seated guests
+    groceries: [79, 80], // Wooden sky-market cart with steaming buns, peaches, strawberries & bento boxes
+    transport: [25, 80], // Bright-red vintage sky-biplane on wooden cloud-dock
+    extraCenter: [51, 74],
+    extraBottom: [50, 92],
+  },
+  art_nouveau_botanical: {
+    dateCorner: 'top-left',
+    creatures: ['smiling Art Nouveau Muse', 'iridescent fanning Peacock', 'sleek white Russian Borzoi hound', 'golden swallows'],
+    balance: [50, 9],
+    income: [24, 21],
+    expense: [78, 21],
+    salary: [80, 48], // Lavish Gustav-Klimt gilded Gold-Leaf Mosaic Treasury Archway
+    incomeExtra: [49, 36],
+    housing: [24, 34], // Sinuous Belle Époque cream limestone & wrought-iron conservatory villa
+    cafe: [20, 53], // Curved peacock-green wrought-iron espresso gazebo with stained-glass lamps
+    groceries: [78, 80], // Ornate gilded wrought-iron table with figs, pears, grapes & croissants
+    transport: [26, 80], // Emerald-and-brass 1900s Belle Époque touring motorcar
+    extraCenter: [50, 76],
+    extraBottom: [50, 92],
+  },
+  miniature_bug_kingdom: {
+    dateCorner: 'top-left',
+    creatures: ['shimmering turquoise Dragonfly', 'fuzzy golden Bumblebee with pollen baskets', 'emerald Beetle in acorn cap', 'red-spotted Ladybug with leaf satchel', 'crowned green Tree Frog'],
+    balance: [52, 9],
+    income: [24, 21],
+    expense: [78, 21],
+    salary: [80, 51], // Open Golden-Honeycomb & Amber-Crystal Tree-Root Treasury Vault
+    incomeExtra: [49, 38],
+    housing: [24, 34], // Giant red-spotted Toadstool Mushroom Cottage with acorn windows
+    cafe: [20, 52], // Carved walnut-shell Dewdrop Nectar Cafe with buttercup teacups
+    groceries: [78, 80], // Mossy acorn-cap table with giant raspberries, blackberries, sunflower seeds & honey
+    transport: [23, 80], // Green-leaf Sailboat with white petal sail & hazelnut carriage
+    extraCenter: [50, 75],
+    extraBottom: [49, 92],
+  },
+  arctic_polar_harbor: {
+    dateCorner: 'top-left',
+    creatures: ['smiling white polar bear in striped scarf', 'three emperor penguins', 'two fluffy husky sled dogs'],
+    balance: [54, 7],
+    income: [46, 20],
+    expense: [81, 18],
+    salary: [81, 41], // Open brass-bound Polar Expedition Treasure Chest with gold bars & ice sapphires
+    incomeExtra: [52, 30],
+    housing: [21, 21], // Bright vermilion-red wooden Scandinavian polar expedition lodges
+    cafe: [21, 43], // Glowing snow-block igloo hot-chocolate & cinnamon-bun cafe
+    groceries: [78, 80], // Snowy harbor stall with fresh salmon, arctic berries, sourdough & cheese
+    transport: [25, 79], // Bright-orange steel Arctic Icebreaker Research Ship
+    extraCenter: [50, 73],
+    extraBottom: [50, 93],
+  },
+  wild_west_frontier: {
+    dateCorner: 'top-left',
+    creatures: ['smiling cowboy sheriff', 'cheerful cowgirl', 'chestnut mustang horse', 'mischievous raccoon', 'roadrunner bird', 'saloon patrons'],
+    balance: [53, 8],
+    income: [22, 14],
+    expense: [79, 22],
+    salary: [81, 56], // Open iron Gold-Rush Frontier Bank Vault overflowing with stacked gold bars & gold sacks
+    incomeExtra: [54, 33],
+    housing: [35, 24], // Two-story weathered timber Western frontier hotel & sheriff building
+    cafe: [19, 44], // Wooden Wild West saloon veranda & lanterns cleanly above seated patrons
+    groceries: [78, 80], // Frontier wooden general-store counter with apples, loaves, honey jars & bean sacks
+    transport: [24, 83], // Gleaming black-and-crimson 1880s American Steam Locomotive
+    extraCenter: [49, 73],
+    extraBottom: [49, 93],
+  },
+  retro_mars_1960s: {
+    dateCorner: 'top-left',
+    creatures: ['1960s bubble-helmet astronaut', 'two friendly green Martians with antennae', 'chrome retro robot dog'],
+    balance: [50, 7],
+    income: [22, 16],
+    expense: [79, 20],
+    salary: [81, 51], // Golden Atomic Gold-Mint Dome Vault with open circular airlock & floating atomic coins
+    incomeExtra: [54, 38],
+    housing: [35, 29], // Mid-century curved boomerang-roofed glass Martian villa
+    cafe: [20, 51], // Pastel-turquoise 1960s atomic space-diner counter with milkshakes
+    groceries: [79, 80], // Glass hydroponic Martian produce stand with star-fruits, space-berries & oranges
+    transport: [25, 83], // Turquoise-and-chrome 1960s flying-saucer bubble hover-car
+    extraCenter: [49, 84],
+    extraBottom: [49, 93],
+  },
+  stained_glass_kingdom: {
+    dateCorner: 'top-left',
+    creatures: ['pearlescent stained-glass unicorn', 'ruby-winged fairy princess', 'emerald griffin', 'golden-lute troubadour'],
+    balance: [49, 10],
+    income: [22, 19],
+    expense: [79, 23],
+    salary: [81, 54], // Open golden-amber stained-glass Royal Treasury Chest with crowns & gold bars
+    incomeExtra: [54, 38],
+    housing: [31, 35], // Jewel-toned stained-glass cathedral fairytale castle
+    cafe: [20, 62], // Warm amber-and-ruby stained-glass tavern archway with golden goblets
+    groceries: [79, 80], // Vibrant stained-glass orchard fruit & bread stall
+    transport: [25, 84], // Ornate sapphire-and-gold stained-glass royal coach carriage
+    extraCenter: [52, 87],
+    extraBottom: [50, 94],
+  },
+  knitted_wool_village: {
+    dateCorner: 'top-left',
+    creatures: ['fluffy crocheted woolly sheep', 'ginger knitted tabby kitten', 'needle-felted hedgehog in red scarf', 'two button-eyed yarn villagers'],
+    balance: [50, 8],
+    income: [22, 15],
+    expense: [79, 19],
+    salary: [81, 57], // Open chunky golden-yarn Treasure Basket Vault with gleaming gold button coins & gold thread bars
+    incomeExtra: [52, 32],
+    housing: [27, 30], // Chunky cable-knit cream-and-terracotta wool cottage
+    cafe: [19, 50], // Crocheted mint-green yarn coffee kiosk with knitted mug & wool steam
+    groceries: [78, 80], // Woven yarn market basket with crocheted strawberries, oranges & golden croissants
+    transport: [26, 73], // Chunky knitted red-and-cream double-decker bus on turquoise yarn bridge
+    extraCenter: [49, 80],
+    extraBottom: [49, 93],
+  },
+  caribbean_pirate_cove: {
+    dateCorner: 'top-left',
+    creatures: ['smiling pirate captain', 'scarlet macaw parrot', 'banana-holding capuchin monkey', 'scruffy ship terrier dog', 'soaring seagulls'],
+    balance: [52, 7],
+    income: [54, 22],
+    expense: [80, 19],
+    salary: [81, 53], // Massive lantern-lit Pirate Treasure Cave overflowing with gold doubloons, bars & emeralds
+    incomeExtra: [51, 35],
+    housing: [28, 20], // Cliffside weathered wooden pirate lookout fortress
+    cafe: [19, 46], // Palm-thatch beachside pirate tavern pier with steaming mugs
+    groceries: [79, 80], // Dockside tropical cart with golden pineapples, green coconuts, mangoes & loaves
+    transport: [25, 78], // Grand classic wooden Pirate Galleon sailing ship in emerald cove
+    extraCenter: [49, 84],
+    extraBottom: [49, 93],
+  },
   pixel_rpg_16bit: {
     dateCorner: 'top-left',
     creatures: ['chibi silver pixel knight', 'two smiling blue slimes', 'pixel wizard cat', 'baby red pixel dragon'],
@@ -811,6 +1027,306 @@ const DEFAULT_HINTS = (
 });
 
 export const ART_STYLE_DEFINITIONS: ArtStyleDefinition[] = [
+  {
+    id: 'lego_bricks',
+    icon: '🧱',
+    name: { ru: 'Город из Конструктора', uk: 'Місто з Конструктора', en: 'Toy-Brick Miniature City' },
+    fontFamily: "'Balsamiq Sans', 'Rubik', sans-serif",
+    canvasFontFamily: '"Balsamiq Sans", sans-serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['lego_brick_city'],
+    moodBias: ['luminous', 'editorial', 'golden'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Ярко-голубое небо с кубическими облаками', 'Яскраво-блакитне небо з кубічними хмарами', 'Bright sky with white toy-brick clouds'],
+      ['Белые облака из деталей слева', 'Білі хмари з деталей зліва', 'White plastic brick clouds'],
+      ['Облако над зелёными кубик-деревьями', 'Хмара над зеленими кубік-деревами', 'Brick cloud above blocky trees'],
+      ['Открытый сейф банка из кубиков с золотыми слитками и монетами', 'Відкритий сейф банку з кубиків із золотими злитками та монетами', 'Open toy-brick Bank Vault overflowing with gold ingots & coin studs'],
+      ['Площадь с попугаем, банкиром и далматинцем', 'Площа з папугою, банкіром і далматинцем', 'Brick plaza with parrot, top-hat banker & Dalmatian'],
+      ['Красно-белый двухэтажный дом из кубиков', 'Червоно-білий двоповерховий будинок із кубиків', 'Red-and-white modular toy-brick townhouse'],
+      ['Бирюзово-жёлтый кофейный киоск с бариста', 'Бірюзово-жовтий кавовий кіоск із бариста', 'Teal-and-yellow striped brick coffee kiosk'],
+      ['Радужный прилавок с яблоками, морковкой, круассаном и бананом', 'Веселковий прилавок із яблуками, морквою, круасаном і бананом', 'Rainbow-awning brick market stall with produce & pastries'],
+      ['Сине-жёлтый кабриолет из конструктора', 'Синьо-жовтий кабріолет із конструктора', 'Blue-and-yellow toy-brick convertible car'],
+      ['Серая пластина площади рядом с далматинцем', 'Сіра пластина площі поруч із далматинцем', 'Studded gray brick town square'],
+      ['Улица из пластиковых пластин', 'Вулиця з пластикових пластин', 'Toy-brick city avenue']
+    ),
+  },
+  {
+    id: 'ancient_egypt',
+    icon: '🏺',
+    name: { ru: 'Древний Египет · Храм Нила', uk: 'Стародавній Єгипет · Храм Нілу', en: 'Ancient Egypt Nile Temple' },
+    fontFamily: "'Playfair Display', 'Lora', Georgia, serif",
+    canvasFontFamily: '"Playfair Display", Georgia, serif',
+    balanceWeight: 900,
+    letterSpacing: '0.02em',
+    plates: ['ancient_egypt_nile'],
+    moodBias: ['golden', 'velvet', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Золотое закатное небо под парящим соколом Гора', 'Золоте вечірнє небо під соколом Гора', 'Golden Nile sunset sky beneath soaring Horus falcon'],
+      ['Пилоны песчаникового храма слева', 'Пілони пісковикового храму зліва', 'Sandstone temple pylons on left'],
+      ['Великие пирамиды и Сфинкс на горизонте', 'Великі піраміди та Сфінкс на горизонті', 'Great Pyramids & Sphinx on desert ridge'],
+      ['Открытая Золотая Сокровищница Фараона со слитками и скарабеями', 'Відкрита Золота Скарбниця Фараона зі злитками й скарабеями', 'Open Pharaoh Golden Treasury Chamber with gold ingots & turquoise scarabs'],
+      ['Двор храма с царицей, Анубисом, кошкой Бастет и верблюдом', 'Двір храму з царицею, Анубісом, кішкою Бастет і верблюдом', 'Temple courtyard with Queen, Anubis, Bastet cat & camel'],
+      ['Величественный храм с лотосовыми колоннами', 'Величний храм із лотосовими колонами', 'Sandstone-and-lapis lotus-column Egyptian temple'],
+      ['Шатёр-оазис с медными кофейниками и напитками из гибискуса', 'Намет-оаза з мідними кавниками та напоями з гібіскусу', 'Crimson-and-gold Nile oasis lounge canopy'],
+      ['Корзины с гранатами, инжиром, финиками, лепёшками и мёдом', 'Кошики з гранатами, інжиром, фініками, коржами та медом', 'Woven baskets of pomegranates, figs, dates, flatbread & honey'],
+      ['Позолоченная колесница фараона и лодка-фелука на Ниле', 'Позолочена колісниця фараона та човен-фелука на Нілі', 'Gilded Pharaoh chariot & white-sailed Nile felucca'],
+      ['Солнечные плиты набережной Нила', 'Сонячні плити набережної Нілу', 'Sunlit limestone Nile promenade'],
+      ['Песчаниковая пристань у реки', 'Пісковикова пристань біля річки', 'Sandstone riverfront flagstones']
+    ),
+  },
+  {
+    id: 'russian_palekh',
+    icon: '🔥',
+    name: { ru: 'Русская Сказка · Палех', uk: 'Казковий Палех · Жар-птиця', en: 'Russian Palekh Lacquer Fairytale' },
+    fontFamily: "'Philosopher', Georgia, serif",
+    canvasFontFamily: '"Philosopher", Georgia, serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['russian_palekh_fairytale'],
+    moodBias: ['velvet', 'golden', 'twilight'],
+    palettes: PALETTES_NOCTURNE,
+    objectHints: DEFAULT_HINTS(
+      ['Звёздное лаковое небо рядом с Жар-птицей', 'Зоряне лакове небо поруч із Жар-птицею', 'Starry black-lacquer sky beside glowing Firebird'],
+      ['Золотые купола и звёздная роспись', 'Золоті куполи та зоряний розпис', 'Golden onion domes & starry filigree'],
+      ['Огненный хвост Жар-птицы справа', 'Вогняний хвіст Жар-птиці справа', 'Radiant tail feathers of the Firebird'],
+      ['Открытый боярский сундук со слитками, золотыми монетами и жемчугом', 'Відкрита боярська скриня зі злитками, золотими монетами та перлами', 'Open Boyar gold-filigree Treasure Chest with coins, pearls & ingots'],
+      ['Сказочная поляна с красавицей, медведем, лисой и волком', 'Казкова галявина з красунею, ведмедем, лисицею та вовком', 'Fairytale glade with maiden, folk Bear, Fox & Wolf'],
+      ['Резной расписной деревянный терем с золотыми куполами', 'Різьблений розписний дерев’яний терем із золотими куполами', 'Carved wooden Russian Terem palace with onion domes'],
+      ['Расписное крылечко с золотым самоваром и баранками', 'Розписний ґаночок із золотим самоваром і бубликами', 'Painted folk tea porch with golden Samovar & bubliki'],
+      ['Праздничный стол с яблоками, мёдом, пирогом и рябиной', 'Святковий стіл із яблуками, медом, пирогом і горобиною', 'Folk feast table with red apples, honey, braided pie & rowan berries'],
+      ['Расписные ало-золотые сказочные сани', 'Розписні багряно-золоті казкові сани', 'Vermilion-and-gold painted fairytale Troika sleigh'],
+      ['Цветочная поляна между лисой и волком', 'Квіткова галявина між лисицею та вовком', 'Wildflower meadow between Fox & Wolf'],
+      ['Узорчатый звёздный санный след', 'Візерунчастий зоряний санний слід', 'Starlit golden sleigh ribbon']
+    ),
+  },
+  {
+    id: 'sky_bathhouse',
+    icon: '☁️',
+    name: { ru: 'Небесная Купальня · Аниме', uk: 'Небесна Купальня · Аніме', en: 'Floating Sky-Bathhouse Anime' },
+    fontFamily: "'Comfortaa', 'Rubik', sans-serif",
+    canvasFontFamily: '"Comfortaa", sans-serif',
+    balanceWeight: 800,
+    letterSpacing: '0.02em',
+    plates: ['floating_sky_bathhouse'],
+    moodBias: ['luminous', 'golden', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Лазурное аниме-небо над парящим островом', 'Лазурове аніме-небо над летючим островом', 'Cerulean anime sky above floating cloud island'],
+      ['Птицы и облачный горизонт', 'Птахи та хмарний горизонт', 'Soaring sky birds & cumulus horizon'],
+      ['Пышные акварельные облака справа', 'Пишні акварельні хмари справа', 'Billowing watercolor cumulus clouds'],
+      ['Открытый ало-золотой сундук духов с кобанами, слитками и звёздным кристаллом', 'Відкрита багряно-золота скриня духів із кобанами, злитками та зоряним кристалом', 'Open Spirit Shrine Chest with gold koban coins, bars & star crystal'],
+      ['Облачная долина с Котом-духом, лесными духами, лётчицей и уткой', 'Хмарна долина з Котом-духом, лісовими духами, льотчицею та качкою', 'Cloud meadow with Cloud Cat Spirit, pebble-sprites, aviator girl & duck'],
+      ['Многоярусная деревянная Небесная Купальня на парящей скале', 'Багатоярусна дерев’яна Небесна Купальня на летючій скелі', 'Multi-story red-tiled Sky-Bathhouse on floating island'],
+      ['Деревянная веранда с бумажными фонариками, матчей и панкейками', 'Дерев’яна веранда з паперовими ліхтариками, матчею та панкейками', 'Lantern-lit wooden sky-balcony matcha & pancake veranda'],
+      ['Тележка с паровыми булочками, персиками, клубникой и бенто', 'Візок із паровими булочками, персиками, полуницею та бенто', 'Sky-market cart with steamed buns, peaches, strawberries & bento'],
+      ['Ярко-красный небесный биплан на деревянном причале', 'Яскраво-червоний небесний біплан на дерев’яному причалі', 'Bright-red vintage sky-biplane on wooden cloud-dock'],
+      ['Каменная тропинка на облачном лугу', 'Кам’яна стежка на хмарному лузі', 'Mossy cobblestone garden path'],
+      ['Воздушный причал в облаках', 'Повітряний причал у хмарах', 'Floating cloud-dock planks']
+    ),
+  },
+  {
+    id: 'art_nouveau',
+    icon: '🦚',
+    name: { ru: 'Модерн · Ар-Нуво и Золото', uk: 'Модерн · Ар-Нуво та Золото', en: 'Art Nouveau Gilded Botanical' },
+    fontFamily: "'Playfair Display', 'Lora', Georgia, serif",
+    canvasFontFamily: '"Playfair Display", Georgia, serif',
+    balanceWeight: 900,
+    letterSpacing: '0.02em',
+    plates: ['art_nouveau_botanical'],
+    moodBias: ['golden', 'editorial', 'velvet'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Золотая орнаментальная арка-нимб в стиле Мухи', 'Золота орнаментальна арка-німб у стилі Мухи', 'Gilded Art Nouveau ornamental sun-halo arch'],
+      ['Кремовый небосвод внутри золотой арки', 'Кремове небо всередині золотої арки', 'Ivory botanical arch sky'],
+      ['Золотые ласточки в орнаменте справа', 'Золоті ластівки в орнаменті справа', 'Golden swallows in Art Nouveau arch'],
+      ['Золотая мозаичная арка-сокровищница в стиле Климта', 'Золота мозаїчна арка-скарбниця у стилі Клімта', 'Gustav-Klimt gilded Gold-Leaf Mosaic Treasury Archway'],
+      ['Сад модерна с Музой, павлином и русской борзой', 'Сад модерну з Музою, павичем і російським хортами', 'Art Nouveau garden with Muse, fanning Peacock & white Borzoi'],
+      ['Оранжерея и вилла Прекрасной эпохи с лилиями', 'Оранжерея та вілла Прекрасної епохи з ліліями', 'Belle Époque glass-and-limestone conservatory villa'],
+      ['Кованая бирюзовая беседка-кофейня с витражными лампами', 'Кована бірюзова альтанка-кав’ярня з вітражними лампами', 'Curved peacock-green wrought-iron espresso gazebo'],
+      ['Кованый столик с инжиром, грушами, виноградом и круассанами', 'Кований столик з інжиром, грушами, виноградом і круасанами', 'Gilded market table with figs, pears, grapes & croissants'],
+      ['Изумрудно-латунный ретро-автомобиль 1900-х годов', 'Смарагдово-латунний ретро-автомобіль 1900-х років', 'Emerald-and-brass 1900s Belle Époque touring motorcar'],
+      ['Мозаичный подиум у ног павлина и борзой', 'Мозаїчний подіум біля павича та хорта', 'Ornamental mosaic courtyard floor'],
+      ['Золотая рамка плаката Ар-Нуво', 'Золота рамка плаката Ар-Нуво', 'Gilded Art Nouveau poster border']
+    ),
+  },
+  {
+    id: 'bug_kingdom',
+    icon: '🐞',
+    name: { ru: 'Макро-Мир Жучков и Грибов', uk: 'Макро-Світ Жучків і Грибів', en: 'Miniature Macro Bug Kingdom' },
+    fontFamily: "'Comfortaa', 'Rubik', sans-serif",
+    canvasFontFamily: '"Comfortaa", sans-serif',
+    balanceWeight: 800,
+    letterSpacing: '0.02em',
+    plates: ['miniature_bug_kingdom'],
+    moodBias: ['luminous', 'golden', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Солнечное макро-боке с пушинками одуванчика', 'Сонячне макро-боке з пушинками кульбаби', 'Sunlit golden bokeh forest canopy'],
+      ['Летящие семена одуванчика в лучах света', 'Летючі насінини кульбаби у променях світла', 'Floating dandelion seeds in sunbeams'],
+      ['Гигантские светящиеся шляпки лесных грибов', 'Гігантські сяючі шапки лісових грибів', 'Towering sunlit mushroom caps'],
+      ['Сияющий дупло-сейф с золотыми сотами и янтарными кристаллами', 'Сяючий дупло-сейф із золотими стільниками та бурштиновими кристалами', 'Glowing Golden-Honeycomb & Amber-Crystal Tree-Root Vault'],
+      ['Лесная тропка со стрекозой, шмелём, жуком, божьей коровкой и лягушонком', 'Лісова стежка зі бабкою, джмелем, жуком, сонечком і жабеням', 'Mossy path with dragonfly, bumblebee, beetle, ladybug & crowned frog'],
+      ['Уютный домик-мухомор с окошками из желудей', 'Затишний будиночок-мухомор із віконцями з жолудів', 'Red-spotted Toadstool Mushroom Cottage with acorn windows'],
+      ['Кофейня в скорлупе грецкого ореха с чашками-лютиками', 'Кав’ярня у шкаралупі волоського горіха з чашками-жовтцями', 'Carved walnut-shell Dewdrop Nectar Cafe with buttercup cups'],
+      ['Грибной столик с гигантской малиной, ежевикой, семечками и мёдом', 'Грибний столик із гігантською малиною, ожиною, насінням і медом', 'Mossy acorn-cap table with raspberries, blackberries, seeds & honey'],
+      ['Лодочка из зелёного листа с белым парусом-лепестком и ореховая карета', 'Човник із зеленого листка з білим вітрилом-пелюсткою та горіхова карета', 'Green-leaf sailboat with petal sail & hazelnut carriage'],
+      ['Мшистая дорожка из мелких камушков', 'Мохова доріжка з дрібних камінців', 'Mossy pebble woodland path'],
+      ['Прозрачный лесной ручей с каплями росы', 'Прозорий лісовий струмок із краплями роси', 'Crystal dewdrop forest stream']
+    ),
+  },
+  {
+    id: 'arctic_polar',
+    icon: '🐧',
+    name: { ru: 'Полярная Экспедиция', uk: 'Полярна Експедиція', en: 'Arctic Polar Expedition' },
+    fontFamily: "'Comfortaa', 'Rubik', sans-serif",
+    canvasFontFamily: '"Comfortaa", sans-serif',
+    balanceWeight: 800,
+    letterSpacing: '0.02em',
+    plates: ['arctic_polar_harbor'],
+    moodBias: ['luminous', 'editorial', 'golden'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Ясное морозное небо над ледниками', 'Ясне морозне небо над льодовиками', 'Crisp sunlit cobalt Arctic sky'],
+      ['Снежные пики за бухтой', 'Снігові піки за бухтою', 'Sunlit glacier ridge'],
+      ['Заснеженные горы справа', 'Засніжені гори справа', 'Glacier peaks on right'],
+      ['Открытый латунный сундук экспедиции со слитками и сапфирами', 'Відкрита латунна скриня експедиції зі злитками й сапфірами', 'Open brass Polar Expedition Chest with gold bars & sapphires'],
+      ['Льдина с белым медведем, пингвинами и хаски', 'Крижина з білим ведмедем, пінгвінами та хаскі', 'Ice floe with polar bear, penguins & huskies'],
+      ['Ярко-красные скандинавские домики полярников', 'Яскраво-червоні скандинавські будиночки полярників', 'Vermilion-red Scandinavian polar lodges'],
+      ['Снежное иглу-кафе с горячим какао и булочками', 'Снігове іглу-кафе з гарячим какао та булочками', 'Glowing snow-block igloo hot-chocolate cafe'],
+      ['Пристань со свежим лососем, ягодами, хлебом и сыром', 'Пристань зі свіжим лососем, ягодами, хлібом і сиром', 'Snowy harbor stall with salmon, berries, bread & cheese'],
+      ['Оранжевый полярный ледокол у причала', 'Помаранчевий полярний криголам біля причалу', 'Bright-orange steel Arctic Icebreaker Ship'],
+      ['Заснеженный причал с собаками хаски', 'Засніжений причал із собаками хаскі', 'Snowy pier with playful huskies'],
+      ['Ледяная бухта Арктики', 'Крижана бухта Арктики', 'Icy Arctic harbor']
+    ),
+  },
+  {
+    id: 'wild_west',
+    icon: '🤠',
+    name: { ru: 'Дикий Запад · Золотая Лихорадка', uk: 'Дикий Захід · Золота Лихоманка', en: 'Wild West Gold Rush' },
+    fontFamily: "'Russo One', 'Rubik', sans-serif",
+    canvasFontFamily: '"Russo One", sans-serif',
+    balanceWeight: 700,
+    letterSpacing: '0.03em',
+    plates: ['wild_west_frontier'],
+    moodBias: ['golden', 'velvet', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Золотое небо каньона Дикого Запада', 'Золоте небо каньйону Дикого Заходу', 'Golden-hour Wild West canyon sky'],
+      ['Красные скалы над городком', 'Червоні скелі над містечком', 'Red-rock canyon cliffs'],
+      ['Закат над пустынными кактусами', 'Захід над пустельними кактусами', 'Sunset over desert mesas & saguaro'],
+      ['Открытый стальной сейф банка с золотыми слитками и мешками золота', 'Відкритий сталевий сейф банку із золотими злитками та мішками золота', 'Open Gold-Rush Frontier Bank Vault with gold bars & sacks'],
+      ['Главная улица с шерифом, ковбойкой, мустангом и енотом', 'Головна вулиця з шерифом, ковбойкою, мустангом і єнотом', 'Frontier street with sheriff, cowgirl, mustang & raccoon'],
+      ['Двухэтажный деревянный отель и дом шерифа', 'Двоповерховий дерев’яний готель і будинок шерифа', 'Two-story timber frontier hotel & sheriff house'],
+      ['Веранда салуна с фонарями и кофейниками', 'Веранда салуна з ліхтарями та кавниками', 'Wild West saloon veranda with lanterns'],
+      ['Лавка фронтира с яблоками, хлебом, мёдом и бобами', 'Крамниця фронтиру з яблуками, хлібом, медом і бобами', 'Frontier general-store counter with apples, bread & honey'],
+      ['Дымящий красно-чёрный паровоз 1880-х', 'Димлячий червоно-чорний паровоз 1880-х', 'Classic 1880s American Steam Locomotive'],
+      ['Пыльная тропа с кукушкой-подорожником', 'Пилова стежка з дорожнім бігуном', 'Dusty frontier trail with roadrunner'],
+      ['Железная дорога каньона', 'Залізниця каньйону', 'Frontier iron railway tracks']
+    ),
+  },
+  {
+    id: 'retro_mars',
+    icon: '🛸',
+    name: { ru: 'Ретро-Марс 1960-х', uk: 'Ретро-Марс 1960-х', en: '1960s Retro-Futuristic Mars' },
+    fontFamily: "'JetBrains Mono', 'Rubik', monospace",
+    canvasFontFamily: '"JetBrains Mono", monospace',
+    balanceWeight: 800,
+    letterSpacing: '0.02em',
+    plates: ['retro_mars_1960s'],
+    moodBias: ['luminous', 'editorial', 'golden'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Мятное ретро-небо с Сатурном и серебряной ракетой', 'М’ятне ретро-небо із Сатурном і срібною ракетою', 'Pastel 1960s space sky with Saturn & finned rocket'],
+      ['Кольца Сатурна слева', 'Кільця Сатурна зліва', 'Ringed Saturn in pastel sky'],
+      ['Взлетающая ракета 60-х справа', 'Ракета 60-х, що злітає справа', 'Zooming 1960s silver rocket'],
+      ['Золотой Атомный Купол-Сейф со слитками и звёздными монетами', 'Золотий Атомний Купол-Сейф зі злитками й зоряними монетами', 'Atomic Gold-Mint Dome Vault with gold bars & star-coins'],
+      ['Площадь с космонавтом, зелёными марсианами и робо-псом', 'Площа з космонавтом, зеленими марсіанами та робо-псом', 'Martian plaza with astronaut, green Martians & robot dog'],
+      ['Стеклянная вилла-купол в стиле 60-х на красных скалах', 'Скляна вілла-купол у стилі 60-х на червоних скелях', 'Mid-century boomerang-roofed Martian glass dome villa'],
+      ['Бирюзовый космический дайнер с молочными коктейлями', 'Бірюзовий космічний дайнер із молочними коктейлями', '1960s turquoise atomic space-diner with milkshakes'],
+      ['Гидропонная витрина со звёздными фруктами и космическими ягодами', 'Гідропонна вітрина із зоряними фруктами та космічними ягодами', 'Hydroponic Martian stand with cosmic star-fruits & berries'],
+      ['Бирюзовая летающая тарелка-кабриолет на площадке', 'Бірюзова летюча тарілка-кабріолет на майданчику', '1960s turquoise bubble flying-saucer hover-car'],
+      ['Терракотовая площадь колонии', 'Теракотова площа колонії', 'Coral-red Martian colony plaza'],
+      ['Посадочная площадка Марса', 'Посадковий майданчик Марса', 'Martian landing pad']
+    ),
+  },
+  {
+    id: 'stained_glass',
+    icon: '🦄',
+    name: { ru: 'Витражное Королевство', uk: 'Вітражне Королівство', en: 'Cathedral Stained-Glass Kingdom' },
+    fontFamily: "'Playfair Display', 'Lora', Georgia, serif",
+    canvasFontFamily: '"Playfair Display", Georgia, serif',
+    balanceWeight: 900,
+    letterSpacing: '0.02em',
+    plates: ['stained_glass_kingdom'],
+    moodBias: ['luminous', 'velvet', 'cinema'],
+    palettes: PALETTES_NOCTURNE,
+    objectHints: DEFAULT_HINTS(
+      ['Сапфирово-золотые лучи витражного солнца', 'Сапфірово-золоті промені вітражного сонця', 'Sapphire-and-gold stained-glass sunbeams'],
+      ['Мозаичные облака слева', 'Мозаїчні хмари зліва', 'Stained-glass clouds on left'],
+      ['Золотые витражные лучи справа', 'Золоті вітражні промені справа', 'Glowing stained-glass clouds on right'],
+      ['Сияющий витражный сундук казны с коронами, рубинами и слитками', 'Сяюча вітражна скриня скарбниці з коронами, рубінами й злитками', 'Luminous stained-glass Royal Treasury Chest with crowns & gold bars'],
+      ['Дворик с единорогом, феей, грифоном и трубадуром', 'Дворик з єдинорогом, феєю, грифоном і трубадуром', 'Mosaic courtyard with unicorn, fairy princess, griffin & minstrel'],
+      ['Сказочный витражный замок-собор с розой-окном', 'Казковий вітражний замок-собор із розетою', 'Jewel-toned stained-glass cathedral castle'],
+      ['Янтарная арка таверны с золотыми кубками', 'Бурштинова арка таверни із золотими кубками', 'Amber stained-glass tavern archway with golden goblets'],
+      ['Витражная лавка с рубиновыми яблоками, виноградом и хлебом', 'Вітражна крамниця з рубіновими яблуками, виноградом і хлібом', 'Stained-glass orchard stall with ruby apples & grapes'],
+      ['Сапфирово-золотая королевская карета', 'Сапфірово-золота королівська карета', 'Sapphire-and-gold stained-glass royal coach'],
+      ['Мозаичная мостовая со сказочным грифоном', 'Мозаїчна бруківка з казковим грифоном', 'Mosaic courtyard cobblestones'],
+      ['Радужная витражная рама', 'Райдужна вітражна рама', 'Jewel-toned stained-glass border']
+    ),
+  },
+  {
+    id: 'knitted_wool',
+    icon: '🧶',
+    name: { ru: 'Вязаный Шерстяной Мир', uk: 'В’язаний Вовняний Світ', en: 'Knitted Wool Amigurumi World' },
+    fontFamily: "'Balsamiq Sans', 'Rubik', sans-serif",
+    canvasFontFamily: '"Balsamiq Sans", sans-serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['knitted_wool_village'],
+    moodBias: ['luminous', 'golden', 'editorial'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Валяное голубое небо с пушистыми облаками и солнцем из пряжи', 'Валяне блакитне небо з пухнастими хмарами й сонцем із пряжі', 'Felted blue wool sky with yarn sun & wool clouds'],
+      ['Тёплая вязаная крыша слева', 'Теплий в’язаний дах зліва', 'Terracotta knitted roof & cloud'],
+      ['Вязаное жёлтое солнце справа', 'В’язане жовте сонце справа', 'Stitched yellow yarn sun'],
+      ['Вязаная золотая корзина-сундук с золотыми пуговицами и катушками', 'В’язаний золотий кошик-скриня із золотими ґудзиками й котушками', 'Chunky golden-yarn Treasure Basket with metallic gold button coins'],
+      ['Поляна с овечкой, рыжим котёнком, ёжиком в шарфе и жителями', 'Галявина з овечкою, рудим кошеням, їжачком у шарфі й мешканцями', 'Woolly sheep, ginger kitten, felted hedgehog & yarn villagers'],
+      ['Уютный домик крупной вязки с дверцей-пуговицей', 'Затишний будиночок крупної в’язки з дверцятами-ґудзиком', 'Chunky cable-knit cream-and-terracotta wool cottage'],
+      ['Мятный вязаный кофейный киоск с пушистым паром', 'М’ятний в’язаний кавовий кіоск із пухнастою парою', 'Crocheted mint-green yarn coffee kiosk'],
+      ['Плетёная корзинка с вязаной клубникой, апельсинами и круассанами', 'Плетений кошик із в’язаною полуницею, апельсинами й круасанами', 'Woven yarn basket with crocheted strawberries, oranges & croissants'],
+      ['Красный вязаный двухэтажный автобус на мостике из пряжи', 'Червоний в’язаний двоповерховий автобус на містку з пряжі', 'Knitted scarlet-and-cream double-decker bus on yarn bridge'],
+      ['Каменная дорожка из пёстрой пряжи', 'Кам’яна доріжка зі строкатої пряжі', 'Braided yarn cobblestone path'],
+      ['Бирюзовая речка из мягкой шерсти', 'Бірюзова річка з м’якої вовни', 'Braided turquoise yarn river']
+    ),
+  },
+  {
+    id: 'pirate_cove',
+    icon: '🏴‍☠️',
+    name: { ru: 'Пиратская Бухта Сокровищ', uk: 'Піратська Бухта Скарбів', en: 'Caribbean Pirate Treasure Cove' },
+    fontFamily: "'Philosopher', 'Lora', Georgia, serif",
+    canvasFontFamily: '"Philosopher", Georgia, serif',
+    balanceWeight: 700,
+    letterSpacing: '0.02em',
+    plates: ['caribbean_pirate_cove'],
+    moodBias: ['golden', 'luminous', 'velvet'],
+    palettes: PALETTES_GOLDEN_SKY,
+    objectHints: DEFAULT_HINTS(
+      ['Тропическое небо с белыми чайками', 'Тропічне небо з білими чайками', 'Sunlit tropical sky with white seagulls'],
+      ['Солнечный горизонт над бухтой', 'Сонячний горизонт над бухтою', 'Turquoise Caribbean horizon'],
+      ['Тропические облака над пальмами', 'Тропічні хмари над пальмами', 'Golden cumulus clouds above palms'],
+      ['Освещённая фонарями пиратская пещера с горами золота и изумрудов', 'Освітлена ліхтарями піратська печера з горами золота й смарагдів', 'Lantern-lit Pirate Treasure Cave overflowing with gold doubloons & emeralds'],
+      ['Берег с капитаном, попугаем ара, обезьянкой и корабельным псом', 'Берег із капітаном, папугою ара, мавпочкою та корабельним псом', 'Sandy cove with Pirate Captain, scarlet macaw, monkey & terrier'],
+      ['Деревянный пиратский форт на скале среди пальм', 'Дерев’яний піратський форт на скелі серед пальм', 'Cliffside wooden pirate lookout fortress'],
+      ['Бамбуковая пиратская таверна под пальмовой крышей', 'Бамбукова піратська таверна під пальмовим дахом', 'Palm-thatch beachside pirate tavern pier'],
+      ['Тележка с золотыми ананасами, кокосами, манго и багетами', 'Візок із золотими ананасами, кокосами, манго й багетами', 'Dockside tropical cart with pineapples, coconuts & mangoes'],
+      ['Деревянный пиратский галеон под полосатыми парусами', 'Дерев’яний піратський галеон під смугастими вітрилами', 'Grand wooden Pirate Galleon ship in emerald cove'],
+      ['Песчаный пляж тропической бухты', 'Піщаний пляж тропічної бухти', 'Golden cove beach'],
+      ['Изумрудная вода у причала', 'Смарагдова вода біля причалу', 'Emerald turquoise cove water']
+    ),
+  },
   {
     id: 'comics',
     icon: '🦸',
@@ -1384,6 +1900,18 @@ export interface DeckWorldEntry {
 }
 
 const SHARED_WORLD_ENTRIES: DeckWorldEntry[] = [
+  { id: 'rnd_lego_bricks', plateKey: 'lego_brick_city', baseStyleId: 'lego_bricks', icon: '🧱', name: { ru: 'Город из Конструктора', uk: 'Місто з Конструктора', en: 'Toy-Brick City' }, fontFamily: "'Balsamiq Sans', 'Rubik', sans-serif", canvasFontFamily: '"Balsamiq Sans", sans-serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_ancient_egypt', plateKey: 'ancient_egypt_nile', baseStyleId: 'ancient_egypt', icon: '🏺', name: { ru: 'Древний Египет', uk: 'Стародавній Єгипет', en: 'Ancient Egypt Nile' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 900, letterSpacing: '0.02em', moodId: 'golden' },
+  { id: 'rnd_russian_palekh', plateKey: 'russian_palekh_fairytale', baseStyleId: 'russian_palekh', icon: '🔥', name: { ru: 'Русская Сказка · Палех', uk: 'Казковий Палех', en: 'Palekh Lacquer Fairytale' }, fontFamily: "'Philosopher', Georgia, serif", canvasFontFamily: '"Philosopher", Georgia, serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'velvet' },
+  { id: 'rnd_sky_bathhouse', plateKey: 'floating_sky_bathhouse', baseStyleId: 'sky_bathhouse', icon: '☁️', name: { ru: 'Небесная Купальня', uk: 'Небесна Купальня', en: 'Floating Sky-Bathhouse' }, fontFamily: "'Comfortaa', 'Rubik', sans-serif", canvasFontFamily: '"Comfortaa", sans-serif', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_art_nouveau', plateKey: 'art_nouveau_botanical', baseStyleId: 'art_nouveau', icon: '🦚', name: { ru: 'Модерн · Ар-Нуво', uk: 'Модерн · Ар-Нуво', en: 'Art Nouveau Botanical' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 900, letterSpacing: '0.02em', moodId: 'golden' },
+  { id: 'rnd_bug_kingdom', plateKey: 'miniature_bug_kingdom', baseStyleId: 'bug_kingdom', icon: '🐞', name: { ru: 'Макро-Мир Жучков', uk: 'Макро-Світ Жучків', en: 'Miniature Bug Kingdom' }, fontFamily: "'Comfortaa', 'Rubik', sans-serif", canvasFontFamily: '"Comfortaa", sans-serif', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_arctic_polar', plateKey: 'arctic_polar_harbor', baseStyleId: 'arctic_polar', icon: '🐧', name: { ru: 'Полярная Экспедиция', uk: 'Полярна Експедиція', en: 'Arctic Polar Expedition' }, fontFamily: "'Comfortaa', 'Rubik', sans-serif", canvasFontFamily: '"Comfortaa", sans-serif', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_wild_west', plateKey: 'wild_west_frontier', baseStyleId: 'wild_west', icon: '🤠', name: { ru: 'Дикий Запад', uk: 'Дикий Захід', en: 'Wild West Gold Rush' }, fontFamily: "'Russo One', sans-serif", canvasFontFamily: '"Russo One", sans-serif', balanceWeight: 700, letterSpacing: '0.03em', moodId: 'golden' },
+  { id: 'rnd_retro_mars', plateKey: 'retro_mars_1960s', baseStyleId: 'retro_mars', icon: '🛸', name: { ru: 'Ретро-Марс 1960-х', uk: 'Ретро-Марс 1960-х', en: '1960s Retro Mars' }, fontFamily: "'JetBrains Mono', monospace", canvasFontFamily: '"JetBrains Mono", monospace', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_stained_glass', plateKey: 'stained_glass_kingdom', baseStyleId: 'stained_glass', icon: '🦄', name: { ru: 'Витражное Королевство', uk: 'Вітражне Королівство', en: 'Stained-Glass Kingdom' }, fontFamily: "'Playfair Display', Georgia, serif", canvasFontFamily: '"Playfair Display", Georgia, serif', balanceWeight: 900, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_knitted_wool', plateKey: 'knitted_wool_village', baseStyleId: 'knitted_wool', icon: '🧶', name: { ru: 'Вязаный Шерстяной Мир', uk: 'В’язаний Вовняний Світ', en: 'Knitted Wool World' }, fontFamily: "'Balsamiq Sans', sans-serif", canvasFontFamily: '"Balsamiq Sans", sans-serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'luminous' },
+  { id: 'rnd_pirate_cove', plateKey: 'caribbean_pirate_cove', baseStyleId: 'pirate_cove', icon: '🏴‍☠️', name: { ru: 'Пиратская Бухта', uk: 'Піратська Бухта', en: 'Caribbean Pirate Cove' }, fontFamily: "'Philosopher', Georgia, serif", canvasFontFamily: '"Philosopher", Georgia, serif', balanceWeight: 700, letterSpacing: '0.02em', moodId: 'golden' },
   { id: 'rnd_starwars', plateKey: 'starwars_citadel', baseStyleId: 'starwars', icon: '🚀', name: { ru: 'Звёздные Войны · Космопорт', uk: 'Зоряні Війни · Космопорт', en: 'Star Wars Spaceport' }, fontFamily: "'Russo One', sans-serif", canvasFontFamily: '"Russo One", sans-serif', balanceWeight: 700, letterSpacing: '0.03em', moodId: 'cinema' },
   { id: 'rnd_pixel_rpg', plateKey: 'pixel_rpg_16bit', baseStyleId: 'pixel_rpg', icon: '🕹️', name: { ru: '16-Бит Пиксельная RPG', uk: '16-Біт Піксельна RPG', en: '16-Bit Pixel Art RPG' }, fontFamily: "'JetBrains Mono', monospace", canvasFontFamily: '"JetBrains Mono", monospace', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'luminous' },
   { id: 'rnd_atlantis', plateKey: 'underwater_atlantis', baseStyleId: 'atlantis', icon: '🧜', name: { ru: 'Подводная Атлантида', uk: 'Підводна Атлантида', en: 'Underwater Atlantis' }, fontFamily: "'Comfortaa', 'Rubik', sans-serif", canvasFontFamily: '"Comfortaa", sans-serif', balanceWeight: 800, letterSpacing: '0.02em', moodId: 'luminous' },
@@ -1433,22 +1961,18 @@ export const THEME_EXCLUSIVE_ENTRIES: Record<UiStyle, DeckWorldEntry[]> = {
 /**
  * Returns the hidden rotation deck for a given UI style:
  * - Includes ONLY that UI style's exclusive worlds (NEVER exclusive worlds from other themes!)
- * - Mixes them cleanly with all 17 shared radically distinct living-creature worlds.
+ * - Mixes them cleanly with all 29 shared radically distinct living-creature worlds (= 31 unique worlds per UI style).
  */
 export function getDeckForUiStyle(uiStyle: UiStyle): DeckWorldEntry[] {
   const exclusives = THEME_EXCLUSIVE_ENTRIES[uiStyle] || THEME_EXCLUSIVE_ENTRIES.base;
   const [excl1, excl2] = exclusives;
-  const [starwars, pixel, atlantis, steampunk, origami, prehistoric, ...restShared] = SHARED_WORLD_ENTRIES;
+  const [firstSix0, firstSix1, firstSix2, firstSix3, firstSix4, firstSix5, ...restShared] = SHARED_WORLD_ENTRIES;
 
   if (uiStyle === 'base') {
-    // In default Base theme, open with upgraded Star Wars & the 5 brand-new radically distinct worlds,
-    // interleaved cleanly with Base-exclusive Europe 35mm & all remaining worlds.
-    return [starwars, pixel, atlantis, steampunk, origami, prehistoric, excl1, ...restShared.slice(0, 2), excl2, ...restShared.slice(2)];
+    return [firstSix0, firstSix1, firstSix2, firstSix3, firstSix4, firstSix5, excl1, ...restShared.slice(0, 2), excl2, ...restShared.slice(2)];
   }
 
-  // In themed UI styles (Gothic, Glass, Organic, Neomorph, Minimal), open IMMEDIATELY with the signature
-  // theme-exclusive artwork, then rotate through upgraded Star Wars, the 5 brand-new worlds, the 2nd exclusive, and remaining worlds.
-  return [excl1, starwars, pixel, atlantis, steampunk, origami, prehistoric, excl2, ...restShared];
+  return [excl1, firstSix0, firstSix1, firstSix2, firstSix3, firstSix4, firstSix5, excl2, ...restShared];
 }
 
 export const RANDOM_WORLD_DECK: DeckWorldEntry[] = getDeckForUiStyle('base');
@@ -1519,6 +2043,12 @@ function resolveAnchorCoord(
   return [x, y];
 }
 
+export interface ArtSceneSessionOverride {
+  plateKey: ArtPlateKey;
+  cycle?: number;
+  stepCount?: number;
+}
+
 export function buildArtSceneModel(
   requestedStyleId: ArtStyleId,
   periodTransactions: Transaction[],
@@ -1527,9 +2057,10 @@ export function buildArtSceneModel(
   displayCurrency: CurrencyCode,
   rates: ExchangeRates,
   seed = 0,
-  uiStyle: UiStyle = 'base'
+  uiStyle: UiStyle = 'base',
+  sessionOverride?: ArtSceneSessionOverride
 ): ArtSceneModel {
-  const safeSeed = Math.abs(Math.floor(seed));
+  const safeSeed = Math.abs(Math.floor(sessionOverride?.stepCount ?? seed));
 
   let def: ArtStyleDefinition;
   let plateKey: ArtPlateKey;
@@ -1548,8 +2079,11 @@ export function buildArtSceneModel(
   if (requestedStyleId === 'random') {
     const deck = getDeckForUiStyle(uiStyle);
     const deckLen = deck.length;
-    const entry = deck[safeSeed % deckLen];
-    const cycle = Math.floor(safeSeed / deckLen);
+    const matchedEntry = sessionOverride
+      ? deck.find((e) => e.plateKey === sessionOverride.plateKey)
+      : undefined;
+    const entry = matchedEntry || deck[safeSeed % deckLen];
+    const cycle = sessionOverride?.cycle ?? Math.floor(safeSeed / deckLen);
     def = getStyleDefinitionById(entry.baseStyleId);
     plateKey = entry.plateKey;
     resolvedStyleId = entry.id;
@@ -1774,6 +2308,8 @@ export function buildArtSceneModel(
     });
   });
 
+  const spacedHotspots = resolveHotspotCollisions(hotspots, dateCorner);
+
   return {
     requestedStyleId,
     resolvedStyleId,
@@ -1795,8 +2331,363 @@ export function buildArtSceneModel(
     incomeUAH,
     expenseUAH,
     netUAH,
-    hotspots,
+    hotspots: spacedHotspots,
     activeCategoryCount: expenseCatTotals.size + incomeCatTotals.size,
     txCount: periodTransactions.length,
   };
 }
+
+export interface HotspotBoxPct {
+  wPct: number;
+  hPct: number;
+}
+
+/**
+ * Estimates a conservative rendered bounding box (% of 3:4 stage) for a hotspot
+ * based on its visual tier and exact label/amount character lengths at compact mobile scale (360x480).
+ * Ensuring zero overlap here guarantees clean breathing room on both phones and desktops.
+ */
+export function estimateHotspotBoxPct(
+  spot: Pick<ArtSceneHotspot, 'kind' | 'label' | 'formattedAmount'>
+): HotspotBoxPct {
+  const refW = 360;
+  if (spot.kind === 'balance') {
+    const labelPx = spot.label.length * 10.6 + 18;
+    const amountPx = spot.formattedAmount.length * 21.2 + 22;
+    const wPct = Math.min(72, Math.max(28, (Math.max(labelPx, amountPx) / refW) * 100));
+    return { wPct, hPct: 13.6 };
+  }
+  if (spot.kind === 'income' || spot.kind === 'expense') {
+    const labelPx = (spot.label.length + 2) * 10.4 + 18;
+    const amountPx = spot.formattedAmount.length * 14.6 + 18;
+    const wPct = Math.min(54, Math.max(24, (Math.max(labelPx, amountPx) / refW) * 100));
+    return { wPct, hPct: 11.2 };
+  }
+  const labelPx = spot.label.length * 9.8 + 16;
+  const amountPx = spot.formattedAmount.length * 11.8 + 16;
+  const wPct = Math.min(48, Math.max(20, (Math.max(labelPx, amountPx) / refW) * 100));
+  return { wPct, hPct: 9.6 };
+}
+
+interface ExclusionRect {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+const SAFE_GAP_X_PCT = 2.6;
+const SAFE_GAP_Y_PCT = 2.0;
+
+function getCornerExclusions(dateCorner: DateCorner): ExclusionRect[] {
+  const dateRect: ExclusionRect =
+    dateCorner === 'top-left'
+      ? { minX: 0, maxX: 38, minY: 0, maxY: 9.0 }
+      : dateCorner === 'top-right'
+        ? { minX: 62, maxX: 100, minY: 0, maxY: 9.0 }
+        : { minX: 0, maxX: 38, minY: 91.0, maxY: 100 };
+
+  const bottomRightControls: ExclusionRect = {
+    minX: 76,
+    maxX: 100,
+    minY: 90.0,
+    maxY: 100,
+  };
+
+  return [dateRect, bottomRightControls];
+}
+
+function clampToStage(x: number, y: number, box: HotspotBoxPct): [number, number] {
+  const halfW = box.wPct / 2;
+  const halfH = box.hPct / 2;
+  const minX = Math.min(48, halfW + 2.0);
+  const maxX = Math.max(52, 100 - halfW - 2.0);
+  const minY = Math.min(48, halfH + 2.0);
+  const maxY = Math.max(52, 100 - halfH - 2.0);
+  return [
+    Math.max(minX, Math.min(maxX, x)),
+    Math.max(minY, Math.min(maxY, y)),
+  ];
+}
+
+function overlapsAnyBox(
+  x: number,
+  y: number,
+  box: HotspotBoxPct,
+  others: Array<{ x: number; y: number; box: HotspotBoxPct }>,
+  exclusions: ExclusionRect[],
+  gapX: number,
+  gapY: number
+): boolean {
+  const halfW = box.wPct / 2;
+  const halfH = box.hPct / 2;
+  for (const ex of exclusions) {
+    if (
+      x + halfW + 1.0 > ex.minX &&
+      x - halfW - 1.0 < ex.maxX &&
+      y + halfH + 0.8 > ex.minY &&
+      y - halfH - 0.8 < ex.maxY
+    ) {
+      return true;
+    }
+  }
+  for (const o of others) {
+    const reqX = halfW + o.box.wPct / 2 + gapX;
+    const reqY = halfH + o.box.hPct / 2 + gapY;
+    if (Math.abs(x - o.x) < reqX && Math.abs(y - o.y) < reqY) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Resolves all bounding-box collisions between object-bound financial labels while keeping
+ * every callout as close as possible to its scene anchor and clear of corner UI chrome.
+ */
+export function resolveHotspotCollisions(
+  hotspots: ArtSceneHotspot[],
+  dateCorner: DateCorner
+): ArtSceneHotspot[] {
+  if (hotspots.length === 0) return hotspots;
+
+  const exclusions = getCornerExclusions(dateCorner);
+  const nodes = hotspots.map((spot) => {
+    const box = estimateHotspotBoxPct(spot);
+    const [cx, cy] = clampToStage(spot.xPct, spot.yPct, box);
+    const priorityWeight =
+      spot.kind === 'balance' ? 0.22 : spot.kind === 'income' || spot.kind === 'expense' ? 0.42 : 0.65;
+    return {
+      spot,
+      box,
+      origX: cx,
+      origY: cy,
+      x: cx,
+      y: cy,
+      weight: priorityWeight,
+    };
+  });
+
+  // Phase 1: Iterative minimum-displacement relaxation
+  for (let iter = 0; iter < 65; iter += 1) {
+    let maxViolation = 0;
+
+    // 1a. Keep clear of reserved corner zones (date badge & bottom-right controls)
+    for (let i = 0; i < nodes.length; i += 1) {
+      const n = nodes[i];
+      const halfW = n.box.wPct / 2;
+      const halfH = n.box.hPct / 2;
+      for (const ex of exclusions) {
+        const exLeft = ex.minX;
+        const exRight = ex.maxX;
+        const exTop = ex.minY;
+        const exBottom = ex.maxY;
+        const overlapX = Math.min(n.x + halfW + 1.0, exRight) - Math.max(n.x - halfW - 1.0, exLeft);
+        const overlapY = Math.min(n.y + halfH + 0.8, exBottom) - Math.max(n.y - halfH - 0.8, exTop);
+        if (overlapX > 0 && overlapY > 0) {
+          maxViolation = Math.max(maxViolation, Math.min(overlapX, overlapY));
+          if (exTop === 0) {
+            // Top date corner: push down or sideways away from corner
+            if (n.spot.kind === 'balance' && exLeft === 0 && n.x + halfW < 92) {
+              n.x += Math.min(overlapX + 0.6, 6);
+            } else if (n.spot.kind === 'balance' && exRight === 100 && n.x - halfW > 8) {
+              n.x -= Math.min(overlapX + 0.6, 6);
+            } else {
+              n.y += overlapY + 0.6;
+            }
+          } else {
+            // Bottom corner exclusion: push up or inward
+            if (overlapY <= overlapX * 1.3) {
+              n.y -= overlapY + 0.6;
+            } else if (exRight === 100) {
+              n.x -= overlapX + 0.6;
+            } else {
+              n.x += overlapX + 0.6;
+            }
+          }
+          const [cx, cy] = clampToStage(n.x, n.y, n.box);
+          n.x = cx;
+          n.y = cy;
+        }
+      }
+    }
+
+    // 1b. Pairwise AABB separation with safety gaps
+    for (let i = 0; i < nodes.length; i += 1) {
+      for (let j = i + 1; j < nodes.length; j += 1) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const reqX = (a.box.wPct + b.box.wPct) / 2 + SAFE_GAP_X_PCT;
+        const reqY = (a.box.hPct + b.box.hPct) / 2 + SAFE_GAP_Y_PCT;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const overlapX = reqX - Math.abs(dx);
+        const overlapY = reqY - Math.abs(dy);
+
+        if (overlapX > 0 && overlapY > 0) {
+          maxViolation = Math.max(maxViolation, Math.min(overlapX, overlapY));
+          const wSum = a.weight + b.weight;
+          const shareA = a.weight / wSum;
+          const shareB = b.weight / wSum;
+
+          // Check if both boxes can physically fit side-by-side inside the 96% stage width
+          const canFitSideBySide = a.box.wPct + b.box.wPct + SAFE_GAP_X_PCT <= 94.0;
+          const pinnedHorizontally =
+            (a.x <= a.box.wPct / 2 + 2.6 && dx > 0 && b.x >= 100 - b.box.wPct / 2 - 2.6) ||
+            (b.x <= b.box.wPct / 2 + 2.6 && dx < 0 && a.x >= 100 - a.box.wPct / 2 - 2.6);
+
+          // Separate vertically whenever side-by-side won't fit, pinned at walls, or Y-shift is smaller
+          if (!canFitSideBySide || pinnedHorizontally || overlapY <= overlapX * 1.25) {
+            const dirY = dy === 0 ? (a.origY <= b.origY ? 1 : -1) : Math.sign(dy);
+            const push = overlapY + 0.45;
+            a.y -= dirY * push * shareA;
+            b.y += dirY * push * shareB;
+            // Small horizontal nudge if nearly vertically stacked
+            if (Math.abs(dx) < 6 && canFitSideBySide) {
+              const dirX = dx === 0 ? (a.origX <= b.origX ? 1 : -1) : Math.sign(dx);
+              a.x -= dirX * 0.4 * shareA;
+              b.x += dirX * 0.4 * shareB;
+            }
+          } else {
+            const dirX = dx === 0 ? (a.origX <= b.origX ? 1 : -1) : Math.sign(dx);
+            const push = overlapX + 0.45;
+            a.x -= dirX * push * shareA;
+            b.x += dirX * push * shareB;
+          }
+
+          const [ax, ay] = clampToStage(a.x, a.y, a.box);
+          a.x = ax;
+          a.y = ay;
+          const [bx, by] = clampToStage(b.x, b.y, b.box);
+          b.x = bx;
+          b.y = by;
+        }
+      }
+    }
+
+    if (maxViolation <= 0.02) break;
+  }
+
+  // Phase 2: Deterministic nearest-clear-slot sweep for any stubborn crowded case (e.g. 9+ huge labels)
+  for (let pass = 0; pass < 2; pass += 1) {
+    let movedAny = false;
+    for (let i = nodes.length - 1; i >= 0; i -= 1) {
+      const n = nodes[i];
+      const others = nodes
+        .filter((_, idx) => idx !== i)
+        .map((o) => ({ x: o.x, y: o.y, box: o.box }));
+
+      if (!overlapsAnyBox(n.x, n.y, n.box, others, exclusions, 1.8, 1.5)) {
+        continue;
+      }
+
+      const halfW = n.box.wPct / 2;
+      const halfH = n.box.hPct / 2;
+      const minX = Math.min(48, halfW + 2.0);
+      const maxX = Math.max(52, 100 - halfW - 2.0);
+      const minY = Math.min(48, halfH + 2.0);
+      const maxY = Math.max(52, 100 - halfH - 2.0);
+
+      let bestX = n.x;
+      let bestY = n.y;
+      let bestDist = Infinity;
+
+      for (const [gxGap, gyGap] of [
+        [SAFE_GAP_X_PCT, SAFE_GAP_Y_PCT],
+        [1.8, 1.5],
+        [0.8, 0.8],
+        [0.2, 0.2],
+      ]) {
+        for (let gy = minY; gy <= maxY; gy += 1.8) {
+          for (let gx = minX; gx <= maxX; gx += 2.2) {
+            if (!overlapsAnyBox(gx, gy, n.box, others, exclusions, gxGap, gyGap)) {
+              const dist = Math.hypot(gx - n.origX, gy - n.origY);
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestX = gx;
+                bestY = gy;
+              }
+            }
+          }
+        }
+        if (bestDist < Infinity) break;
+      }
+
+      if (bestDist < Infinity) {
+        n.x = bestX;
+        n.y = bestY;
+        movedAny = true;
+      }
+    }
+    if (!movedAny) break;
+  }
+
+  // Phase 3: Guaranteed zero-overlap shelf fallback for extreme high-density scenes (e.g. 11 giant 7-digit labels)
+  const hasRealOverlap = (): boolean => {
+    for (let i = 0; i < nodes.length; i += 1) {
+      for (let j = i + 1; j < nodes.length; j += 1) {
+        const a = nodes[i];
+        const b = nodes[j];
+        if (
+          Math.abs(a.x - b.x) < (a.box.wPct + b.box.wPct) / 2 + 0.3 &&
+          Math.abs(a.y - b.y) < (a.box.hPct + b.box.hPct) / 2 + 0.3
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  if (hasRealOverlap()) {
+    const sorted = [...nodes].sort((a, b) => a.origY - b.origY || a.origX - b.origX);
+    const rows: Array<typeof nodes> = [];
+    sorted.forEach((node) => {
+      const lastRow = rows[rows.length - 1];
+      if (lastRow && lastRow.length === 1) {
+        const first = lastRow[0];
+        if (first.box.wPct + node.box.wPct + 2.2 <= 95.5) {
+          lastRow.push(node);
+          return;
+        }
+      }
+      rows.push([node]);
+    });
+
+    const rowHeights = rows.map((row) => Math.max(...row.map((n) => n.box.hPct)));
+    const totalH = rowHeights.reduce((s, h) => s + h, 0);
+    const topStart = 9.2;
+    const availH = Math.max(totalH, 88.5 - topStart);
+    const gapY = rows.length > 1 ? Math.max(0.6, (availH - totalH) / (rows.length - 1)) : 0;
+
+    let cursorY = topStart;
+    rows.forEach((row, rIdx) => {
+      const rh = rowHeights[rIdx];
+      const cy = Math.min(96 - rh / 2, cursorY + rh / 2);
+      if (row.length === 1) {
+        const n = row[0];
+        const [cx] = clampToStage(n.origX, cy, n.box);
+        n.x = cx;
+        n.y = cy;
+      } else {
+        const ordered = [...row].sort((a, b) => a.origX - b.origX);
+        const leftNode = ordered[0];
+        const rightNode = ordered[1];
+        const freeW = Math.max(0.6, 96.4 - leftNode.box.wPct - rightNode.box.wPct);
+        const sidePad = Math.min(2.2, freeW * 0.25);
+        leftNode.x = 1.8 + sidePad + leftNode.box.wPct / 2;
+        rightNode.x = 98.2 - sidePad - rightNode.box.wPct / 2;
+        leftNode.y = cy;
+        rightNode.y = cy;
+      }
+      cursorY += rh + gapY;
+    });
+  }
+
+  return nodes.map((n) => ({
+    ...n.spot,
+    xPct: Math.round(n.x * 10) / 10,
+    yPct: Math.round(n.y * 10) / 10,
+  }));
+}
+

@@ -7,6 +7,7 @@ import {
   PLATE_ANCHORS,
   THEME_EXCLUSIVE_ENTRIES,
   buildArtSceneModel,
+  estimateHotspotBoxPct,
   getDeckForUiStyle,
   nextArtSeed,
 } from './artSceneModel';
@@ -76,10 +77,22 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
-test('includes upgraded Star Wars, 5 new distinct worlds, Superhero Comics & Willy Wonka, excludes Barbie, and verifies living creatures everywhere', () => {
+test('includes all 41 distinct living-creature worlds including the 6 newest worlds, excludes Barbie, and verifies living creatures everywhere', () => {
   const allPlateKeys = Object.keys(ART_PLATE_URLS) as Array<keyof typeof ART_PLATE_URLS>;
-  assert.equal(allPlateKeys.length, 29);
+  assert.equal(allPlateKeys.length, 41);
   assert.equal(allPlateKeys.some((k) => k.includes('barbie')), false);
+  assert.ok(allPlateKeys.includes('lego_brick_city'));
+  assert.ok(allPlateKeys.includes('ancient_egypt_nile'));
+  assert.ok(allPlateKeys.includes('russian_palekh_fairytale'));
+  assert.ok(allPlateKeys.includes('floating_sky_bathhouse'));
+  assert.ok(allPlateKeys.includes('art_nouveau_botanical'));
+  assert.ok(allPlateKeys.includes('miniature_bug_kingdom'));
+  assert.ok(allPlateKeys.includes('arctic_polar_harbor'));
+  assert.ok(allPlateKeys.includes('wild_west_frontier'));
+  assert.ok(allPlateKeys.includes('retro_mars_1960s'));
+  assert.ok(allPlateKeys.includes('stained_glass_kingdom'));
+  assert.ok(allPlateKeys.includes('knitted_wool_village'));
+  assert.ok(allPlateKeys.includes('caribbean_pirate_cove'));
   assert.ok(allPlateKeys.includes('starwars_citadel'));
   assert.ok(allPlateKeys.includes('pixel_rpg_16bit'));
   assert.ok(allPlateKeys.includes('underwater_atlantis'));
@@ -103,17 +116,17 @@ test('includes upgraded Star Wars, 5 new distinct worlds, Superhero Comics & Wil
     );
   });
 
-  // Base theme opens with upgraded Star Wars followed by the 5 brand-new radically distinct worlds
+  // Base theme deterministic deck starts with the 6 newly added radically distinct worlds
   const seq = [0, 1, 2, 3, 4, 5].map(
     (s) => buildArtSceneModel('random', SAMPLE_TXS, 'Ноябрь 2026', 'ru', 'UAH', RATES, s, 'base').plateKey
   );
   assert.deepEqual(seq, [
-    'starwars_citadel',
-    'pixel_rpg_16bit',
-    'underwater_atlantis',
-    'victorian_steampunk',
-    'origami_papercraft',
-    'prehistoric_dino_world',
+    'lego_brick_city',
+    'ancient_egypt_nile',
+    'russian_palekh_fairytale',
+    'floating_sky_bathhouse',
+    'art_nouveau_botanical',
+    'miniature_bug_kingdom',
   ]);
 });
 
@@ -123,10 +136,10 @@ test('every UI style has strictly isolated theme-exclusive artwork that NEVER le
     assert.ok(ownExclusives.length >= 2, `UI style "${ui}" must have at least 2 exclusive scenes`);
 
     const deck = getDeckForUiStyle(ui);
-    assert.equal(deck.length, 19, `UI style "${ui}" deck should combine 2 exclusives + 17 shared worlds`);
+    assert.equal(deck.length, 31, `UI style "${ui}" deck should combine 2 exclusives + 29 shared worlds`);
 
     const deckPlates = new Set(deck.map((e) => e.plateKey));
-    assert.equal(deckPlates.size, 19, `UI style "${ui}" deck must have 19 unique plates without duplicates`);
+    assert.equal(deckPlates.size, 31, `UI style "${ui}" deck must have 31 unique plates without duplicates`);
 
     // Own exclusives MUST appear in this UI style's deck
     ownExclusives.forEach((ex) => {
@@ -144,7 +157,7 @@ test('every UI style has strictly isolated theme-exclusive artwork that NEVER le
       });
     });
 
-    // Verify full cycle of buildArtSceneModel visits all 19 plates cleanly
+    // Verify full cycle of buildArtSceneModel visits all 31 plates cleanly
     const visited = new Set<string>();
     let seed = 0;
     for (let i = 0; i < deck.length; i += 1) {
@@ -152,10 +165,10 @@ test('every UI style has strictly isolated theme-exclusive artwork that NEVER le
       visited.add(scene.plateKey);
       seed = nextArtSeed(seed);
     }
-    assert.equal(visited.size, 19);
+    assert.equal(visited.size, 31);
   });
 
-  // Verify themed UI styles open immediately on their flagship exclusive scene
+  // Verify themed UI styles expose their flagship exclusive scene at index 0 of their deck
   assert.equal(
     buildArtSceneModel('random', SAMPLE_TXS, 'Ноябрь 2026', 'ru', 'UAH', RATES, 0, 'gothic').plateKey,
     'gothic_vampires_bloodmoon'
@@ -178,7 +191,7 @@ test('every UI style has strictly isolated theme-exclusive artwork that NEVER le
   );
 });
 
-test('all 29 plates have non-overlapping anchors, clear Salary ink, and bold Cyrillic fonts', () => {
+test('all 41 plates have non-overlapping anchors, clear Salary ink, and bold Cyrillic fonts', () => {
   const forbiddenFonts = [
     'Oswald',
     'Cormorant Garamond',
@@ -214,10 +227,16 @@ test('all 29 plates have non-overlapping anchors, clear Salary ink, and bold Cyr
         for (let j = i + 1; j < m.hotspots.length; j += 1) {
           const a = m.hotspots[i];
           const b = m.hotspots[j];
-          const dist = Math.hypot(a.xPct - b.xPct, a.yPct - b.yPct);
-          assert.ok(
-            dist >= 12,
-            `Plate ${m.plateKey} (flip=${m.framing.flipX}): "${a.id}" (${a.xPct},${a.yPct}) too close to "${b.id}" (${b.xPct},${b.yPct}) [dist=${dist.toFixed(1)}]`
+          const boxA = estimateHotspotBoxPct(a);
+          const boxB = estimateHotspotBoxPct(b);
+          const minXDist = (boxA.wPct + boxB.wPct) / 2 + 1.5;
+          const minYDist = (boxA.hPct + boxB.hPct) / 2 + 1.2;
+          const overlapX = Math.abs(a.xPct - b.xPct) < minXDist;
+          const overlapY = Math.abs(a.yPct - b.yPct) < minYDist;
+          assert.equal(
+            overlapX && overlapY,
+            false,
+            `Plate ${m.plateKey} (flip=${m.framing.flipX}): "${a.id}" (${a.xPct},${a.yPct}) overlaps "${b.id}" (${b.xPct},${b.yPct})`
           );
         }
       }
@@ -228,3 +247,63 @@ test('all 29 plates have non-overlapping anchors, clear Salary ink, and bold Cyr
     }
   });
 });
+
+test('hotspot collision solver keeps large 7-digit amounts and 8 categories strictly separated', () => {
+  const stressTxs: Transaction[] = [
+    ...SAMPLE_TXS.map((tx, idx) => ({
+      ...tx,
+      amount: (idx + 1) * 350000,
+      amountUAH: (idx + 1) * 350000,
+    })),
+    {
+      id: '6',
+      title: 'Бонус проект',
+      amount: 180000,
+      currency: 'UAH',
+      amountUAH: 180000,
+      type: 'income',
+      category: '💻 Фриланс',
+      date: '2026-12-06',
+    },
+    {
+      id: '7',
+      title: 'Кино и концерт',
+      amount: 24500,
+      currency: 'UAH',
+      amountUAH: 24500,
+      type: 'expense',
+      category: '🎬 Развлечения',
+      date: '2026-12-07',
+    },
+    {
+      id: '8',
+      title: 'Аптека витамины',
+      amount: 19800,
+      currency: 'UAH',
+      amountUAH: 19800,
+      type: 'expense',
+      category: '💊 Здоровье',
+      date: '2026-12-08',
+    },
+  ];
+
+  BASE_THEMATIC_STYLES.forEach((style) => {
+    const m = buildArtSceneModel(style.id, stressTxs, 'Декабрь 2026', 'ru', 'UAH', RATES, 0, 'base');
+    for (let i = 0; i < m.hotspots.length; i += 1) {
+      for (let j = i + 1; j < m.hotspots.length; j += 1) {
+        const a = m.hotspots[i];
+        const b = m.hotspots[j];
+        const boxA = estimateHotspotBoxPct(a);
+        const boxB = estimateHotspotBoxPct(b);
+        const overlapX = Math.abs(a.xPct - b.xPct) < (boxA.wPct + boxB.wPct) / 2;
+        const overlapY = Math.abs(a.yPct - b.yPct) < (boxA.hPct + boxB.hPct) / 2;
+        assert.equal(
+          overlapX && overlapY,
+          false,
+          `Stress overlap on ${m.plateKey}: "${a.id}" (${a.xPct},${a.yPct}) vs "${b.id}" (${b.xPct},${b.yPct})`
+        );
+      }
+    }
+  });
+});
+

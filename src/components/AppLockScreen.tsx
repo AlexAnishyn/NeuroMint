@@ -86,7 +86,10 @@ export const AppLockScreen = React.memo(function AppLockScreen({
     }
   }, [config, biometricBusy, lang, onUpdateConfig, onUnlock]);
 
-  // Offer biometric prompt once on mount when enabled
+  const isBiometricOnly = config.lockMode === 'biometric';
+  const hasPinFallback = Boolean(config.pinHash && config.pinSalt) && config.lockMode === 'pin';
+
+  // Offer biometric prompt once on mount when biometric mode is active
   useEffect(() => {
     if (config.biometricEnabled && config.biometricCredentialId && !autoBiometricFiredRef.current) {
       autoBiometricFiredRef.current = true;
@@ -96,7 +99,7 @@ export const AppLockScreen = React.memo(function AppLockScreen({
 
   const submitPin = useCallback(
     async (candidate: string) => {
-      if (verifying || getRemainingLockoutSeconds(config) > 0) return;
+      if (!hasPinFallback || verifying || getRemainingLockoutSeconds(config) > 0) return;
       setVerifying(true);
       try {
         const ok = await verifyPin(candidate, config);
@@ -136,12 +139,12 @@ export const AppLockScreen = React.memo(function AppLockScreen({
         setVerifying(false);
       }
     },
-    [config, lang, onUnlock, onUpdateConfig, verifying]
+    [config, hasPinFallback, lang, onUnlock, onUpdateConfig, verifying]
   );
 
   const handleDigit = useCallback(
     (digit: string) => {
-      if (verifying || lockoutSec > 0) return;
+      if (!hasPinFallback || verifying || lockoutSec > 0) return;
       setErrorMsg('');
       setPin((prev) => {
         if (prev.length >= PIN_LENGTH) return prev;
@@ -152,16 +155,17 @@ export const AppLockScreen = React.memo(function AppLockScreen({
         return next;
       });
     },
-    [lockoutSec, submitPin, verifying]
+    [hasPinFallback, lockoutSec, submitPin, verifying]
   );
 
   const handleBackspace = useCallback(() => {
-    if (verifying || lockoutSec > 0) return;
+    if (!hasPinFallback || verifying || lockoutSec > 0) return;
     setPin((prev) => prev.slice(0, -1));
-  }, [lockoutSec, verifying]);
+  }, [hasPinFallback, lockoutSec, verifying]);
 
-  // Desktop keyboard support (0-9, Backspace)
+  // Desktop keyboard support (0-9, Backspace) when in PIN mode
   useEffect(() => {
+    if (!hasPinFallback) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
@@ -173,169 +177,183 @@ export const AppLockScreen = React.memo(function AppLockScreen({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleDigit, handleBackspace]);
+  }, [handleDigit, handleBackspace, hasPinFallback]);
 
   const keypadDigits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
   return (
     <div
       data-testid="app-lock-screen"
+      data-lock-mode={config.lockMode}
       role="dialog"
       aria-modal="true"
       aria-label={pickLang(lang, 'App lock', 'Блокировка приложения', 'Блокування додатку')}
-      className="fixed inset-0 z-[200] flex flex-col items-center justify-center p-5 bg-gradient-to-b from-[#071526] via-[#0c1d34] to-[#040c18] text-white select-none"
+      className="fixed inset-0 z-[200] flex flex-col items-center justify-center p-5 bg-slate-950/75 backdrop-blur-md select-none"
     >
-      <div className="w-full max-w-xs flex flex-col items-center">
+      <div className="app-surface border w-full max-w-[340px] p-6 shadow-2xl flex flex-col items-center">
         <div className="flex items-center gap-2.5 mb-2">
           <NeuroMintLogo className="w-11 h-11" />
-          <span className="text-xl font-black tracking-wide bg-gradient-to-b from-[#fff7dc] via-[#f2d48f] to-[#c99848] bg-clip-text text-transparent">
-            NeuroMint
-          </span>
+          <span className="text-xl font-black tracking-wide">NeuroMint</span>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-300 mb-5">
-          <Lock className="w-3.5 h-3.5 text-amber-300" />
-          <span>
-            {pickLang(
-              lang,
-              'Enter your 4-digit PIN',
-              'Введите 4-значный PIN-код',
-              'Введіть 4-значний PIN-код'
-            )}
-          </span>
-        </div>
-
-        {/* 4 PIN dot indicators */}
-        <div
-          key={shakeKey}
-          data-testid="lock-pin-dots"
-          className={`flex items-center justify-center gap-4 mb-3 ${shakeKey > 0 ? 'nm-pin-shake' : ''}`}
-        >
-          {Array.from({ length: PIN_LENGTH }).map((_, idx) => {
-            const filled = idx < pin.length;
-            return (
-              <span
-                key={idx}
-                className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${
-                  filled
-                    ? 'bg-emerald-400 border-emerald-300 scale-110 shadow-[0_0_12px_rgba(52,211,153,0.75)]'
-                    : 'bg-transparent border-slate-400/60'
-                }`}
-              />
-            );
-          })}
-        </div>
-
-        {/* Status / error / lockout message */}
-        <div className="min-h-[2.2rem] flex items-center justify-center text-center mb-4 px-2">
-          {lockoutSec > 0 ? (
-            <p
-              data-testid="lock-error-msg"
-              className="text-xs font-extrabold text-amber-300 leading-snug"
-            >
-              {pickLang(
-                lang,
-                `Locked for ${lockoutSec}s due to wrong PIN attempts`,
-                `Подождите ${lockoutSec} с после неверных попыток`,
-                `Зачекайте ${lockoutSec} с після невірних спроб`
-              )}
-            </p>
-          ) : errorMsg ? (
-            <p
-              data-testid="lock-error-msg"
-              className="text-xs font-extrabold text-rose-400 leading-snug"
-            >
-              {errorMsg}
-            </p>
-          ) : verifying ? (
-            <p className="text-xs font-bold text-emerald-300 inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              {pickLang(lang, 'Checking...', 'Проверка...', 'Перевірка...')}
-            </p>
-          ) : null}
-        </div>
-
-        {/* Tactile 3x4 PIN Keypad */}
-        <div className="grid grid-cols-3 gap-3.5 w-full max-w-[260px]">
-          {keypadDigits.map((d) => (
-            <button
-              key={d}
-              type="button"
-              data-testid={`lock-key-${d}`}
-              disabled={verifying || lockoutSec > 0}
-              onClick={() => handleDigit(d)}
-              className="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/18 active:scale-95 border border-white/15 text-2xl font-black text-white tabular-nums flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
-            >
-              {d}
-            </button>
-          ))}
-
-          {/* Bottom-left: Fingerprint / Biometric trigger (when enabled) */}
-          <div className="flex items-center justify-center">
-            {config.biometricEnabled && config.biometricCredentialId ? (
-              <button
-                type="button"
-                data-testid="lock-biometric-btn"
-                disabled={biometricBusy}
-                onClick={() => void handleBiometricUnlock()}
-                aria-label={pickLang(
+        {isBiometricOnly ? (
+          <div className="w-full flex flex-col items-center py-4 space-y-5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-muted text-center">
+              <Fingerprint className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>
+                {pickLang(
                   lang,
-                  'Unlock with fingerprint',
-                  'Войти по отпечатку пальца',
-                  'Увійти за відбитком пальця'
+                  'Touch sensor to unlock NeuroMint',
+                  'Подтвердите вход отпечатком пальца',
+                  'Підтвердіть вхід відбитком пальця'
                 )}
-                className="h-16 w-16 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 active:scale-95 border border-emerald-400/50 text-emerald-300 flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
-              >
-                <Fingerprint className={`w-7 h-7 ${biometricBusy ? 'animate-pulse' : ''}`} />
-              </button>
-            ) : (
-              <span className="h-16 w-16" aria-hidden="true" />
-            )}
-          </div>
+              </span>
+            </div>
 
-          {/* Bottom-center: 0 */}
-          <button
-            type="button"
-            data-testid="lock-key-0"
-            disabled={verifying || lockoutSec > 0}
-            onClick={() => handleDigit('0')}
-            className="h-16 w-16 mx-auto rounded-full bg-white/10 hover:bg-white/18 active:scale-95 border border-white/15 text-2xl font-black text-white tabular-nums flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
-          >
-            0
-          </button>
-
-          {/* Bottom-right: Backspace */}
-          <button
-            type="button"
-            data-testid="lock-key-backspace"
-            disabled={verifying || lockoutSec > 0 || pin.length === 0}
-            onClick={handleBackspace}
-            aria-label={pickLang(lang, 'Delete digit', 'Стереть цифру', 'Стерти цифру')}
-            className="h-16 w-16 mx-auto rounded-full bg-white/8 hover:bg-white/16 active:scale-95 border border-white/12 text-slate-200 flex items-center justify-center transition-all cursor-pointer disabled:opacity-35"
-          >
-            <Delete className="w-6 h-6" />
-          </button>
-        </div>
-
-        {config.biometricEnabled && config.biometricCredentialId && (
-          <button
-            type="button"
-            disabled={biometricBusy}
-            onClick={() => void handleBiometricUnlock()}
-            className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-xs font-extrabold text-emerald-200 cursor-pointer transition-colors"
-          >
-            <Fingerprint className="w-4 h-4" />
-            <span>
-              {pickLang(
+            <button
+              type="button"
+              data-testid="lock-biometric-btn"
+              disabled={biometricBusy}
+              onClick={() => void handleBiometricUnlock()}
+              aria-label={pickLang(
                 lang,
                 'Unlock with fingerprint',
-                'Разблокировать отпечатком',
-                'Розблокувати відбитком'
+                'Войти по отпечатку пальца',
+                'Увійти за відбитком пальця'
               )}
-            </span>
-          </button>
+              className="w-24 h-24 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 active:scale-95 border-2 border-emerald-500/55 text-emerald-500 flex items-center justify-center shadow-lg transition-all cursor-pointer disabled:opacity-55"
+            >
+              <Fingerprint className={`w-12 h-12 ${biometricBusy ? 'animate-pulse' : ''}`} />
+            </button>
+
+            <div className="min-h-[2rem] flex items-center justify-center text-center px-2">
+              {errorMsg ? (
+                <p data-testid="lock-error-msg" className="text-xs font-extrabold text-rose-500 leading-snug">
+                  {errorMsg}
+                </p>
+              ) : biometricBusy ? (
+                <p className="text-xs font-bold text-emerald-500 inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {pickLang(lang, 'Waiting for fingerprint...', 'Ожидание отпечатка...', 'Очікування відбитка...')}
+                </p>
+              ) : null}
+            </div>
+
+            <button
+              type="button"
+              disabled={biometricBusy}
+              onClick={() => void handleBiometricUnlock()}
+              className="w-full py-2.5 px-4 rounded-[var(--radius-input)] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm transition-colors cursor-pointer disabled:opacity-55"
+            >
+              {pickLang(lang, 'Scan Fingerprint', 'Войти по отпечатку', 'Увійти за відбитком')}
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-muted mb-5">
+              <Lock className="w-3.5 h-3.5 text-indigo-500" />
+              <span>
+                {pickLang(
+                  lang,
+                  'Enter your 4-digit PIN',
+                  'Введите 4-значный PIN-код',
+                  'Введіть 4-значний PIN-код'
+                )}
+              </span>
+            </div>
+
+            {/* 4 PIN dot indicators */}
+            <div
+              key={shakeKey}
+              data-testid="lock-pin-dots"
+              className={`flex items-center justify-center gap-4 mb-3 ${shakeKey > 0 ? 'nm-pin-shake' : ''}`}
+            >
+              {Array.from({ length: PIN_LENGTH }).map((_, idx) => {
+                const filled = idx < pin.length;
+                return (
+                  <span
+                    key={idx}
+                    className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${
+                      filled
+                        ? 'bg-emerald-500 border-emerald-400 scale-110 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
+                        : 'bg-transparent border-current opacity-35'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Status / error / lockout message */}
+            <div className="min-h-[2rem] flex items-center justify-center text-center mb-3 px-2">
+              {lockoutSec > 0 ? (
+                <p
+                  data-testid="lock-error-msg"
+                  className="text-xs font-extrabold text-amber-500 leading-snug"
+                >
+                  {pickLang(
+                    lang,
+                    `Locked for ${lockoutSec}s due to wrong PIN attempts`,
+                    `Подождите ${lockoutSec} с после неверных попыток`,
+                    `Зачекайте ${lockoutSec} с після невірних спроб`
+                  )}
+                </p>
+              ) : errorMsg ? (
+                <p
+                  data-testid="lock-error-msg"
+                  className="text-xs font-extrabold text-rose-500 leading-snug"
+                >
+                  {errorMsg}
+                </p>
+              ) : verifying ? (
+                <p className="text-xs font-bold text-emerald-500 inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {pickLang(lang, 'Checking...', 'Проверка...', 'Перевірка...')}
+                </p>
+              ) : null}
+            </div>
+
+            {/* Tactile 3x4 PIN Keypad */}
+            <div className="grid grid-cols-3 gap-3 w-full max-w-[248px]">
+              {keypadDigits.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  data-testid={`lock-key-${d}`}
+                  disabled={verifying || lockoutSec > 0}
+                  onClick={() => handleDigit(d)}
+                  className="app-subsurface border h-15 w-15 mx-auto rounded-full text-2xl font-black tabular-nums flex items-center justify-center transition-transform active:scale-92 hover:opacity-90 cursor-pointer disabled:opacity-40"
+                >
+                  {d}
+                </button>
+              ))}
+
+              <span className="h-15 w-15" aria-hidden="true" />
+
+              <button
+                type="button"
+                data-testid="lock-key-0"
+                disabled={verifying || lockoutSec > 0}
+                onClick={() => handleDigit('0')}
+                className="app-subsurface border h-15 w-15 mx-auto rounded-full text-2xl font-black tabular-nums flex items-center justify-center transition-transform active:scale-92 hover:opacity-90 cursor-pointer disabled:opacity-40"
+              >
+                0
+              </button>
+
+              <button
+                type="button"
+                data-testid="lock-key-backspace"
+                disabled={verifying || lockoutSec > 0 || pin.length === 0}
+                onClick={handleBackspace}
+                aria-label={pickLang(lang, 'Delete digit', 'Стереть цифру', 'Стерти цифру')}
+                className="app-subsurface border h-15 w-15 mx-auto rounded-full text-muted flex items-center justify-center transition-transform active:scale-92 hover:opacity-90 cursor-pointer disabled:opacity-35"
+              >
+                <Delete className="w-6 h-6" />
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>
   );
 });
+

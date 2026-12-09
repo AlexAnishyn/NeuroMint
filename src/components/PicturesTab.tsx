@@ -3,18 +3,22 @@ import { Download, Maximize2, RefreshCw, X } from 'lucide-react';
 import { pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import {
+  ART_PLATE_URLS,
   buildArtSceneModel,
-  nextArtSeed,
   type ArtSceneHotspot,
   type ArtSceneModel,
 } from '../utils/artSceneModel';
+import {
+  getOrInitArtDeckSession,
+  stepArtDeckSession,
+  type ArtDeckSessionState,
+} from '../utils/artDeckSession';
 import { formatMoney, txAmountUAH } from '../utils/currency';
-
-const ART_SEED_BY_THEME_KEY = 'neuromint_art_seed_by_theme_v7';
 
 export interface PicturesTabProps {
   lang: LangCode;
   uiStyle: UiStyle;
+  tabVisitCount?: number;
   displayCurrency: CurrencyCode;
   rates: ExchangeRates;
   periodTransactions: Transaction[];
@@ -120,8 +124,8 @@ async function renderFramelessArtToPngBytes(scene: ArtSceneModel): Promise<Uint8
 
   // 4. Clean 3-Tier High-Contrast Frameless Callouts (crisp dark contour + readable large scale)
   scene.hotspots.forEach((spot) => {
-    const cx = Math.max(132, Math.min(W - 132, (spot.xPct / 100) * W));
-    const cy = Math.max(92, Math.min(H - 68, (spot.yPct / 100) * H));
+    const cx = Math.max(92, Math.min(W - 92, (spot.xPct / 100) * W));
+    const cy = Math.max(66, Math.min(H - 54, (spot.yPct / 100) * H));
     const isBalance = spot.kind === 'balance';
     const isFlow = spot.kind === 'income' || spot.kind === 'expense';
 
@@ -430,6 +434,7 @@ function ArtworkStage({
 export const PicturesTab = React.memo(function PicturesTab({
   lang,
   uiStyle,
+  tabVisitCount = 1,
   displayCurrency,
   rates,
   periodTransactions,
@@ -437,37 +442,20 @@ export const PicturesTab = React.memo(function PicturesTab({
   onDownloadBinary,
   onToast,
 }: PicturesTabProps) {
-  const [seedByTheme, setSeedByTheme] = useState<Partial<Record<UiStyle, number>>>(() => {
-    try {
-      const raw = localStorage.getItem(ART_SEED_BY_THEME_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') return parsed as Partial<Record<UiStyle, number>>;
-      }
-    } catch {
-      // ignore
-    }
-    return {};
-  });
-
-  const activeSeed = seedByTheme[uiStyle] ?? 0;
+  const [deckState, setDeckState] = useState<ArtDeckSessionState>(() =>
+    getOrInitArtDeckSession(uiStyle, tabVisitCount)
+  );
 
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [spinning, setSpinning] = useState(false);
   const [savingPng, setSavingPng] = useState(false);
 
+  // Sync deck session whenever UI style changes or user returns to Pictures from another tab
   useEffect(() => {
     setSelectedSpotId(null);
-  }, [uiStyle]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(ART_SEED_BY_THEME_KEY, JSON.stringify(seedByTheme));
-    } catch {
-      // ignore
-    }
-  }, [seedByTheme]);
+    setDeckState(getOrInitArtDeckSession(uiStyle, tabVisitCount));
+  }, [uiStyle, tabVisitCount]);
 
   const scene = useMemo(
     () =>
@@ -478,8 +466,13 @@ export const PicturesTab = React.memo(function PicturesTab({
         lang,
         displayCurrency,
         rates,
-        activeSeed,
-        uiStyle
+        deckState.stepCount,
+        uiStyle,
+        {
+          plateKey: deckState.currentPlateKey,
+          cycle: deckState.cycle,
+          stepCount: deckState.stepCount,
+        }
       ),
     [
       periodTransactions,
@@ -487,7 +480,9 @@ export const PicturesTab = React.memo(function PicturesTab({
       lang,
       displayCurrency,
       rates,
-      activeSeed,
+      deckState.currentPlateKey,
+      deckState.cycle,
+      deckState.stepCount,
       uiStyle,
     ]
   );
@@ -528,33 +523,17 @@ export const PicturesTab = React.memo(function PicturesTab({
     };
   }, [scene.imageUrl, displayedUrl]);
 
-  // Quietly prefetch the next regeneration's image so "Перегенерировать" feels instant
+  // Quietly prefetch the next unseen image in the shuffled queue so "Перегенерировать" feels instant
   useEffect(() => {
-    const nextScene = buildArtSceneModel(
-      'random',
-      periodTransactions,
-      periodLabel,
-      lang,
-      displayCurrency,
-      rates,
-      nextArtSeed(activeSeed),
-      uiStyle
-    );
-    if (nextScene.imageUrl !== scene.imageUrl) {
+    const nextPlateKey = deckState.remainingQueue[0];
+    if (!nextPlateKey) return;
+    const nextUrl = ART_PLATE_URLS[nextPlateKey];
+    if (nextUrl && nextUrl !== scene.imageUrl) {
       const pre = new Image();
       pre.decoding = 'async';
-      pre.src = nextScene.imageUrl;
+      pre.src = nextUrl;
     }
-  }, [
-    activeSeed,
-    uiStyle,
-    scene.imageUrl,
-    periodTransactions,
-    periodLabel,
-    lang,
-    displayCurrency,
-    rates,
-  ]);
+  }, [deckState.remainingQueue, scene.imageUrl]);
 
   // Close fullscreen modal on Escape key
   useEffect(() => {
@@ -579,10 +558,7 @@ export const PicturesTab = React.memo(function PicturesTab({
   const handleRegenerate = () => {
     setSelectedSpotId(null);
     triggerSpin();
-    setSeedByTheme((prev) => ({
-      ...prev,
-      [uiStyle]: nextArtSeed(prev[uiStyle] ?? 0),
-    }));
+    setDeckState(stepArtDeckSession(uiStyle, tabVisitCount));
   };
 
   const handleSaveArtwork = async () => {
@@ -618,7 +594,15 @@ export const PicturesTab = React.memo(function PicturesTab({
   };
 
   return (
-    <section id="view-pictures" data-testid="view-pictures" className="space-y-2.5">
+    <section
+      id="view-pictures"
+      data-testid="view-pictures"
+      data-seen-count={deckState.seenInCycle.length}
+      data-cycle={deckState.cycle}
+      data-next-plate={deckState.remainingQueue[0] || ''}
+      data-remaining-order={deckState.remainingQueue.slice(0, 5).join(',')}
+      className="space-y-2.5"
+    >
       {/* Single Clean "Перегенерировать" Action Bar (all visual styles rotate invisibly under the hood) */}
       <div className="app-surface p-2">
         <button

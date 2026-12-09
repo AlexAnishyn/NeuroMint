@@ -374,38 +374,55 @@ export async function createGoogleSheetsTemplate(
   // Primary path: upload the exact .xlsx sample directly to Google Drive as a native Google Sheet
   const { buffer } = buildExcelTemplateBuffer(lang, defaultCurrency, now);
   const multipart = buildDriveMultipartSheetUploadBody(title, new Uint8Array(buffer));
+  const uploadBlob = new Blob(
+    [
+      multipart.body.buffer.slice(
+        multipart.body.byteOffset,
+        multipart.body.byteOffset + multipart.body.byteLength
+      ) as ArrayBuffer,
+    ],
+    { type: multipart.contentType }
+  );
 
-  const driveRes = await fetch(GOOGLE_DRIVE_UPLOAD_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': multipart.contentType,
-    },
-    body: multipart.body as unknown as BodyInit,
-  });
+  try {
+    const driveRes = await fetch(GOOGLE_DRIVE_UPLOAD_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': multipart.contentType,
+      },
+      body: uploadBlob,
+    });
 
-  if (driveRes.status === 401 || driveRes.status === 403) {
-    cachedAccessToken = null;
-    throw new Error('AUTH_EXPIRED');
-  }
-
-  if (driveRes.ok) {
-    const fileData = (await driveRes.json()) as {
-      id?: string;
-      name?: string;
-      webViewLink?: string;
-    };
-    if (fileData.id) {
-      void applyHeaderFormattingBestEffort(fileData.id, token);
-      return {
-        spreadsheetId: fileData.id,
-        spreadsheetUrl: resolveGoogleSheetOpenUrl(fileData.id, fileData.webViewLink),
-        title: fileData.name || title,
-        savedToDrive: true,
-      };
+    if (driveRes.status === 401) {
+      cachedAccessToken = null;
+      throw new Error('AUTH_EXPIRED');
     }
+
+    if (driveRes.ok) {
+      const fileData = (await driveRes.json()) as {
+        id?: string;
+        name?: string;
+        webViewLink?: string;
+      };
+      if (fileData.id) {
+        void applyHeaderFormattingBestEffort(fileData.id, token);
+        return {
+          spreadsheetId: fileData.id,
+          spreadsheetUrl: resolveGoogleSheetOpenUrl(fileData.id, fileData.webViewLink),
+          title: fileData.name || title,
+          savedToDrive: true,
+        };
+      }
+    }
+  } catch (err) {
+    if ((err as { message?: string })?.message === 'AUTH_EXPIRED') {
+      throw err;
+    }
+    // Fall through to Sheets v4 API fallback if Drive API is disabled or returned 403/network error
   }
 
   // Fallback path: direct Google Sheets v4 API creation (also saved in user's Google Drive)
   return createViaSheetsApiFallback(token, title, lang, defaultCurrency, now);
 }
+

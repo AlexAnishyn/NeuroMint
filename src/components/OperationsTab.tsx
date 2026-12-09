@@ -1,8 +1,32 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Trash2, X } from 'lucide-react';
+import { Check, Mic, MicOff, Search, Trash2, X } from 'lucide-react';
 import { extractCategoryEmojiAndText, I18N, pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, OperationsFilter, Transaction } from '../types';
 import { formatMoney, formatOriginalTxAmount, txAmountUAH } from '../utils/currency';
+import { filterTransactionsBySearch } from '../utils/operationsSearch';
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+interface SpeechRecognitionResultLike {
+  0: SpeechRecognitionAlternativeLike;
+  isFinal: boolean;
+}
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 export interface OperationsTabProps {
   lang: LangCode;
@@ -15,6 +39,7 @@ export interface OperationsTabProps {
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
   onDeleteTransactions: (ids: string[]) => void;
+  onToast?: (msg: string) => void;
   periodKey?: string;
 }
 
@@ -33,20 +58,29 @@ export const OperationsTab = React.memo(function OperationsTab({
   onEditTransaction,
   onDeleteTransaction,
   onDeleteTransactions,
+  onToast,
   periodKey,
 }: OperationsTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [visibleCount, setVisibleCount] = useState<number>(OPS_PAGE_SIZE);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isVoiceListening, setIsVoiceListening] = useState(false);
+
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef<string | null>(null);
+  const speechRecRef = useRef<SpeechRecognitionLike | null>(null);
 
   const visible = useMemo(() => {
-    return transactions
-      .filter((tx) => (filter === 'all' ? true : tx.type === filter))
-      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
-  }, [transactions, filter]);
+    const byType = transactions.filter((tx) => (filter === 'all' ? true : tx.type === filter));
+    const bySearch = searchQuery.trim()
+      ? filterTransactionsBySearch(byType, searchQuery, lang, displayCurrency, rates)
+      : byType;
+    return bySearch.sort(
+      (a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)
+    );
+  }, [transactions, filter, searchQuery, lang, displayCurrency, rates]);
 
   const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
   const remainingCount = Math.max(0, visible.length - pagedVisible.length);
@@ -55,12 +89,13 @@ export const OperationsTab = React.memo(function OperationsTab({
   const visibleIds = useMemo(() => visible.map((tx) => tx.id), [visible]);
   const selectionMode = selectedIds.size > 0;
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+  const hasActiveSearch = searchQuery.trim().length > 0;
 
-  // Reset pagination and selection when filter or calendar period changes
+  // Reset pagination and selection when filter, calendar period, or search query changes
   useEffect(() => {
     setSelectedIds(new Set());
     setVisibleCount(OPS_PAGE_SIZE);
-  }, [filter, periodKey]);
+  }, [filter, periodKey, searchQuery]);
 
   // Prune any selected IDs that are no longer visible
   useEffect(() => {
@@ -77,14 +112,104 @@ export const OperationsTab = React.memo(function OperationsTab({
     });
   }, [visibleIds]);
 
-  // Clean up any pending press timer on unmount
+  // Clean up any pending press timer & speech recognition on unmount
   useEffect(() => {
     return () => {
       if (pressTimerRef.current !== null) {
         window.clearTimeout(pressTimerRef.current);
       }
+      if (speechRecRef.current) {
+        try {
+          speechRecRef.current.abort();
+        } catch {
+          // ignore
+        }
+        speechRecRef.current = null;
+      }
     };
   }, []);
+
+  const handleToggleVoiceSearch = () => {
+    if (isVoiceListening && speechRecRef.current) {
+      try {
+        speechRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      setIsVoiceListening(false);
+      return;
+    }
+
+    const w = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const RecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!RecCtor) {
+      onToast?.(
+        pickLang(
+          lang,
+          'Voice search is not supported in this browser',
+          'Голосовой поиск не поддерживается в этом браузере',
+          'Голосовий пошук не підтримується у цьому браузері'
+        )
+      );
+      return;
+    }
+
+    try {
+      const rec = new RecCtor();
+      rec.lang = lang === 'uk' ? 'uk-UA' : lang === 'en' ? 'en-US' : 'ru-RU';
+      rec.continuous = false;
+      rec.interimResults = true;
+
+      rec.onresult = (ev) => {
+        let combined = '';
+        for (let i = 0; i < ev.results.length; i += 1) {
+          combined += ev.results[i][0]?.transcript || '';
+        }
+        const cleaned = combined.trim();
+        if (cleaned) {
+          setSearchQuery(cleaned);
+        }
+      };
+
+      rec.onerror = (ev) => {
+        setIsVoiceListening(false);
+        speechRecRef.current = null;
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+          onToast?.(
+            pickLang(
+              lang,
+              'Microphone permission denied',
+              'Нет доступа к микрофону',
+              'Немає доступу до мікрофона'
+            )
+          );
+        }
+      };
+
+      rec.onend = () => {
+        setIsVoiceListening(false);
+        speechRecRef.current = null;
+      };
+
+      speechRecRef.current = rec;
+      setIsVoiceListening(true);
+      rec.start();
+    } catch {
+      setIsVoiceListening(false);
+      speechRecRef.current = null;
+      onToast?.(
+        pickLang(
+          lang,
+          'Could not start voice search',
+          'Не удалось запустить голосовой поиск',
+          'Не вдалося запустити голосовий пошук'
+        )
+      );
+    }
+  };
 
   const clearLongPressTimer = () => {
     if (pressTimerRef.current !== null) {
@@ -276,20 +401,111 @@ export const OperationsTab = React.memo(function OperationsTab({
         </div>
       )}
 
+      {/* Sleek Themed Operations Search Bar with Voice Input (scoped to active date range) */}
+      <div
+        data-testid="ops-search-bar"
+        className="app-surface p-1.5 flex items-center gap-1.5"
+      >
+        <div className="app-input flex-1 flex items-center gap-2 px-2.5 py-1.5 min-w-0">
+          <Search className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+          <input
+            type="text"
+            role="searchbox"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            data-testid="ops-search-input"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              isVoiceListening
+                ? pickLang(lang, 'Listening...', 'Говорите запрос...', 'Говоріть запит...')
+                : pickLang(
+                    lang,
+                    'Search comments, categories, amounts...',
+                    'Поиск: комментарий, категория, сумма...',
+                    'Пошук: коментар, категорія, сума...'
+                  )
+            }
+            aria-label={pickLang(lang, 'Search transactions', 'Поиск по операциям', 'Пошук по операціях')}
+            className="w-full min-w-0 bg-transparent border-0 outline-none text-xs font-bold placeholder:text-muted/75"
+          />
+          {hasActiveSearch && (
+            <button
+              type="button"
+              data-testid="ops-search-clear-btn"
+              onClick={() => setSearchQuery('')}
+              aria-label={pickLang(lang, 'Clear search', 'Очистить поиск', 'Очистити пошук')}
+              className="w-5 h-5 rounded-full app-subsurface flex items-center justify-center text-muted hover:opacity-85 shrink-0 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          data-testid="ops-search-voice-btn"
+          aria-pressed={isVoiceListening}
+          onClick={handleToggleVoiceSearch}
+          aria-label={
+            isVoiceListening
+              ? pickLang(lang, 'Stop voice search', 'Остановить голосовой поиск', 'Зупинити голосовий пошук')
+              : pickLang(lang, 'Voice search', 'Голосовой поиск', 'Голосовий пошук')
+          }
+          className={`w-9 h-9 rounded-[var(--radius-input)] flex items-center justify-center shrink-0 transition-all active:scale-92 cursor-pointer border ${
+            isVoiceListening
+              ? 'bg-rose-600 text-white border-rose-500 shadow-md animate-pulse'
+              : 'app-subsurface text-muted hover:text-indigo-500'
+          }`}
+        >
+          {isVoiceListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+        </button>
+      </div>
+
       {grouped.length === 0 ? (
         <div className="app-surface p-8 text-center">
-          <div className="text-3xl mb-2">🧾</div>
+          <div className="text-3xl mb-2">{hasActiveSearch ? '🔎' : '🧾'}</div>
           <div className="font-black text-sm">
-            {pickLang(lang, 'No transactions in this period', 'Нет операций за выбранный период', 'Немає операцій за обраний період')}
+            {hasActiveSearch
+              ? pickLang(
+                  lang,
+                  'No matching transactions in this period',
+                  'В этом периоде ничего не найдено',
+                  'У цьому періоді нічого не знайдено'
+                )
+              : pickLang(
+                  lang,
+                  'No transactions in this period',
+                  'Нет операций за выбранный период',
+                  'Немає операцій за обраний період'
+                )}
           </div>
           <div className="text-xs text-muted mt-1 font-semibold">
-            {pickLang(
-              lang,
-              'Use the buttons below to add income, expenses, or voice entries.',
-              'Используйте кнопки внизу, чтобы добавить доход, расход или запись голосом.',
-              'Використовуйте кнопки внизу, щоб додати дохід, витрату або запис голосом.'
-            )}
+            {hasActiveSearch
+              ? pickLang(
+                  lang,
+                  `Nothing matched "${searchQuery.trim()}". Try another word or date range.`,
+                  `По запросу «${searchQuery.trim()}» совпадений нет. Попробуйте другой запрос или период.`,
+                  `За запитом «${searchQuery.trim()}» збігів немає. Спробуйте інший запит або період.`
+                )
+              : pickLang(
+                  lang,
+                  'Use the buttons below to add income, expenses, or voice entries.',
+                  'Используйте кнопки внизу, чтобы добавить доход, расход или запись голосом.',
+                  'Використовуйте кнопки внизу, щоб додати дохід, витрату або запис голосом.'
+                )}
           </div>
+          {hasActiveSearch && (
+            <button
+              type="button"
+              data-testid="ops-search-reset-btn"
+              onClick={() => setSearchQuery('')}
+              className="mt-3 px-4 py-1.5 rounded-[var(--radius-pill)] text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer transition-colors"
+            >
+              {pickLang(lang, 'Reset search', 'Сбросить поиск', 'Скинути пошук')}
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-3">

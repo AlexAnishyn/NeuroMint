@@ -97,11 +97,12 @@ jobs:
           if icon_src:
               resampling = getattr(Image, "Resampling", Image).LANCZOS
               raw = Image.open(icon_src).convert("RGBA")
-              w, h = raw.size
-              side = min(w, h)
-              left = (w - side) // 2
-              top = (h - side) // 2
-              img = raw.crop((left, top, left + side, top + side))
+              bbox = raw.getbbox()
+              trimmed = raw.crop(bbox) if bbox else raw
+              tw, th = trimmed.size
+              side = max(tw, th)
+              img = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+              img.paste(trimmed, ((side - tw) // 2, (side - th) // 2), trimmed)
 
               densities = {
                   "mipmap-mdpi": 48,
@@ -114,18 +115,18 @@ jobs:
               for folder, size in densities.items():
                   out_dir = os.path.join(res_dir, folder)
                   os.makedirs(out_dir, exist_ok=True)
-                  legacy = Image.new("RGBA", (size, size), (2, 14, 33, 255))
-                  inner_sz = max(1, int(size * 0.84))
+                  legacy = Image.new("RGBA", (size, size), (4, 13, 22, 255))
+                  inner_sz = max(1, int(round(size * 0.84)))
                   pad = (size - inner_sz) // 2
                   resized = img.resize((inner_sz, inner_sz), resampling)
                   legacy.paste(resized, (pad, pad), resized)
                   legacy.save(os.path.join(out_dir, "ic_launcher.png"))
                   legacy.save(os.path.join(out_dir, "ic_launcher_round.png"))
 
-              # Adaptive icon foreground (432x432 transparent canvas with centered emblem) + #020E21 background layer
+              # Adaptive icon foreground (432x432 transparent canvas with centered emblem) + #040D16 background layer
               fg_canvas = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-              fg_inner = img.resize((288, 288), resampling)
-              fg_canvas.paste(fg_inner, (72, 72), fg_inner)
+              fg_inner = img.resize((300, 300), resampling)
+              fg_canvas.paste(fg_inner, (66, 66), fg_inner)
               drawable_dir = os.path.join(res_dir, "drawable")
               os.makedirs(drawable_dir, exist_ok=True)
               fg_canvas.save(os.path.join(drawable_dir, "ic_launcher_foreground.png"))
@@ -146,7 +147,7 @@ jobs:
               values_dir = os.path.join(res_dir, "values")
               os.makedirs(values_dir, exist_ok=True)
               with open(os.path.join(values_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
-                  f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#020E21</color>\n</resources>\n')
+                  f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#040D16</color>\n</resources>\n')
               print("Generated Android APK launcher icons from", icon_src)
           else:
               print("Warning: launcher logo source not found; keeping default launcher icon")

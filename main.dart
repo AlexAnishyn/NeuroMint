@@ -163,10 +163,10 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
     try {
       final dynamic decoded = jsonDecode(rawMessage);
       if (decoded is! Map<String, dynamic>) return;
+      final String rawName =
+          ((decoded['fileName'] ?? decoded['filename']) as String?)?.trim() ?? '';
       final String fileName =
-          (decoded['fileName'] as String?)?.trim().isNotEmpty == true
-              ? (decoded['fileName'] as String).trim()
-              : 'neuromint-backup.json';
+          rawName.isNotEmpty ? rawName : 'neuromint-backup.json';
       final bool isBase64 = decoded['isBase64'] == true;
       final String content = (decoded['content'] as String?) ?? (isBase64 ? '' : '{}');
       final Uint8List bytes = isBase64
@@ -174,7 +174,11 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           : Uint8List.fromList(utf8.encode(content));
 
       final Uri? savedUri = await FilePicker.saveFile(
-        dialogTitle: 'Save NeuroMint File',
+        dialogTitle: fileName.endsWith('.xlsx')
+            ? 'Save Excel Template'
+            : fileName.endsWith('.png')
+                ? 'Save Artwork Image'
+                : 'Save NeuroMint File',
         fileName: fileName,
         bytes: bytes,
       );

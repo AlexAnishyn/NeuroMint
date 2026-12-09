@@ -692,6 +692,8 @@ export function triggerHoldStart(runtime: CreatureRuntime, kind: string): HoldRe
   return runtime.holdReaction;
 }
 
+const canvasCtxCache = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+
 export function drawCreatureFrame(
   canvas: HTMLCanvasElement,
   runtime: CreatureRuntime,
@@ -699,19 +701,30 @@ export function drawCreatureFrame(
   now: number,
   healthyLimits: boolean,
   uiStyle?: UiStyle,
-  netBalanceUAH = 0
+  netBalanceUAH = 0,
+  cachedSize?: { w: number; h: number }
 ): void {
-  const face = canvas.parentElement;
-  if (!face) return;
-  const w = Math.max(2, face.clientWidth);
-  const h = Math.max(2, face.clientHeight);
-  const dpr = Math.min(window.devicePixelRatio || 1, w < 460 ? 1.5 : 2);
-  if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
-    canvas.width = Math.floor(w * dpr);
-    canvas.height = Math.floor(h * dpr);
+  let w = cachedSize?.w ?? 0;
+  let h = cachedSize?.h ?? 0;
+  if (w < 2 || h < 2) {
+    const face = canvas.parentElement;
+    if (!face) return;
+    w = Math.max(2, face.clientWidth);
+    h = Math.max(2, face.clientHeight);
   }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, w < 460 ? 1.5 : 2);
+  const targetW = Math.floor(w * dpr);
+  const targetH = Math.floor(h * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+  let ctx = canvasCtxCache.get(canvas) ?? null;
+  if (!ctx) {
+    ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
+    if (!ctx) return;
+    canvasCtxCache.set(canvas, ctx);
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const dt = Math.min(0.05, Math.max(0.001, (now - runtime.lastNow) / 1000));

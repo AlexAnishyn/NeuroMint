@@ -50,6 +50,8 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
   const [creatureTick, setCreatureTick] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const backFaceRef = useRef<HTMLDivElement | null>(null);
+  const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const runtimeRef = useRef<CreatureRuntime>(createCreatureRuntime());
   const holdTimerRef = useRef<number | null>(null);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -64,24 +66,46 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
     setCreatureTick((n) => n + 1);
   }, [uiStyle]);
 
-  // Animation loop when flipped (throttled ~30fps when idle, full 60fps while holding)
+  // Cache back-face dimensions with ResizeObserver to avoid synchronous DOM layout reads per frame
+  useEffect(() => {
+    const face = backFaceRef.current;
+    if (!face) return;
+    const syncSize = () => {
+      sizeRef.current = {
+        w: Math.max(2, face.clientWidth),
+        h: Math.max(2, face.clientHeight),
+      };
+    };
+    syncSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(face);
+    return () => ro.disconnect();
+  }, []);
+
+  // Native-vsync animation loop when flipped (zero frame-pacing throttle for silky 60/120fps)
   useEffect(() => {
     if (!flipped) return;
     let rafId = 0;
-    let lastDraw = 0;
     const rt = runtimeRef.current;
     rt.lastNow = performance.now();
+    const spec = getActiveCreatureSpec(uiStyle, rt.poolIdx);
 
     const loop = (now: number) => {
       if (!document.hidden) {
-        const minInterval = rt.isHolding || rt.holdIntensity > 0.08 ? 14 : 32;
-        if (now - lastDraw >= minInterval) {
-          lastDraw = now;
-          const canvas = canvasRef.current;
-          if (canvas) {
-            const spec = getActiveCreatureSpec(uiStyle, rt.poolIdx);
-            drawCreatureFrame(canvas, rt, spec, now, healthyLimits, uiStyle, netUAHRef.current);
-          }
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const cached = sizeRef.current;
+          drawCreatureFrame(
+            canvas,
+            rt,
+            spec,
+            now,
+            healthyLimits,
+            uiStyle,
+            netUAHRef.current,
+            cached.w > 2 && cached.h > 2 ? cached : undefined
+          );
         }
       }
       rafId = requestAnimationFrame(loop);
@@ -277,6 +301,7 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
 
         {/* BACK FACE — Interactive 3D Creature Habitat */}
         <div
+          ref={backFaceRef}
           id="hero-balance-back"
           data-testid="creature-card-back"
           data-creature-kind={activeSpec.kind}

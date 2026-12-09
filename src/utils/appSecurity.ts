@@ -7,7 +7,10 @@ export const MAX_PIN_ATTEMPTS = 5;
 export const LOCKOUT_DURATION_MS = 30_000;
 const PBKDF2_ITERATIONS = 100_000;
 
+export type AppLockMode = 'none' | 'pin' | 'biometric';
+
 export interface AppSecurityConfig {
+  lockMode: AppLockMode;
   enabled: boolean;
   pinHash: string;
   pinSalt: string;
@@ -20,6 +23,7 @@ export interface AppSecurityConfig {
 
 export function createDefaultSecurityConfig(): AppSecurityConfig {
   return {
+    lockMode: 'none',
     enabled: false,
     pinHash: '',
     pinSalt: '',
@@ -182,14 +186,34 @@ export function sanitizeSecurityConfig(raw: unknown): AppSecurityConfig {
   const pinHash = typeof obj.pinHash === 'string' && obj.pinHash.length <= 200 ? obj.pinHash : '';
   const pinSalt = typeof obj.pinSalt === 'string' && obj.pinSalt.length <= 128 ? obj.pinSalt : '';
   const hasPin = Boolean(pinHash && pinSalt);
-  const enabled = Boolean(obj.enabled) && hasPin;
+
   const biometricCredentialId =
     typeof obj.biometricCredentialId === 'string' &&
     obj.biometricCredentialId.length > 0 &&
     obj.biometricCredentialId.length <= 512
       ? obj.biometricCredentialId
       : null;
-  const biometricEnabled = Boolean(obj.biometricEnabled) && enabled && Boolean(biometricCredentialId);
+
+  const rawMode = obj.lockMode;
+  let lockMode: AppLockMode = 'none';
+
+  if (rawMode === 'biometric') {
+    if (biometricCredentialId) lockMode = 'biometric';
+  } else if (rawMode === 'pin') {
+    if (hasPin) lockMode = 'pin';
+  } else if (rawMode === 'none') {
+    lockMode = 'none';
+  } else {
+    // Backwards-compatible migration from legacy configs without lockMode
+    if (Boolean(obj.enabled) && hasPin) {
+      lockMode = 'pin';
+    } else if (Boolean(obj.biometricEnabled) && biometricCredentialId) {
+      lockMode = 'biometric';
+    }
+  }
+
+  const enabled = lockMode !== 'none';
+  const biometricEnabled = lockMode === 'biometric' && Boolean(biometricCredentialId);
   const autoLockOnHide = Boolean(obj.autoLockOnHide) && enabled;
   const failedAttempts =
     typeof obj.failedAttempts === 'number' && Number.isFinite(obj.failedAttempts)
@@ -201,15 +225,55 @@ export function sanitizeSecurityConfig(raw: unknown): AppSecurityConfig {
       : 0;
 
   return {
+    lockMode,
     enabled,
+    pinHash: lockMode === 'pin' ? pinHash : '',
+    pinSalt: lockMode === 'pin' ? pinSalt : '',
+    biometricEnabled,
+    biometricCredentialId: lockMode === 'biometric' ? biometricCredentialId : null,
+    autoLockOnHide,
+    failedAttempts: lockMode === 'pin' ? failedAttempts : 0,
+    lockoutUntil: lockMode === 'pin' ? lockoutUntil : 0,
+  };
+}
+
+export function activatePinSecurity(
+  prev: AppSecurityConfig,
+  pinHash: string,
+  pinSalt: string
+): AppSecurityConfig {
+  return sanitizeSecurityConfig({
+    ...prev,
+    lockMode: 'pin',
+    enabled: true,
     pinHash,
     pinSalt,
-    biometricEnabled,
-    biometricCredentialId,
-    autoLockOnHide,
-    failedAttempts,
-    lockoutUntil,
-  };
+    biometricEnabled: false,
+    biometricCredentialId: null,
+    failedAttempts: 0,
+    lockoutUntil: 0,
+  });
+}
+
+export function activateBiometricSecurity(
+  prev: AppSecurityConfig,
+  credentialId: string
+): AppSecurityConfig {
+  return sanitizeSecurityConfig({
+    ...prev,
+    lockMode: 'biometric',
+    enabled: true,
+    pinHash: '',
+    pinSalt: '',
+    biometricEnabled: true,
+    biometricCredentialId: credentialId,
+    failedAttempts: 0,
+    lockoutUntil: 0,
+  });
+}
+
+export function disableAppSecurity(): AppSecurityConfig {
+  return createDefaultSecurityConfig();
 }
 
 export function loadSecurityConfig(): AppSecurityConfig {
@@ -232,7 +296,13 @@ export function saveSecurityConfig(config: AppSecurityConfig): void {
 }
 
 export function shouldLockOnStartup(config: AppSecurityConfig): boolean {
-  return Boolean(config.enabled && config.pinHash && config.pinSalt);
+  if (config.lockMode === 'pin') {
+    return Boolean(config.enabled && config.pinHash && config.pinSalt);
+  }
+  if (config.lockMode === 'biometric') {
+    return Boolean(config.enabled && config.biometricEnabled && config.biometricCredentialId);
+  }
+  return false;
 }
 
 export async function isBiometricPlatformAvailable(): Promise<boolean> {

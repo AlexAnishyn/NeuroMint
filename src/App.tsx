@@ -205,6 +205,13 @@ export default function App() {
 
   // Navigation & period state
   const [activeTab, setActiveTab] = useState<ActiveTab>('operations');
+  const [picturesVisitCount, setPicturesVisitCount] = useState<number>(0);
+  const handleSelectTab = (nextTab: ActiveTab) => {
+    if (nextTab === 'pictures' && activeTab !== 'pictures') {
+      setPicturesVisitCount((c) => c + 1);
+    }
+    setActiveTab(nextTab);
+  };
   const [opsFilter, setOpsFilter] = useState<OperationsFilter>('all');
   const [activeYear, setActiveYear] = useState<number>(() =>
     initialTxLoad.isDemoSeed ? 2026 : now.getFullYear()
@@ -933,10 +940,17 @@ export default function App() {
   };
 
   const handleDownloadBinary = useCallback(
-    (bytes: Uint8Array, fileName: string, mimeType: string, successToast: string) => {
+    (
+      bytes: Uint8Array,
+      fileName: string,
+      mimeType: string,
+      successToast: string,
+      onNativeComplete?: (saved: boolean) => void
+    ) => {
       try {
         const w = window as unknown as {
           NeuroMintExport?: { postMessage: (msg: string) => void };
+          __nmExportDone?: (ok: boolean) => void;
         };
         if (w.NeuroMintExport && typeof w.NeuroMintExport.postMessage === 'function') {
           let bin = '';
@@ -945,16 +959,31 @@ export default function App() {
             bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
           }
           const base64 = btoa(bin);
+          w.__nmExportDone = (saved: boolean) => {
+            if (saved) {
+              showToast(successToast);
+            }
+            if (onNativeComplete) onNativeComplete(saved);
+            delete w.__nmExportDone;
+          };
           w.NeuroMintExport.postMessage(
-            JSON.stringify({ filename: fileName, content: base64, isBase64: true })
+            JSON.stringify({
+              fileName,
+              filename: fileName,
+              mimeType,
+              content: base64,
+              isBase64: true,
+            })
           );
-          showToast(successToast);
           return;
         }
 
-        const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
-          type: mimeType,
-        });
+        const blob = new Blob(
+          [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+          {
+            type: mimeType,
+          }
+        );
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -964,7 +993,7 @@ export default function App() {
         a.remove();
         window.setTimeout(() => {
           URL.revokeObjectURL(url);
-        }, 1200);
+        }, 1500);
         showToast(successToast);
       } catch {
         showToast(pickLang(lang, 'Export failed', 'Ошибка экспорта', 'Помилка експорту'));
@@ -1004,7 +1033,45 @@ export default function App() {
     if (googleSheetsBusy) return;
     setGoogleSheetsBusy(true);
     try {
-      // Synchronous call to signInForGoogleSheets inside click gesture so popup stays trusted
+      const w = window as unknown as {
+        NeuroMintExport?: { postMessage: (msg: string) => void };
+      };
+      const isNativeApk = Boolean(
+        w.NeuroMintExport && typeof w.NeuroMintExport.postMessage === 'function'
+      );
+
+      // Inside Android APK embedded WebView, Google blocks OAuth popups (disallowed_useragent).
+      // Generate the exact .xlsx workbook, save it to the device, and open Google Sheets externally.
+      if (isNativeApk) {
+        const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
+        const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
+        const sheetsPortalUrl = 'https://docs.google.com/spreadsheets/u/0/';
+        handleDownloadBinary(
+          new Uint8Array(buffer),
+          fileName,
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          pickLang(
+            lang,
+            'Excel saved (.xlsx) — opening Google Sheets',
+            'Excel сохранён (.xlsx) — открываем Google Таблицы',
+            'Excel збережено (.xlsx) — відкриваємо Google Таблиці'
+          ),
+          (saved) => {
+            if (saved) {
+              setCreatedGoogleSheet({
+                spreadsheetId: 'drive-import',
+                spreadsheetUrl: sheetsPortalUrl,
+                title: fileName,
+                savedToDrive: true,
+              });
+              openExternalUrlInNewTab(sheetsPortalUrl);
+            }
+          }
+        );
+        return;
+      }
+
+      // Standard web browser: authenticate with Google OAuth, upload .xlsx -> convert directly on Google Drive -> open in Google Sheets
       let email = googleAuth.email;
       if (!getCachedSheetsToken()) {
         const signed = await signInForGoogleSheets();
@@ -1313,7 +1380,7 @@ export default function App() {
                 key={tabId}
                 type="button"
                 data-testid={`nav-tab-${tabId}`}
-                onClick={() => setActiveTab(tabId)}
+                onClick={() => handleSelectTab(tabId)}
                 className={`py-2 px-1 rounded-2xl text-xs font-black transition-all truncate ${
                   isActive
                     ? `tab-btn-active ${activeCls} bg-indigo-600 text-white shadow-sm`
@@ -1349,6 +1416,7 @@ export default function App() {
               }
               onDeleteTransaction={handleDeleteTransaction}
               onDeleteTransactions={handleDeleteTransactions}
+              onToast={showToast}
             />
           )}
 
@@ -1400,6 +1468,7 @@ export default function App() {
             <PicturesTab
               lang={lang}
               uiStyle={uiStyle}
+              tabVisitCount={picturesVisitCount}
               displayCurrency={displayCurrency}
               rates={rates}
               periodTransactions={periodTransactions}
