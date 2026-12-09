@@ -1,21 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Download, Maximize2, RefreshCw, X } from 'lucide-react';
+import { Download, Maximize2, RefreshCw, X } from 'lucide-react';
 import { pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import {
   buildArtSceneModel,
-  getDropdownStyleGroups,
-  getExclusiveStylesForUiTheme,
-  isValidArtStyleId,
   nextArtSeed,
   type ArtSceneHotspot,
   type ArtSceneModel,
-  type ArtStyleId,
 } from '../utils/artSceneModel';
 import { formatMoney, txAmountUAH } from '../utils/currency';
 
-const ART_STYLE_STORAGE_KEY = 'neuromint_art_style_v4';
-const ART_SEED_STORAGE_KEY = 'neuromint_art_seed_v4';
+const ART_SEED_BY_THEME_KEY = 'neuromint_art_seed_by_theme_v7';
 
 export interface PicturesTabProps {
   lang: LangCode;
@@ -277,7 +272,7 @@ function ArtworkStage({
     >
       <img
         src={displayedUrl}
-        alt={scene.resolvedStyleName[lang] || scene.resolvedStyleName.ru}
+        alt={pickLang(lang, 'Financial artwork', 'Финансовая картина', 'Фінансова картина')}
         decoding="async"
         style={{
           filter: scene.mood.cssFilter,
@@ -442,63 +437,42 @@ export const PicturesTab = React.memo(function PicturesTab({
   onDownloadBinary,
   onToast,
 }: PicturesTabProps) {
-  const [styleId, setStyleId] = useState<ArtStyleId>(() => {
+  const [seedByTheme, setSeedByTheme] = useState<Partial<Record<UiStyle, number>>>(() => {
     try {
-      const saved = localStorage.getItem(ART_STYLE_STORAGE_KEY);
-      if (saved && isValidArtStyleId(saved, uiStyle)) return saved;
-    } catch {
-      // ignore
-    }
-    return 'random';
-  });
-
-  const [seedByStyle, setSeedByStyle] = useState<Record<string, number>>(() => {
-    try {
-      const raw = localStorage.getItem(ART_SEED_STORAGE_KEY);
-      if (raw) return JSON.parse(raw) as Record<string, number>;
+      const raw = localStorage.getItem(ART_SEED_BY_THEME_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed as Partial<Record<UiStyle, number>>;
+      }
     } catch {
       // ignore
     }
     return {};
   });
 
+  const activeSeed = seedByTheme[uiStyle] ?? 0;
+
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [spinning, setSpinning] = useState(false);
   const [savingPng, setSavingPng] = useState(false);
 
-  // If user switches app UI theme while viewing an exclusive style from the previous theme,
-  // switch cleanly to the new theme's exclusive style
   useEffect(() => {
-    if (!isValidArtStyleId(styleId, uiStyle)) {
-      const newExclusives = getExclusiveStylesForUiTheme(uiStyle);
-      const fallbackId = newExclusives[0]?.id;
-      setStyleId(fallbackId && isValidArtStyleId(fallbackId, uiStyle) ? fallbackId : 'random');
-    }
-  }, [uiStyle, styleId]);
+    setSelectedSpotId(null);
+  }, [uiStyle]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(ART_STYLE_STORAGE_KEY, styleId);
+      localStorage.setItem(ART_SEED_BY_THEME_KEY, JSON.stringify(seedByTheme));
     } catch {
       // ignore
     }
-  }, [styleId]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(ART_SEED_STORAGE_KEY, JSON.stringify(seedByStyle));
-    } catch {
-      // ignore
-    }
-  }, [seedByStyle]);
-
-  const activeSeed = seedByStyle[styleId] || 0;
+  }, [seedByTheme]);
 
   const scene = useMemo(
     () =>
       buildArtSceneModel(
-        styleId,
+        'random',
         periodTransactions,
         periodLabel,
         lang,
@@ -508,7 +482,6 @@ export const PicturesTab = React.memo(function PicturesTab({
         uiStyle
       ),
     [
-      styleId,
       periodTransactions,
       periodLabel,
       lang,
@@ -558,7 +531,7 @@ export const PicturesTab = React.memo(function PicturesTab({
   // Quietly prefetch the next regeneration's image so "Перегенерировать" feels instant
   useEffect(() => {
     const nextScene = buildArtSceneModel(
-      styleId,
+      'random',
       periodTransactions,
       periodLabel,
       lang,
@@ -573,7 +546,6 @@ export const PicturesTab = React.memo(function PicturesTab({
       pre.src = nextScene.imageUrl;
     }
   }, [
-    styleId,
     activeSeed,
     uiStyle,
     scene.imageUrl,
@@ -594,8 +566,6 @@ export const PicturesTab = React.memo(function PicturesTab({
     return () => window.removeEventListener('keydown', onKey);
   }, [fullscreenOpen]);
 
-  const dropdownGroups = useMemo(() => getDropdownStyleGroups(uiStyle, lang), [uiStyle, lang]);
-
   const selectedSpot: ArtSceneHotspot | null = useMemo(() => {
     if (!selectedSpotId) return null;
     return scene.hotspots.find((h) => h.id === selectedSpotId) || null;
@@ -609,17 +579,10 @@ export const PicturesTab = React.memo(function PicturesTab({
   const handleRegenerate = () => {
     setSelectedSpotId(null);
     triggerSpin();
-    setSeedByStyle((prev) => ({
+    setSeedByTheme((prev) => ({
       ...prev,
-      [styleId]: nextArtSeed(prev[styleId] || 0),
+      [uiStyle]: nextArtSeed(prev[uiStyle] ?? 0),
     }));
-  };
-
-  const handleChangeDropdown = (nextValue: string) => {
-    if (!isValidArtStyleId(nextValue, uiStyle)) return;
-    setSelectedSpotId(null);
-    triggerSpin();
-    setStyleId(nextValue);
   };
 
   const handleSaveArtwork = async () => {
@@ -656,51 +619,17 @@ export const PicturesTab = React.memo(function PicturesTab({
 
   return (
     <section id="view-pictures" data-testid="view-pictures" className="space-y-2.5">
-      {/* Compact Ergonomic Style Dropdown + Universally Legible "Перегенерировать" Button */}
-      <div className="app-surface p-2.5 space-y-2">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 min-w-0">
-            <label htmlFor="art-style-select" className="sr-only">
-              {pickLang(lang, 'Art Style', 'Стиль картины', 'Стиль картини')}
-            </label>
-            <select
-              id="art-style-select"
-              data-testid="art-style-select"
-              value={styleId}
-              onChange={(e) => handleChangeDropdown(e.target.value)}
-              className="w-full appearance-none app-subsurface rounded-[var(--radius-input)] pl-3 pr-8 py-2 text-xs font-extrabold truncate cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-400/70"
-            >
-              {dropdownGroups.special.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.icon} {opt.label}
-                </option>
-              ))}
-              {dropdownGroups.exclusive.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.icon} {opt.label}
-                </option>
-              ))}
-              <optgroup label={dropdownGroups.thematicGroupLabel}>
-                {dropdownGroups.thematic.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.icon} {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted" />
-          </div>
-
-          <button
-            type="button"
-            data-testid="art-reassemble-btn"
-            onClick={handleRegenerate}
-            className="art-regen-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius-input)] text-xs font-black shrink-0 transition-transform active:scale-95 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${spinning ? 'animate-spin' : ''}`} />
-            <span>{pickLang(lang, 'Regenerate', 'Перегенерировать', 'Перегенерувати')}</span>
-          </button>
-        </div>
+      {/* Single Clean "Перегенерировать" Action Bar (all visual styles rotate invisibly under the hood) */}
+      <div className="app-surface p-2">
+        <button
+          type="button"
+          data-testid="art-reassemble-btn"
+          onClick={handleRegenerate}
+          className="art-regen-btn w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[var(--radius-input)] text-xs font-black transition-transform active:scale-[0.98] cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${spinning ? 'animate-spin' : ''}`} />
+          <span>{pickLang(lang, 'Regenerate', 'Перегенерировать', 'Перегенерувати')}</span>
+        </button>
       </div>
 
       {/* Main 3:4 Frameless Artwork Card (Zero helper text, Zero empty-period overlay) */}
@@ -803,7 +732,7 @@ export const PicturesTab = React.memo(function PicturesTab({
           data-testid="art-fullscreen-modal"
           role="dialog"
           aria-modal="true"
-          aria-label={scene.resolvedStyleName[lang] || scene.resolvedStyleName.ru}
+          aria-label={pickLang(lang, 'Financial artwork', 'Финансовая картина', 'Фінансова картина')}
           onClick={() => setFullscreenOpen(false)}
           className="fixed inset-0 z-[120] bg-slate-950/92 backdrop-blur-md flex flex-col items-center justify-center p-3 sm:p-5"
         >
@@ -812,11 +741,8 @@ export const PicturesTab = React.memo(function PicturesTab({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-full flex items-center justify-between gap-2 text-white">
-              <div className="min-w-0 flex items-center gap-1.5 text-xs font-extrabold truncate">
-                <span>{scene.resolvedStyleIcon}</span>
-                <span className="truncate">
-                  {scene.resolvedStyleName[lang] || scene.resolvedStyleName.ru}
-                </span>
+              <div className="min-w-0 text-xs font-extrabold uppercase tracking-wider text-white/85 truncate">
+                {scene.periodLabel}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
