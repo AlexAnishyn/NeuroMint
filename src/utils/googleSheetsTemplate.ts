@@ -1,9 +1,11 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   type Auth,
   type User,
 } from 'firebase/auth';
@@ -16,6 +18,8 @@ export const SHEETS_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive.file',
 ] as const;
+
+export const GOOGLE_DRIVE_PENDING_REDIRECT_KEY = 'neuromint_google_drive_redirect_pending';
 
 export const GOOGLE_DRIVE_UPLOAD_URL =
   'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink';
@@ -38,6 +42,26 @@ function ensureFirebaseAuth(): Auth {
     authInstance = getAuth(appInstance);
   }
   return authInstance;
+}
+
+export function buildGoogleSheetsAuthProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  SHEETS_SCOPES.forEach((scope) => provider.addScope(scope));
+  // Always display the Google Account picker so the user confirms which Google Drive account to save to
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
+
+export function isEmbeddedAndroidWebView(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as {
+    NeuroMintReady?: { postMessage?: (msg: string) => void };
+    NeuroMintExport?: { postMessage?: (msg: string) => void };
+  };
+  return Boolean(
+    typeof w.NeuroMintReady?.postMessage === 'function' ||
+      typeof w.NeuroMintExport?.postMessage === 'function'
+  );
 }
 
 interface GisTokenClient {
@@ -136,7 +160,7 @@ async function requestTokenViaGis(): Promise<{ email: string | null; accessToken
           }
         },
       });
-      client.requestAccessToken({ prompt: 'consent' });
+      client.requestAccessToken({ prompt: 'select_account consent' });
     } catch {
       if (!settled) {
         settled = true;
@@ -171,10 +195,27 @@ export function initGoogleSheetsAuth(
   }
 }
 
-export async function signInForGoogleSheets(): Promise<{ email: string | null; accessToken: string }> {
+export interface GoogleSheetsSignInResult {
+  email: string | null;
+  accessToken: string;
+  redirected?: boolean;
+}
+
+export async function signInForGoogleSheets(): Promise<GoogleSheetsSignInResult> {
   const auth = ensureFirebaseAuth();
-  const provider = new GoogleAuthProvider();
-  SHEETS_SCOPES.forEach((scope) => provider.addScope(scope));
+  const provider = buildGoogleSheetsAuthProvider();
+
+  // In Android APK WebView, popups are blocked by WebView default — use in-page Google OAuth redirect
+  // so Google's official Account Picker opens cleanly in-app and returns straight to NeuroMint.
+  if (isEmbeddedAndroidWebView()) {
+    try {
+      sessionStorage.setItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY, '1');
+    } catch {
+      // ignore storage restriction
+    }
+    await signInWithRedirect(auth, provider);
+    return { email: null, accessToken: '', redirected: true };
+  }
 
   try {
     isSigningIn = true;
@@ -189,17 +230,76 @@ export async function signInForGoogleSheets(): Promise<{ email: string | null; a
     const code = (err as { code?: string })?.code || '';
     if (
       code === 'auth/unauthorized-domain' ||
-      code === 'auth/operation-not-supported-in-this-environment'
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      code === 'auth/popup-blocked'
     ) {
-      // Try Google Identity Services OAuth2 token client directly before falling back
+      // Try Google Identity Services OAuth2 account picker token client
       const gisRes = await requestTokenViaGis();
       if (gisRes?.accessToken) {
         return gisRes;
+      }
+      // If popup was blocked on mobile browser, fall back cleanly to Google redirect account picker
+      if (code === 'auth/popup-blocked') {
+        try {
+          sessionStorage.setItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY, '1');
+        } catch {
+          // ignore
+        }
+        await signInWithRedirect(auth, provider);
+        return { email: null, accessToken: '', redirected: true };
       }
     }
     throw err;
   } finally {
     isSigningIn = false;
+  }
+}
+
+/**
+ * Completes a pending Google OAuth redirect sign-in (used on Android APK WebView or mobile browsers
+ * where popups are blocked). Returns the fresh OAuth access token if a redirect just finished.
+ */
+export async function completeGoogleSheetsRedirectSignIn(): Promise<{
+  email: string | null;
+  accessToken: string;
+  shouldAutoCreateTemplate: boolean;
+} | null> {
+  let pendingFlag = false;
+  try {
+    pendingFlag = sessionStorage.getItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY) === '1';
+  } catch {
+    pendingFlag = false;
+  }
+
+  // Avoid initializing Firebase Auth eagerly unless a redirect was actually initiated
+  if (!pendingFlag && !isEmbeddedAndroidWebView()) {
+    return null;
+  }
+
+  try {
+    const auth = ensureFirebaseAuth();
+    const result = await getRedirectResult(auth);
+    try {
+      sessionStorage.removeItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY);
+    } catch {
+      // ignore
+    }
+    if (!result) return null;
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) return null;
+    cachedAccessToken = credential.accessToken;
+    return {
+      email: result.user.email,
+      accessToken: cachedAccessToken,
+      shouldAutoCreateTemplate: pendingFlag,
+    };
+  } catch {
+    try {
+      sessionStorage.removeItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY);
+    } catch {
+      // ignore
+    }
+    return null;
   }
 }
 
@@ -259,8 +359,8 @@ export interface CreatedGoogleSheetResult {
   spreadsheetUrl: string;
   title: string;
   savedToDrive: boolean;
-  /** How the populated template was delivered so UI shows accurate instructions (never blank sheets.new) */
-  deliveryMode?: 'drive_direct' | 'android_share_xlsx' | 'local_xlsx_download';
+  /** How the populated template was delivered so UI shows accurate instructions */
+  deliveryMode?: 'drive_direct' | 'local_xlsx_download';
   fileName?: string;
 }
 

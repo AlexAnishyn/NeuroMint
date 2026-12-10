@@ -337,6 +337,9 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       },
     )
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setUserAgent(
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      )
       ..setBackgroundColor(const Color(0xFF040D16))
       ..addJavaScriptChannel(
         'NeuroMintReady',
@@ -377,12 +380,23 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         NavigationDelegate(
           onNavigationRequest: (NavigationRequest request) {
             final Uri? uri = Uri.tryParse(request.url);
-            if (uri != null &&
-                (uri.scheme == 'https' || uri.scheme == 'http') &&
-                uri.host != '127.0.0.1' &&
-                uri.host != 'localhost') {
-              launchUrl(uri, mode: LaunchMode.externalApplication);
-              return NavigationDecision.prevent;
+            if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+              final String host = uri.host.toLowerCase();
+              final bool isLocal = host == '127.0.0.1' || host == 'localhost';
+              final bool isGoogleAuthFlow =
+                  host == 'accounts.google.com' ||
+                  host == 'accounts.youtube.com' ||
+                  host == 'myaccount.google.com' ||
+                  host == 'oauth2.googleapis.com' ||
+                  host == 'apis.google.com' ||
+                  host == 'gstatic.com' ||
+                  host.endsWith('.gstatic.com') ||
+                  host.endsWith('.firebaseapp.com') ||
+                  host.endsWith('.web.app');
+              if (!isLocal && !isGoogleAuthFlow) {
+                launchUrl(uri, mode: LaunchMode.externalApplication);
+                return NavigationDecision.prevent;
+              }
             }
             return NavigationDecision.navigate;
           },

@@ -50,6 +50,8 @@ export interface MonobankStatementItem {
   comment?: string;
 }
 
+export type MonobankSyncStatus = 'loaded' | 'up_to_date' | 'empty' | 'error';
+
 export interface MonobankSavedConfig {
   connected: boolean;
   clientName: string;
@@ -61,6 +63,11 @@ export interface MonobankSavedConfig {
   token?: string;
   lastSyncedAt?: string;
   lastSyncedAdded?: number;
+  lastSyncedTotal?: number;
+  lastSyncStatus?: MonobankSyncStatus;
+  lastSyncedCardLabel?: string;
+  lastSyncedPeriodDays?: number;
+  lastSyncError?: string;
   lastApiCallAt?: number;
   cardLastSynced?: Record<string, number>;
 }
@@ -520,6 +527,13 @@ export function loadMonobankConfig(): MonobankSavedConfig | null {
         ? parsed.syncDays
         : 14;
 
+    const validStatuses: MonobankSyncStatus[] = ['loaded', 'up_to_date', 'empty', 'error'];
+    const lastSyncStatus =
+      typeof parsed.lastSyncStatus === 'string' &&
+      validStatuses.includes(parsed.lastSyncStatus as MonobankSyncStatus)
+        ? (parsed.lastSyncStatus as MonobankSyncStatus)
+        : undefined;
+
     return {
       connected: true,
       clientName: typeof parsed.clientName === 'string' ? parsed.clientName : 'Monobank',
@@ -532,6 +546,14 @@ export function loadMonobankConfig(): MonobankSavedConfig | null {
       lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : undefined,
       lastSyncedAdded:
         typeof parsed.lastSyncedAdded === 'number' ? parsed.lastSyncedAdded : undefined,
+      lastSyncedTotal:
+        typeof parsed.lastSyncedTotal === 'number' ? parsed.lastSyncedTotal : undefined,
+      lastSyncStatus,
+      lastSyncedCardLabel:
+        typeof parsed.lastSyncedCardLabel === 'string' ? parsed.lastSyncedCardLabel : undefined,
+      lastSyncedPeriodDays:
+        typeof parsed.lastSyncedPeriodDays === 'number' ? parsed.lastSyncedPeriodDays : undefined,
+      lastSyncError: typeof parsed.lastSyncError === 'string' ? parsed.lastSyncError : undefined,
       lastApiCallAt: typeof parsed.lastApiCallAt === 'number' ? parsed.lastApiCallAt : undefined,
       cardLastSynced:
         parsed.cardLastSynced && typeof parsed.cardLastSynced === 'object'
@@ -559,6 +581,11 @@ export function saveMonobankConfig(config: MonobankSavedConfig | null): void {
         token: config.rememberToken ? config.token : undefined,
         lastSyncedAt: config.lastSyncedAt,
         lastSyncedAdded: config.lastSyncedAdded,
+        lastSyncedTotal: config.lastSyncedTotal,
+        lastSyncStatus: config.lastSyncStatus,
+        lastSyncedCardLabel: config.lastSyncedCardLabel,
+        lastSyncedPeriodDays: config.lastSyncedPeriodDays,
+        lastSyncError: config.lastSyncError,
         lastApiCallAt: config.lastApiCallAt,
         cardLastSynced: config.cardLastSynced || {},
       };
@@ -696,4 +723,140 @@ export function formatMonobankError(err: unknown, lang: LangCode): string {
     'Ошибка синхронизации Monobank — попробуйте через минуту',
     'Помилка синхронізації Monobank — спробуйте за хвилину'
   );
+}
+
+export interface MonobankSyncSummary {
+  tone: 'success' | 'info' | 'warning' | 'error';
+  headline: string;
+  detail: string;
+}
+
+/**
+ * Pure human-readable status summary for the Connected Monobank panel so users immediately know
+ * whether operations were loaded on initial connect or subsequent refreshes.
+ */
+export function summarizeMonobankSyncResult(
+  config: Pick<
+    MonobankSavedConfig,
+    | 'lastSyncStatus'
+    | 'lastSyncedAdded'
+    | 'lastSyncedTotal'
+    | 'lastSyncedAt'
+    | 'lastSyncedCardLabel'
+    | 'lastSyncedPeriodDays'
+    | 'lastSyncError'
+    | 'syncDays'
+  >,
+  lang: LangCode
+): MonobankSyncSummary {
+  const days = config.lastSyncedPeriodDays || config.syncDays || 14;
+  const added = typeof config.lastSyncedAdded === 'number' ? config.lastSyncedAdded : 0;
+  const total = typeof config.lastSyncedTotal === 'number' ? config.lastSyncedTotal : added;
+  const card = config.lastSyncedCardLabel ? `${config.lastSyncedCardLabel} · ` : '';
+  const timeStr = config.lastSyncedAt
+    ? new Date(config.lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : '';
+  const timeSuffix = timeStr ? ` · ${timeStr}` : '';
+
+  const effectiveStatus: MonobankSyncStatus | 'pending' =
+    config.lastSyncStatus ||
+    (config.lastSyncedAt ? (added > 0 ? 'loaded' : 'up_to_date') : 'pending');
+
+  if (effectiveStatus === 'error') {
+    return {
+      tone: 'error',
+      headline: pickLang(
+        lang,
+        'Cards connected, but operations did not load yet',
+        'Карты подключены, но операции пока не загрузились',
+        'Картки підключено, але операції ще не завантажились'
+      ),
+      detail:
+        config.lastSyncError ||
+        pickLang(
+          lang,
+          'Tap "Sync now" once the 60s limit clears to pull operations.',
+          'Нажмите «Синхронизировать сейчас», чтобы повторить загрузку выписки.',
+          'Натисніть «Синхронізувати зараз», щоб повторити завантаження виписки.'
+        ),
+    };
+  }
+
+  if (effectiveStatus === 'loaded') {
+    return {
+      tone: 'success',
+      headline: pickLang(
+        lang,
+        `Operations loaded: +${added} added to NeuroMint`,
+        `Операции загружены: +${added} добавлено в бюджет`,
+        `Операції завантажено: +${added} додано до бюджету`
+      ),
+      detail: pickLang(
+        lang,
+        `${card}last ${days} days${timeSuffix} · already visible in Operations & Analytics`,
+        `${card}за ${days} дн.${timeSuffix} · уже отображаются в «Операциях» и аналитике`,
+        `${card}за ${days} дн.${timeSuffix} · вже відображаються в «Операціях» та аналітиці`
+      ),
+    };
+  }
+
+  if (effectiveStatus === 'up_to_date') {
+    return {
+      tone: 'info',
+      headline:
+        total > 0
+          ? pickLang(
+              lang,
+              `Up to date — all ${total} operations are already imported`,
+              `Данные актуальны — все ${total} опер. уже загружены`,
+              `Дані актуальні — усі ${total} опер. вже завантажено`
+            )
+          : pickLang(
+              lang,
+              'Synced — your operations are up to date',
+              'Синхронизировано — данные актуальны',
+              'Синхронізовано — дані актуальні'
+            ),
+      detail: pickLang(
+        lang,
+        `${card}last ${days} days${timeSuffix} · duplicates skipped automatically`,
+        `${card}за ${days} дн.${timeSuffix} · дубликаты пропускаются автоматически`,
+        `${card}за ${days} дн.${timeSuffix} · дублікати пропускаються автоматично`
+      ),
+    };
+  }
+
+  if (effectiveStatus === 'empty') {
+    return {
+      tone: 'warning',
+      headline: pickLang(
+        lang,
+        `Connected — no operations found in the last ${days} days`,
+        `Подключено — за последние ${days} дн. операций по этой карте нет`,
+        `Підключено — за останні ${days} дн. операцій за цією карткою немає`
+      ),
+      detail: pickLang(
+        lang,
+        `${card}Try choosing 30 days or another card below${timeSuffix}`,
+        `${card}Попробуйте выбрать 30 дн. или другую карту ниже${timeSuffix}`,
+        `${card}Спробуйте обрати 30 дн. або іншу картку нижче${timeSuffix}`
+      ),
+    };
+  }
+
+  return {
+    tone: 'info',
+    headline: pickLang(
+      lang,
+      'Cards connected — ready to pull operations',
+      'Карты подключены — готово к загрузке операций',
+      'Картки підключено — готово до завантаження операцій'
+    ),
+    detail: pickLang(
+      lang,
+      'Tap "Sync now" below to import your recent card transactions.',
+      'Нажмите «Синхронизировать сейчас», чтобы загрузить операции по выбранным картам.',
+      'Натисніть «Синхронізувати зараз», щоб завантажити операції за обраними картками.'
+    ),
+  };
 }

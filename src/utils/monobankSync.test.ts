@@ -14,6 +14,7 @@ import {
   pickDefaultSelectedAccountIds,
   pickNextAccountForAutoSync,
   stripLegacyDemoMonobankTransactions,
+  summarizeMonobankSyncResult,
   type MonobankAccount,
   type MonobankSavedConfig,
   type MonobankStatementItem,
@@ -242,4 +243,62 @@ test('automatically translates Ukrainian Monobank operations to Russian when lan
   assert.equal(ukTxs[2].title, 'Сільпо · Овочі та хліб додому');
   assert.equal(ukTxs[3].title, 'Оплата комунальних послуг');
 });
+
+test('summarizeMonobankSyncResult clearly reports initial sync loaded, up_to_date, empty, and error states', () => {
+  const loaded = summarizeMonobankSyncResult(
+    {
+      lastSyncStatus: 'loaded',
+      lastSyncedAdded: 14,
+      lastSyncedTotal: 14,
+      lastSyncedCardLabel: 'Чёрная карта ₴ •••• 4821',
+      lastSyncedPeriodDays: 14,
+      lastSyncedAt: '2026-12-10T10:15:00.000Z',
+      syncDays: 14,
+    },
+    'ru'
+  );
+  assert.equal(loaded.tone, 'success');
+  assert.ok(loaded.headline.includes('+14'));
+  assert.ok(loaded.detail.includes('Чёрная карта ₴ •••• 4821'));
+
+  const upToDate = summarizeMonobankSyncResult(
+    {
+      lastSyncStatus: 'up_to_date',
+      lastSyncedAdded: 0,
+      lastSyncedTotal: 9,
+      lastSyncedPeriodDays: 14,
+      lastSyncedAt: '2026-12-10T10:16:00.000Z',
+      syncDays: 14,
+    },
+    'ru'
+  );
+  assert.equal(upToDate.tone, 'info');
+  assert.ok(upToDate.headline.includes('9'));
+
+  const empty = summarizeMonobankSyncResult(
+    {
+      lastSyncStatus: 'empty',
+      lastSyncedAdded: 0,
+      lastSyncedTotal: 0,
+      lastSyncedPeriodDays: 14,
+      lastSyncedAt: '2026-12-10T10:17:00.000Z',
+      syncDays: 14,
+    },
+    'ru'
+  );
+  assert.equal(empty.tone, 'warning');
+  assert.ok(empty.headline.includes('14'));
+
+  const failed = summarizeMonobankSyncResult(
+    {
+      lastSyncStatus: 'error',
+      lastSyncError: 'Monobank разрешает обновлять данные раз в 60 секунд',
+      syncDays: 14,
+    },
+    'ru'
+  );
+  assert.equal(failed.tone, 'error');
+  assert.ok(failed.detail.includes('60 секунд'));
+});
+
 

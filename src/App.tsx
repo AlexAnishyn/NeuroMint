@@ -56,13 +56,12 @@ import {
   validateGoalSavedAmount,
 } from './utils/forecastMath';
 import {
+  completeGoogleSheetsRedirectSignIn,
   createGoogleSheetsTemplate,
   getCachedSheetsToken,
   initGoogleSheetsAuth,
-  isNativeShareAvailable,
   signInForGoogleSheets,
   signOutGoogleSheets,
-  tryShareNativeExcelFile,
   type CreatedGoogleSheetResult,
 } from './utils/googleSheetsTemplate';
 import {
@@ -354,6 +353,45 @@ export default function App() {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastMsg(''), 2800);
   }, []);
+
+  // Complete Google Account Picker redirect sign-in (used on Android APK WebView or popup-blocked browsers)
+  const redirectCheckedRef = useRef(false);
+  useEffect(() => {
+    if (redirectCheckedRef.current) return;
+    redirectCheckedRef.current = true;
+    void (async () => {
+      const redirectRes = await completeGoogleSheetsRedirectSignIn();
+      if (!redirectRes) return;
+      setGoogleAuth({ signedIn: true, email: redirectRes.email, hasToken: true });
+      if (redirectRes.shouldAutoCreateTemplate) {
+        setSettingsOpen(true);
+        setGoogleSheetsBusy(true);
+        try {
+          const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
+          setCreatedGoogleSheet(created);
+          showToast(
+            pickLang(
+              lang,
+              'Ready on Google Drive — tap Open',
+              'Готовый шаблон с примерами создан на Google Диске — нажмите «Открыть»',
+              'Готовий шаблон із прикладами створено на Google Диску — натисніть «Відкрити»'
+            )
+          );
+        } catch {
+          showToast(
+            pickLang(
+              lang,
+              'Google connected — tap "Save template to Google Drive" again',
+              'Аккаунт Google подключён — нажмите «Сохранить образец на Google Диск» ещё раз',
+              'Акаунт Google підключено — натисніть «Зберегти зразок на Google Диск» ще раз'
+            )
+          );
+        } finally {
+          setGoogleSheetsBusy(false);
+        }
+      }
+    })();
+  }, [defaultCurrency, lang, showToast]);
 
   // Sync theme, style, and scale to <html>
   useEffect(() => {
@@ -1047,66 +1085,11 @@ export default function App() {
     }
   };
 
-  const lastPreparedTemplateRef = useRef<{ buffer: ArrayBuffer; fileName: string; title: string } | null>(null);
-
-  const handleSharePreparedGoogleSheetNative = useCallback(async () => {
-    try {
-      let artifact = lastPreparedTemplateRef.current;
-      if (!artifact) {
-        const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
-        const generated = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
-        artifact = {
-          buffer: generated.buffer,
-          fileName: generated.fileName,
-          title: pickLang(
-            lang,
-            'NeuroMint — Budget Template',
-            'NeuroMint — Шаблон таблицы операций',
-            'NeuroMint — Шаблон таблиці операцій'
-          ),
-        };
-        lastPreparedTemplateRef.current = artifact;
-      }
-      if (tryShareNativeExcelFile(artifact.buffer, artifact.fileName, artifact.title)) {
-        return;
-      }
-      // Fallback if running on older APK without NeuroMintShareFile channel: save populated .xlsx directly
-      handleDownloadBinary(
-        new Uint8Array(artifact.buffer),
-        artifact.fileName,
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        pickLang(
-          lang,
-          'Template saved (.xlsx) — open with Google Sheets',
-          'Шаблон сохранён (.xlsx) — откройте его в Google Таблицах',
-          'Шаблон збережено (.xlsx) — відкрийте його в Google Таблицях'
-        )
-      );
-    } catch {
-      showToast(
-        pickLang(
-          lang,
-          'Could not open template file',
-          'Не удалось открыть файл шаблона',
-          'Не вдалося відкрити файл шаблону'
-        )
-      );
-    }
-  }, [defaultCurrency, handleDownloadBinary, lang, showToast]);
-
   const handleOpenGoogleSheetsTemplate = async () => {
     if (googleSheetsBusy) return;
     setCreatedGoogleSheet(null);
     setGoogleSheetsBusy(true);
     try {
-      const w = window as unknown as {
-        NeuroMintExport?: { postMessage: (msg: string) => void };
-      };
-      const isNativeApk = Boolean(
-        isNativeShareAvailable() ||
-          (w.NeuroMintExport && typeof w.NeuroMintExport.postMessage === 'function')
-      );
-
       const templateTitle = pickLang(
         lang,
         'NeuroMint — Budget Template',
@@ -1114,92 +1097,14 @@ export default function App() {
         'NeuroMint — Шаблон таблиці операцій'
       );
 
-      const preparePopulatedFileFallback = async (forAndroidApk: boolean) => {
-        const { buildExcelTemplateBuffer, buildTemplateClipboardTsv } = await import(
-          './utils/excelTemplate'
-        );
-        const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
-        lastPreparedTemplateRef.current = { buffer, fileName, title: templateTitle };
-
-        // Also copy full sample template (headers + hints + 3 sample rows) to clipboard
-        try {
-          if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(
-              buildTemplateClipboardTsv(lang, defaultCurrency, new Date())
-            );
-          }
-        } catch {
-          // ignore clipboard permission restriction
-        }
-
-        if (forAndroidApk) {
-          // Send the REAL populated .xlsx directly via Android Share sheet (Save to Drive / Open in Google Sheets)
-          const shared = tryShareNativeExcelFile(buffer, fileName, templateTitle);
-          if (!shared) {
-            handleDownloadBinary(
-              new Uint8Array(buffer),
-              fileName,
-              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              pickLang(
-                lang,
-                'Populated template saved (.xlsx)',
-                'Заполненный шаблон сохранён (.xlsx)',
-                'Заповнений шаблон збережено (.xlsx)'
-              )
-            );
-          }
-          setCreatedGoogleSheet({
-            spreadsheetId: 'android-native-xlsx',
-            spreadsheetUrl: 'https://drive.google.com/drive/my-drive',
-            title: templateTitle,
-            savedToDrive: false,
-            deliveryMode: 'android_share_xlsx',
-            fileName,
-          });
-          showToast(
-            pickLang(
-              lang,
-              'Choose Google Drive or Google Sheets to open the ready template',
-              'Выберите «Диск» или «Google Таблицы» — откроется готовый шаблон с примерами',
-              'Оберіть «Диск» або «Google Таблиці» — відкриється готовий шаблон із прикладами'
-            )
-          );
-          return;
-        }
-
-        // Web preview where Google OAuth popup domain is blocked: download real populated .xlsx + link to Google Drive
-        handleDownloadBinary(
-          new Uint8Array(buffer),
-          fileName,
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          pickLang(
-            lang,
-            'Ready template downloaded (.xlsx) — upload it to Google Drive',
-            'Готовый шаблон с примерами скачан (.xlsx) — загрузите его на Google Диск',
-            'Готовий шаблон із прикладами завантажено (.xlsx) — додайте його на Google Диск'
-          )
-        );
-        setCreatedGoogleSheet({
-          spreadsheetId: 'local-xlsx-template',
-          spreadsheetUrl: 'https://drive.google.com/drive/my-drive',
-          title: templateTitle,
-          savedToDrive: false,
-          deliveryMode: 'local_xlsx_download',
-          fileName,
-        });
-      };
-
-      // Inside Android APK WebView, Google blocks OAuth popups — deliver the REAL populated .xlsx via Android Share -> Drive/Sheets (never blank sheets.new!)
-      if (isNativeApk) {
-        await preparePopulatedFileFallback(true);
-        return;
-      }
-
-      // Standard browser: authenticate with Google OAuth, create real populated template directly on user's Google Drive
+      // Always authenticate via Google Account Picker so the user confirms which Google account to save to
       try {
         let email = googleAuth.email;
         if (!getCachedSheetsToken()) {
           const signed = await signInForGoogleSheets();
+          if (signed.redirected) {
+            return;
+          }
           email = signed.email;
           setGoogleAuth({ signedIn: true, email, hasToken: true });
         }
@@ -1217,10 +1122,30 @@ export default function App() {
         const code = (oauthErr as { code?: string })?.code || '';
         if (
           code === 'auth/unauthorized-domain' ||
-          code === 'auth/operation-not-supported-in-this-environment' ||
-          code === 'auth/popup-blocked'
+          code === 'auth/operation-not-supported-in-this-environment'
         ) {
-          await preparePopulatedFileFallback(false);
+          // Last-resort web fallback only if domain is unauthorized: download populated .xlsx + Drive link
+          const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
+          const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
+          handleDownloadBinary(
+            new Uint8Array(buffer),
+            fileName,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            pickLang(
+              lang,
+              'Ready template downloaded (.xlsx) — upload it to Google Drive',
+              'Готовый шаблон с примерами скачан (.xlsx) — загрузите его на Google Диск',
+              'Готовий шаблон із прикладами завантажено (.xlsx) — додайте його на Google Диск'
+            )
+          );
+          setCreatedGoogleSheet({
+            spreadsheetId: 'local-xlsx-template',
+            spreadsheetUrl: 'https://drive.google.com/drive/my-drive',
+            title: templateTitle,
+            savedToDrive: false,
+            deliveryMode: 'local_xlsx_download',
+            fileName,
+          });
           return;
         }
         throw oauthErr;
@@ -1251,9 +1176,9 @@ export default function App() {
         showToast(
           pickLang(
             lang,
-            'Could not prepare Google Drive sheet — please try again',
-            'Не удалось подготовить таблицу для Google Диска — попробуйте ещё раз',
-            'Не вдалося підготувати таблицю для Google Диска — спробуйте ще раз'
+            'Could not save template to Google Drive — please try again',
+            'Не удалось сохранить таблицу на Google Диск — попробуйте ещё раз',
+            'Не вдалося зберегти таблицю на Google Диск — спробуйте ще раз'
           )
         );
       }
@@ -1386,6 +1311,9 @@ export default function App() {
         );
         if (disposed) return;
         const { addedCount } = handleMergeBankTransactions(txs);
+        const cardLabel = formatMonobankAccountLabel(account, langRef.current);
+        const syncStatus =
+          addedCount > 0 ? 'loaded' : txs.length > 0 ? 'up_to_date' : 'empty';
 
         const latestCfg = loadMonobankConfig();
         if (latestCfg) {
@@ -1393,6 +1321,11 @@ export default function App() {
             ...latestCfg,
             lastSyncedAt: new Date(nowMs).toISOString(),
             lastSyncedAdded: addedCount,
+            lastSyncedTotal: txs.length,
+            lastSyncStatus: syncStatus,
+            lastSyncedCardLabel: cardLabel,
+            lastSyncedPeriodDays: cfg.syncDays,
+            lastSyncError: undefined,
             lastApiCallAt: nowMs,
             cardLastSynced: {
               ...(latestCfg.cardLastSynced || {}),
@@ -1402,7 +1335,6 @@ export default function App() {
         }
 
         if (addedCount > 0) {
-          const cardLabel = formatMonobankAccountLabel(account, langRef.current);
           showToast(
             pickLang(
               langRef.current,
@@ -1874,7 +1806,6 @@ export default function App() {
         googleSheetsBusy={googleSheetsBusy}
         createdGoogleSheet={createdGoogleSheet}
         onOpenGoogleSheetsTemplate={() => void handleOpenGoogleSheetsTemplate()}
-        onShareGoogleSheetNative={() => void handleSharePreparedGoogleSheetNative()}
         onSignOutGoogleSheets={() => void handleSignOutGoogleSheets()}
         onParseSpreadsheetFile={handleParseSpreadsheetFile}
         onCommitImportedTransactions={handleCommitImportedTransactions}

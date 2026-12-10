@@ -452,17 +452,17 @@ body {
   background-size: var(--bg-body-size);
   color: var(--text-main);
   min-height: 100vh;
-  padding-top: calc(3.55rem + env(safe-area-inset-top));
+  padding-top: calc(4.1rem + env(safe-area-inset-top));
   padding-bottom: calc(6.8rem + env(safe-area-inset-bottom));
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
 }
 html.high-zoom-layout body {
-  padding-top: calc(4.1rem + env(safe-area-inset-top));
+  padding-top: calc(4.55rem + env(safe-area-inset-top));
   padding-bottom: calc(9.4rem + env(safe-area-inset-bottom));
 }
 
-/* Header — generous borderless logo & title at 100%, bold enlarged logo at 115%-125% */
+/* Header — bold enlarged borderless logo & title on mobile and desktop */
 .app-header-bar {
   background-color: var(--bar-bg) !important;
   border-bottom: 1px solid var(--bar-border) !important;
@@ -472,13 +472,13 @@ html.high-zoom-layout body {
   padding-bottom: 0.32rem;
 }
 .header-brand-logo {
-  width: clamp(44px, calc(48px * var(--ui-scale)), 64px);
-  height: clamp(44px, calc(48px * var(--ui-scale)), 64px);
+  width: clamp(52px, calc(55px * var(--ui-scale)), 72px);
+  height: clamp(52px, calc(55px * var(--ui-scale)), 72px);
   flex-shrink: 0;
 }
 html.high-zoom-layout .header-brand-logo {
-  width: clamp(54px, calc(56px * var(--ui-scale)), 70px);
-  height: clamp(54px, calc(56px * var(--ui-scale)), 70px);
+  width: clamp(60px, calc(64px * var(--ui-scale)), 78px);
+  height: clamp(60px, calc(64px * var(--ui-scale)), 78px);
 }
 #header-app-title {
   font-family: 'Philosopher', 'Marcellus', 'Playfair Display', Georgia, serif !important;
@@ -490,7 +490,7 @@ html.high-zoom-layout .header-brand-logo {
   color: transparent !important;
   -webkit-text-stroke: 0.4px rgba(104, 64, 13, 0.35);
   filter: drop-shadow(0 0.75px 0 rgba(255, 248, 225, 0.85)) drop-shadow(0 1px 1px rgba(15, 23, 42, 0.14));
-  font-size: clamp(1.04rem, calc(1.18rem * var(--ui-scale)), 1.42rem) !important;
+  font-size: clamp(0.95rem, calc(1.06rem * var(--ui-scale)), 1.38rem) !important;
   line-height: 1 !important;
   display: inline-block;
   padding-top: 1px;

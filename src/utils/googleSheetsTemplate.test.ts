@@ -6,14 +6,22 @@ import {
   SHEETS_SCOPES,
   XLSX_MIME,
   buildDriveMultipartSheetUploadBody,
+  buildGoogleSheetsAuthProvider,
   buildGoogleSheetsTemplatePayload,
   buildTemplateFormattingAndValidationRequests,
   resolveGoogleSheetOpenUrl,
 } from './googleSheetsTemplate';
 
-test('Google Sheets/Drive integration requests both spreadsheets and drive.file scopes', () => {
+test('Google Sheets/Drive integration requests both spreadsheets and drive.file scopes and account picker', () => {
   assert.ok(SHEETS_SCOPES.includes('https://www.googleapis.com/auth/spreadsheets'));
   assert.ok(SHEETS_SCOPES.includes('https://www.googleapis.com/auth/drive.file'));
+
+  const provider = buildGoogleSheetsAuthProvider() as unknown as {
+    getCustomParameters?: () => Record<string, string>;
+    customParameters?: Record<string, string>;
+  };
+  const params = provider.getCustomParameters?.() || provider.customParameters || {};
+  assert.equal(params.prompt, 'select_account', 'Google Drive auth must always prompt for account selection');
 });
 
 test('buildGoogleSheetsTemplatePayload creates a styled template with headers, format hints, 3 example rows, and Guide sheet', () => {
