@@ -224,7 +224,7 @@ export const AppLockScreen = React.memo(function AppLockScreen({
     >
       <div className="app-surface border w-full max-w-[340px] p-6 shadow-2xl flex flex-col items-center">
         <div className="flex items-center gap-2.5 mb-2">
-          <NeuroMintLogo className="w-11 h-11" />
+          <NeuroMintLogo className="w-15 h-15" />
           <span className="text-xl font-black tracking-wide">NeuroMint</span>
         </div>
 

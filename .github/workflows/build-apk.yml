@@ -63,7 +63,7 @@ jobs:
           fi
 
           cd android_shell
-          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0' url_launcher 'local_auth:^2.3.0'
+          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0' url_launcher 'local_auth:^2.3.0' 'share_plus:^10.1.4' 'path_provider:^2.1.5'
 
           # Bump versionCode monotonically on every CI run so Android updates the APK in place without reinstalling
           BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
@@ -119,13 +119,9 @@ jobs:
               for folder, size in densities.items():
                   out_dir = os.path.join(res_dir, folder)
                   os.makedirs(out_dir, exist_ok=True)
-                  transparent = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-                  inner_sz = max(1, int(round(size * 0.96)))
-                  pad = (size - inner_sz) // 2
-                  resized = img.resize((inner_sz, inner_sz), resampling)
-                  transparent.paste(resized, (pad, pad), resized)
-                  transparent.save(os.path.join(out_dir, "ic_launcher.png"))
-                  transparent.save(os.path.join(out_dir, "ic_launcher_round.png"))
+                  resized = img.resize((size, size), resampling)
+                  resized.save(os.path.join(out_dir, "ic_launcher.png"))
+                  resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
 
               print("Generated pure transparent Android APK launcher icons from", icon_src)
           else:
@@ -301,6 +297,16 @@ jobs:
               xml = xml.replace(
                   "<application",
                   '<application android:extractNativeLibs="false"',
+                  1,
+              )
+          xml = xml.replace(
+              'android:windowSoftInputMode="adjustResize"',
+              'android:windowSoftInputMode="adjustNothing"',
+          )
+          if 'android:windowSoftInputMode=' not in xml:
+              xml = xml.replace(
+                  "<activity",
+                  '<activity android:windowSoftInputMode="adjustNothing"',
                   1,
               )
           with open(manifest_path, "w", encoding="utf-8") as f:

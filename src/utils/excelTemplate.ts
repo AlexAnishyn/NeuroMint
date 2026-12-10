@@ -6,6 +6,7 @@ import {
   pickLang,
 } from '../data/constants';
 import type { CurrencyCode, LangCode } from '../types';
+import { pad2 } from './analyticsMath';
 
 export interface ExcelTemplateArtifact {
   buffer: ArrayBuffer;
@@ -18,6 +19,8 @@ export interface ExcelTemplateData {
   headers: string[];
   /** Inline format hint row (Row 2) with ZERO numeric amounts so it is safely ignored on import */
   formatHintRow: string[];
+  /** 3 clearly labeled example rows (Rows 3-5) demonstrating how to fill incomes and expenses */
+  sampleRows: Array<Array<string | number>>;
   /** Dropdown reference values for Google Sheets data validation */
   validationLists: {
     types: string[];
@@ -54,17 +57,29 @@ export function getTemplateValidationLists(
 }
 
 /**
- * Shared localized fillable template (WITHOUT fake financial rows) for both
- * Google Sheets creation and local .xlsx download.
- * Row 1 = column headers, Row 2 = non-numeric format hint, Rows 3+ = ready for user entries.
+ * Shared localized template with clear sample rows showing how to enter incomes & expenses
+ * for both Google Sheets and local .xlsx download.
+ * Row 1 = column headers, Row 2 = non-numeric format hint, Rows 3-5 = labeled examples, Rows 6+ = blank.
  */
 export function buildExcelTemplateRows(
   lang: LangCode,
   defaultCurrency: CurrencyCode,
-  _now = new Date()
+  now = new Date()
 ): ExcelTemplateData {
   const curr = defaultCurrency || 'UAH';
   const validationLists = getTemplateValidationLists(lang, curr);
+  const ym = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+
+  const incWord = pickLang(lang, 'Income', 'Доход', 'Дохід');
+  const expWord = pickLang(lang, 'Expense', 'Расход', 'Витрата');
+  const salaryCat = pickLang(lang, 'Salary', 'Зарплата', 'Зарплата');
+  const groceriesCat = pickLang(lang, 'Groceries', 'Продукты', 'Продукти');
+  const cafeCat = pickLang(lang, 'Cafe', 'Кафе', 'Кафе');
+
+  const isLowDenomCurr = curr === 'USD' || curr === 'EUR';
+  const salaryAmt = isLowDenomCurr ? 1500 : 35000;
+  const groceriesAmt = isLowDenomCurr ? 45 : 1250;
+  const cafeAmt = isLowDenomCurr ? 8 : 240;
 
   const headers = [
     pickLang(lang, 'Date', 'Дата', 'Дата'),
@@ -90,6 +105,48 @@ export function buildExcelTemplateRows(
     pickLang(lang, 'Optional description', 'Описание (необязательно)', 'Опис (необовʼязково)'),
   ];
 
+  const sampleRows: Array<Array<string | number>> = [
+    [
+      `${ym}-01`,
+      incWord,
+      salaryCat,
+      salaryAmt,
+      curr,
+      pickLang(
+        lang,
+        'Example income (replace with yours)',
+        'Пример дохода (замените на свои данные)',
+        'Приклад доходу (замініть на свої дані)'
+      ),
+    ],
+    [
+      `${ym}-03`,
+      expWord,
+      groceriesCat,
+      groceriesAmt,
+      curr,
+      pickLang(
+        lang,
+        'Example expense — supermarket',
+        'Пример расхода — супермаркет',
+        'Приклад витрати — супермаркет'
+      ),
+    ],
+    [
+      `${ym}-05`,
+      expWord,
+      cafeCat,
+      cafeAmt,
+      curr,
+      pickLang(
+        lang,
+        'Example expense — coffee',
+        'Пример расхода — кофе',
+        'Приклад витрати — кава'
+      ),
+    ],
+  ];
+
   const expCatNames = EXPENSE_CATEGORIES.filter((c) => c.id !== '🎯 Цели')
     .map((c) => stripEmojiPrefix(c[lang] || c.ru))
     .join(', ');
@@ -107,9 +164,9 @@ export function buildExcelTemplateRows(
     [
       pickLang(
         lang,
-        '1. Start entering your transactions from Row 3 on the first sheet (Row 2 is just a format hint and is ignored automatically).',
-        '1. Начинайте вписывать операции с 3-й строки на первом листе (2-я строка — это подсказка формата, при импорте она автоматически пропускается).',
-        '1. Починайте вписувати операції з 3-го рядка на першому аркуші (2-й рядок — це підказка формату, під час імпорту він автоматично пропускається).'
+        '1. Rows 3-5 show examples of how to enter Income and Expense rows. Replace them with your real entries or continue below.',
+        '1. Строки 3–5 — это готовые примеры заполнения доходов и расходов. Замените их на свои реальные операции или продолжайте ниже.',
+        '1. Рядки 3–5 — це готові приклади заповнення доходів і витрат. Замініть їх на свої реальні операції або продовжуйте нижче.'
       ),
     ],
     [
@@ -175,14 +232,15 @@ export function buildExcelTemplateRows(
     guideSheetName: pickLang(lang, 'Guide', 'Подсказка', 'Підказка'),
     headers,
     formatHintRow,
+    sampleRows,
     validationLists,
     guideRows,
   };
 }
 
 /**
- * Clean tab-separated template (Headers + Format Hint Row, ZERO fake transactions)
- * for pasting directly into Google Sheets when OAuth is blocked by an embedded WebView.
+ * Clean tab-separated template (Headers + Format Hint Row + 3 Example Rows)
+ * for pasting directly into Google Sheets when needed.
  */
 export function buildTemplateClipboardTsv(
   lang: LangCode,
@@ -190,33 +248,32 @@ export function buildTemplateClipboardTsv(
   now = new Date()
 ): string {
   const tpl = buildExcelTemplateRows(lang, defaultCurrency, now);
-  return [tpl.headers, tpl.formatHintRow]
+  return [tpl.headers, tpl.formatHintRow, ...tpl.sampleRows]
     .map((row) => row.map((cell) => String(cell).replace(/\t|\r|\n/g, ' ')).join('\t'))
     .join('\n');
 }
 
 /**
- * Generates a clean, ready-to-fill .xlsx template workbook (without fake transactions)
- * that opens cleanly in Excel / Google Sheets and imports back accurately once filled.
+ * Generates a populated, ready-to-fill .xlsx template workbook with headers, format hints,
+ * 3 clear labeled example rows, blank rows below, and a Guide sheet.
  */
 export function buildExcelTemplateBuffer(
   lang: LangCode,
   defaultCurrency: CurrencyCode,
   now = new Date()
 ): ExcelTemplateArtifact {
-  const { mainSheetName, guideSheetName, headers, formatHintRow, guideRows } =
+  const { mainSheetName, guideSheetName, headers, formatHintRow, sampleRows, guideRows } =
     buildExcelTemplateRows(lang, defaultCurrency, now);
 
-  // Headers + non-numeric format hint row + 25 clean blank rows ready to fill
   const blankRows: string[][] = Array.from({ length: 25 }, () => ['', '', '', '', '', '']);
-  const ws = XLSX.utils.aoa_to_sheet([headers, formatHintRow, ...blankRows]);
+  const ws = XLSX.utils.aoa_to_sheet([headers, formatHintRow, ...sampleRows, ...blankRows]);
   ws['!cols'] = [
     { wch: 16 },
     { wch: 18 },
-    { wch: 30 },
-    { wch: 20 },
-    { wch: 18 },
-    { wch: 30 },
+    { wch: 24 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 38 },
   ];
 
   const guideSheet = XLSX.utils.aoa_to_sheet(guideRows);

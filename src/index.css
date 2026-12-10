@@ -472,13 +472,13 @@ html.high-zoom-layout body {
   padding-bottom: 0.32rem;
 }
 .header-brand-logo {
-  width: clamp(34px, calc(38px * var(--ui-scale)), 54px);
-  height: clamp(34px, calc(38px * var(--ui-scale)), 54px);
+  width: clamp(44px, calc(48px * var(--ui-scale)), 64px);
+  height: clamp(44px, calc(48px * var(--ui-scale)), 64px);
   flex-shrink: 0;
 }
 html.high-zoom-layout .header-brand-logo {
-  width: clamp(46px, calc(46px * var(--ui-scale)), 60px);
-  height: clamp(46px, calc(46px * var(--ui-scale)), 60px);
+  width: clamp(54px, calc(56px * var(--ui-scale)), 70px);
+  height: clamp(54px, calc(56px * var(--ui-scale)), 70px);
 }
 #header-app-title {
   font-family: 'Philosopher', 'Marcellus', 'Playfair Display', Georgia, serif !important;

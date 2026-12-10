@@ -69,6 +69,7 @@ export interface SettingsModalProps {
   googleSheetsBusy: boolean;
   createdGoogleSheet: CreatedGoogleSheetResult | null;
   onOpenGoogleSheetsTemplate: () => void;
+  onShareGoogleSheetNative?: () => void;
   onSignOutGoogleSheets: () => void;
   onParseSpreadsheetFile: (file: File) => Promise<SmartImportResult>;
   onCommitImportedTransactions: (txs: Transaction[]) => void;
@@ -145,6 +146,7 @@ export const SettingsModal = React.memo(function SettingsModal({
   googleSheetsBusy,
   createdGoogleSheet,
   onOpenGoogleSheetsTemplate,
+  onShareGoogleSheetNative,
   onSignOutGoogleSheets,
   onParseSpreadsheetFile,
   onCommitImportedTransactions,
@@ -352,7 +354,7 @@ export const SettingsModal = React.memo(function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="app-surface w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain [contain:layout_paint] p-4 space-y-3.5">
+      <div className="app-surface w-full max-w-md max-h-[92svh] overflow-y-auto overscroll-contain [contain:layout_paint] p-4 pb-28 space-y-3.5">
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-black text-base truncate">⚙️ {dict.settings}</h2>
@@ -917,7 +919,7 @@ export const SettingsModal = React.memo(function SettingsModal({
               </div>
             )}
 
-            {/* Google Ads-style Ready card with single clean "Открыть в Google Таблицах" button */}
+            {/* Ready card for populated Google Drive / Google Sheets template (NEVER blank sheets.new) */}
             {!googleSheetsBusy && createdGoogleSheet && (
               <div
                 ref={googleCardRef}
@@ -927,58 +929,99 @@ export const SettingsModal = React.memo(function SettingsModal({
                 <div className="space-y-1">
                   <div className="text-xs font-black text-emerald-700 dark:text-emerald-300 leading-snug break-words">
                     ✅{' '}
-                    {createdGoogleSheet.clipboardFallback
+                    {createdGoogleSheet.deliveryMode === 'android_share_xlsx'
                       ? pickLang(
                           lang,
-                          'Fillable template copied — ready for Google Sheets',
-                          'Шаблон таблицы готов (без данных)',
-                          'Шаблон таблиці готовий (без даних)'
+                          'Populated template ready for Google Drive & Sheets',
+                          'Готовый шаблон с примерами сформирован',
+                          'Готовий шаблон із прикладами сформовано'
                         )
-                      : pickLang(
-                          lang,
-                          'Fillable template saved on Google Drive',
-                          'Шаблон создан на вашем Google Диске',
-                          'Шаблон створено на вашому Google Диску'
-                        )}
+                      : createdGoogleSheet.deliveryMode === 'local_xlsx_download'
+                        ? pickLang(
+                            lang,
+                            'Populated template downloaded (.xlsx)',
+                            'Готовый шаблон с примерами скачан (.xlsx)',
+                            'Готовий шаблон із прикладами завантажено (.xlsx)'
+                          )
+                        : pickLang(
+                            lang,
+                            'Populated template saved on Google Drive',
+                            'Готовый шаблон с примерами создан на Google Диске',
+                            'Готовий шаблон із прикладами створено на Google Диску'
+                          )}
                   </div>
                   <div className="text-[11px] font-bold text-muted leading-snug break-words">
-                    {createdGoogleSheet.clipboardFallback
+                    {createdGoogleSheet.deliveryMode === 'android_share_xlsx'
                       ? pickLang(
                           lang,
-                          'Headers & format hints are copied to clipboard. Open Google Sheets and paste (Ctrl+V) into cell A1, or download the ready .xlsx file below.',
-                          'Заголовки столбцов и подсказки формата скопированы. Нажмите кнопку ниже и вставьте (Ctrl+V / Вставить) в ячейку A1 — либо скачайте готовый файл Excel (.xlsx) ниже.',
-                          'Заголовки стовпців і підказки формату скопійовано. Натисніть кнопку нижче та вставте (Ctrl+V / Вставити) у клітинку A1 — або завантажте готовий файл Excel (.xlsx) нижче.'
+                          'Contains headers, hints & 3 example rows. Tap below and choose "Save to Drive" or "Google Sheets".',
+                          'Внутри заголовки, подсказки и 3 примера заполнения. Нажмите кнопку ниже и выберите «Сохранить на Диск» или «Google Таблицы».',
+                          'Усередині заголовки, підказки та 3 приклади заповнення. Натисніть кнопку нижче та оберіть «Зберегти на Диск» або «Google Таблиці».'
                         )
-                      : pickLang(
-                          lang,
-                          `${createdGoogleSheet.title} — start entering your data from Row 3.`,
-                          `${createdGoogleSheet.title} — заполняйте свои операции с 3-й строки.`,
-                          `${createdGoogleSheet.title} — заповнюйте свої операції з 3-го рядка.`
-                        )}
+                      : createdGoogleSheet.deliveryMode === 'local_xlsx_download'
+                        ? pickLang(
+                            lang,
+                            `File ${createdGoogleSheet.fileName || 'NeuroMint_Template.xlsx'} has headers & 3 example rows. Open Google Drive and upload it to edit in Google Sheets.`,
+                            `Файл ${createdGoogleSheet.fileName || 'NeuroMint_Шаблон_Таблицы.xlsx'} с заголовками и 3 примерами уже скачан. Откройте Google Диск и загрузите его — откроется готовая таблица.`,
+                            `Файл ${createdGoogleSheet.fileName || 'NeuroMint_Шаблон_Таблиці.xlsx'} із заголовками та 3 прикладами вже завантажено. Відкрийте Google Диск і додайте його — відкриється готова таблиця.`
+                          )
+                        : pickLang(
+                            lang,
+                            `${createdGoogleSheet.title} — includes headers, dropdowns & 3 example rows to guide you.`,
+                            `${createdGoogleSheet.title} — внутри заголовки, выпадающие списки и 3 примера заполнения.`,
+                            `${createdGoogleSheet.title} — усередині заголовки, випадаючі списки та 3 приклади заповнення.`
+                          )}
                   </div>
                 </div>
-                <a
-                  href={createdGoogleSheet.spreadsheetUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="google-sheets-open-link"
-                  onClick={(e) => {
-                    if (tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
-                      e.preventDefault();
-                    }
-                  }}
-                  className="w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 text-center whitespace-normal leading-tight shadow-sm transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {pickLang(
-                      lang,
-                      'Open in Google Sheets',
-                      'Открыть в Google Таблицах',
-                      'Відкрити у Google Таблицях'
-                    )}
-                  </span>
-                </a>
+                {createdGoogleSheet.deliveryMode === 'android_share_xlsx' &&
+                onShareGoogleSheetNative ? (
+                  <button
+                    type="button"
+                    data-testid="google-sheets-open-link"
+                    onClick={onShareGoogleSheetNative}
+                    className="w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 text-center whitespace-normal leading-tight shadow-sm transition-colors cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {pickLang(
+                        lang,
+                        'Open in Google Drive / Sheets',
+                        'Открыть в Google Диске / Таблицах',
+                        'Відкрити у Google Диску / Таблицях'
+                      )}
+                    </span>
+                  </button>
+                ) : (
+                  <a
+                    href={createdGoogleSheet.spreadsheetUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="google-sheets-open-link"
+                    onClick={(e) => {
+                      if (tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    className="w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 text-center whitespace-normal leading-tight shadow-sm transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {createdGoogleSheet.deliveryMode === 'local_xlsx_download'
+                        ? pickLang(
+                            lang,
+                            'Open Google Drive',
+                            'Открыть Google Диск',
+                            'Відкрити Google Диск'
+                          )
+                        : pickLang(
+                            lang,
+                            'Open in Google Sheets',
+                            'Открыть в Google Таблицах',
+                            'Відкрити у Google Таблицях'
+                          )}
+                    </span>
+                  </a>
+                )}
               </div>
             )}
           </div>

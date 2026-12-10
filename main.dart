@@ -6,7 +6,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -280,6 +282,48 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
     }
   }
 
+  Future<void> _handleNativeShareFile(String rawMessage) async {
+    final controller = _controller;
+    try {
+      final dynamic decoded = jsonDecode(rawMessage);
+      if (decoded is! Map<String, dynamic>) return;
+      final String rawName =
+          ((decoded['fileName'] ?? decoded['filename']) as String?)?.trim() ?? '';
+      final String safeName = rawName.isNotEmpty
+          ? rawName.replaceAll(RegExp(r'[^A-Za-z0-9._\-\u0400-\u04FF]'), '_')
+          : 'NeuroMint_Template.xlsx';
+      final String mimeType = (decoded['mimeType'] as String?)?.trim().isNotEmpty == true
+          ? (decoded['mimeType'] as String).trim()
+          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      final String subject = (decoded['subject'] as String?)?.trim().isNotEmpty == true
+          ? (decoded['subject'] as String).trim()
+          : safeName;
+      final String content = (decoded['content'] as String?) ?? '';
+      final Uint8List bytes = base64Decode(content);
+
+      final Directory tempDir = await getTemporaryDirectory();
+      final File outFile = File('${tempDir.path}/$safeName');
+      await outFile.writeAsBytes(bytes, flush: true);
+
+      await Share.shareXFiles(
+        <XFile>[XFile(outFile.path, mimeType: mimeType, name: safeName)],
+        subject: subject,
+      );
+
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmShareDone && window.__nmShareDone(true);',
+        );
+      }
+    } catch (_) {
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmShareDone && window.__nmShareDone(false);',
+        );
+      }
+    }
+  }
+
   Future<void> _initApp() async {
     await _checkCustomSplash();
     final url = await _localServer.start();
@@ -309,6 +353,12 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         'NeuroMintBiometric',
         onMessageReceived: (JavaScriptMessage msg) {
           _handleNativeBiometric(msg.message);
+        },
+      )
+      ..addJavaScriptChannel(
+        'NeuroMintShareFile',
+        onMessageReceived: (JavaScriptMessage msg) {
+          _handleNativeShareFile(msg.message);
         },
       )
       ..addJavaScriptChannel(
@@ -415,6 +465,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF040D16),
+        resizeToAvoidBottomInset: false,
         body: SafeArea(
           child: Stack(
             children: [

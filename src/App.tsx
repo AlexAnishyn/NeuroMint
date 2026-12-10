@@ -59,11 +59,23 @@ import {
   createGoogleSheetsTemplate,
   getCachedSheetsToken,
   initGoogleSheetsAuth,
+  isNativeShareAvailable,
   signInForGoogleSheets,
   signOutGoogleSheets,
+  tryShareNativeExcelFile,
   type CreatedGoogleSheetResult,
 } from './utils/googleSheetsTemplate';
-import { mergeMonobankTransactions } from './utils/monobankSync';
+import {
+  MONOBANK_CONFIG_EVENT,
+  convertMonobankStatementToTransactions,
+  fetchMonobankStatement,
+  formatMonobankAccountLabel,
+  loadMonobankConfig,
+  mergeMonobankTransactions,
+  pickNextAccountForAutoSync,
+  saveMonobankConfig,
+  stripLegacyDemoMonobankTransactions,
+} from './utils/monobankSync';
 import type { SmartImportResult } from './utils/smartSpreadsheetParser';
 import {
   loadSecurityConfig,
@@ -93,7 +105,13 @@ function loadInitialTransactions(): { items: Transaction[]; isDemoSeed: boolean 
     const raw = safeStorageGet(STORAGE_KEY_TX);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return { items: parsed, isDemoSeed: false };
+      if (Array.isArray(parsed)) {
+        const cleaned = stripLegacyDemoMonobankTransactions(parsed);
+        if (cleaned.length !== parsed.length) {
+          safeStorageSet(STORAGE_KEY_TX, JSON.stringify(cleaned));
+        }
+        return { items: cleaned, isDemoSeed: false };
+      }
     }
   } catch {
     // fallback
@@ -1029,6 +1047,53 @@ export default function App() {
     }
   };
 
+  const lastPreparedTemplateRef = useRef<{ buffer: ArrayBuffer; fileName: string; title: string } | null>(null);
+
+  const handleSharePreparedGoogleSheetNative = useCallback(async () => {
+    try {
+      let artifact = lastPreparedTemplateRef.current;
+      if (!artifact) {
+        const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
+        const generated = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
+        artifact = {
+          buffer: generated.buffer,
+          fileName: generated.fileName,
+          title: pickLang(
+            lang,
+            'NeuroMint — Budget Template',
+            'NeuroMint — Шаблон таблицы операций',
+            'NeuroMint — Шаблон таблиці операцій'
+          ),
+        };
+        lastPreparedTemplateRef.current = artifact;
+      }
+      if (tryShareNativeExcelFile(artifact.buffer, artifact.fileName, artifact.title)) {
+        return;
+      }
+      // Fallback if running on older APK without NeuroMintShareFile channel: save populated .xlsx directly
+      handleDownloadBinary(
+        new Uint8Array(artifact.buffer),
+        artifact.fileName,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        pickLang(
+          lang,
+          'Template saved (.xlsx) — open with Google Sheets',
+          'Шаблон сохранён (.xlsx) — откройте его в Google Таблицах',
+          'Шаблон збережено (.xlsx) — відкрийте його в Google Таблицях'
+        )
+      );
+    } catch {
+      showToast(
+        pickLang(
+          lang,
+          'Could not open template file',
+          'Не удалось открыть файл шаблона',
+          'Не вдалося відкрити файл шаблону'
+        )
+      );
+    }
+  }, [defaultCurrency, handleDownloadBinary, lang, showToast]);
+
   const handleOpenGoogleSheetsTemplate = async () => {
     if (googleSheetsBusy) return;
     setCreatedGoogleSheet(null);
@@ -1038,51 +1103,99 @@ export default function App() {
         NeuroMintExport?: { postMessage: (msg: string) => void };
       };
       const isNativeApk = Boolean(
-        w.NeuroMintExport && typeof w.NeuroMintExport.postMessage === 'function'
+        isNativeShareAvailable() ||
+          (w.NeuroMintExport && typeof w.NeuroMintExport.postMessage === 'function')
       );
 
-      const prepareDirectGoogleSheetsFallback = async () => {
-        const { buildTemplateClipboardTsv } = await import('./utils/excelTemplate');
-        const tsv = buildTemplateClipboardTsv(lang, defaultCurrency, new Date());
+      const templateTitle = pickLang(
+        lang,
+        'NeuroMint — Budget Template',
+        'NeuroMint — Шаблон таблицы операций',
+        'NeuroMint — Шаблон таблиці операцій'
+      );
+
+      const preparePopulatedFileFallback = async (forAndroidApk: boolean) => {
+        const { buildExcelTemplateBuffer, buildTemplateClipboardTsv } = await import(
+          './utils/excelTemplate'
+        );
+        const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
+        lastPreparedTemplateRef.current = { buffer, fileName, title: templateTitle };
+
+        // Also copy full sample template (headers + hints + 3 sample rows) to clipboard
         try {
           if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(tsv);
+            await navigator.clipboard.writeText(
+              buildTemplateClipboardTsv(lang, defaultCurrency, new Date())
+            );
           }
         } catch {
           // ignore clipboard permission restriction
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 380));
-        setCreatedGoogleSheet({
-          spreadsheetId: 'sheets-new-clipboard',
-          spreadsheetUrl: 'https://sheets.new',
-          title: pickLang(
-            lang,
-            'NeuroMint — Fillable Budget Template',
-            'NeuroMint — Шаблон таблицы операций',
-            'NeuroMint — Шаблон таблиці операцій'
-          ),
-          savedToDrive: false,
-          clipboardFallback: true,
-        });
-        showToast(
+
+        if (forAndroidApk) {
+          // Send the REAL populated .xlsx directly via Android Share sheet (Save to Drive / Open in Google Sheets)
+          const shared = tryShareNativeExcelFile(buffer, fileName, templateTitle);
+          if (!shared) {
+            handleDownloadBinary(
+              new Uint8Array(buffer),
+              fileName,
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              pickLang(
+                lang,
+                'Populated template saved (.xlsx)',
+                'Заполненный шаблон сохранён (.xlsx)',
+                'Заповнений шаблон збережено (.xlsx)'
+              )
+            );
+          }
+          setCreatedGoogleSheet({
+            spreadsheetId: 'android-native-xlsx',
+            spreadsheetUrl: 'https://drive.google.com/drive/my-drive',
+            title: templateTitle,
+            savedToDrive: false,
+            deliveryMode: 'android_share_xlsx',
+            fileName,
+          });
+          showToast(
+            pickLang(
+              lang,
+              'Choose Google Drive or Google Sheets to open the ready template',
+              'Выберите «Диск» или «Google Таблицы» — откроется готовый шаблон с примерами',
+              'Оберіть «Диск» або «Google Таблиці» — відкриється готовий шаблон із прикладами'
+            )
+          );
+          return;
+        }
+
+        // Web preview where Google OAuth popup domain is blocked: download real populated .xlsx + link to Google Drive
+        handleDownloadBinary(
+          new Uint8Array(buffer),
+          fileName,
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           pickLang(
             lang,
-            'Template headers copied — open Google Sheets and paste into A1',
-            'Заголовки шаблона скопированы — откройте таблицу и вставьте в A1',
-            'Заголовки шаблону скопійовано — відкрийте таблицю та вставте в A1'
+            'Ready template downloaded (.xlsx) — upload it to Google Drive',
+            'Готовый шаблон с примерами скачан (.xlsx) — загрузите его на Google Диск',
+            'Готовий шаблон із прикладами завантажено (.xlsx) — додайте його на Google Диск'
           )
         );
+        setCreatedGoogleSheet({
+          spreadsheetId: 'local-xlsx-template',
+          spreadsheetUrl: 'https://drive.google.com/drive/my-drive',
+          title: templateTitle,
+          savedToDrive: false,
+          deliveryMode: 'local_xlsx_download',
+          fileName,
+        });
       };
 
-      // Inside Android APK local WebView, Google OAuth popups are blocked by Google's WebView policy.
-      // Prepare Google Sheets directly (never trigger local .xlsx file download) and show the Ready -> Open card.
+      // Inside Android APK WebView, Google blocks OAuth popups — deliver the REAL populated .xlsx via Android Share -> Drive/Sheets (never blank sheets.new!)
       if (isNativeApk) {
-        await prepareDirectGoogleSheetsFallback();
+        await preparePopulatedFileFallback(true);
         return;
       }
 
-      // Standard browser: authenticate with Google OAuth, upload & convert directly on user's Google Drive,
-      // then show Google Ads-style "Ready" card with the "Open" button.
+      // Standard browser: authenticate with Google OAuth, create real populated template directly on user's Google Drive
       try {
         let email = googleAuth.email;
         if (!getCachedSheetsToken()) {
@@ -1096,8 +1209,8 @@ export default function App() {
           pickLang(
             lang,
             'Ready on Google Drive — tap Open',
-            'Таблица готова на Google Диске — нажмите «Открыть»',
-            'Таблиця готова на Google Диску — натисніть «Відкрити»'
+            'Готовый шаблон с примерами создан на Google Диске — нажмите «Открыть»',
+            'Готовий шаблон із прикладами створено на Google Диску — натисніть «Відкрити»'
           )
         );
       } catch (oauthErr) {
@@ -1107,7 +1220,7 @@ export default function App() {
           code === 'auth/operation-not-supported-in-this-environment' ||
           code === 'auth/popup-blocked'
         ) {
-          await prepareDirectGoogleSheetsFallback();
+          await preparePopulatedFileFallback(false);
           return;
         }
         throw oauthErr;
@@ -1211,31 +1324,126 @@ export default function App() {
     );
   };
 
-  const handleMergeBankTransactions = useCallback(
-    (incoming: Transaction[]) => {
-      const { merged, addedCount, skippedCount } = mergeMonobankTransactions(transactions, incoming);
-      if (addedCount > 0) {
-        setTransactions(merged);
-        const newestDate = incoming
-          .map((t) => t.date)
-          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
-          .sort()
-          .pop();
-        if (newestDate) {
-          const [y, m] = newestDate.split('-').map(Number);
-          if (y && m) {
-            setActiveYear(y);
-            setActiveMonth(m - 1);
-            setActiveRangeStart(null);
-            setActiveRangeEnd(null);
-            setIsAllTime(false);
-          }
+  const transactionsRef = useRef(transactions);
+  transactionsRef.current = transactions;
+  const ratesRef = useRef(rates);
+  ratesRef.current = rates;
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const monoAutoSyncBusyRef = useRef(false);
+
+  const handleMergeBankTransactions = useCallback((incoming: Transaction[]) => {
+    const { merged, addedCount, skippedCount } = mergeMonobankTransactions(
+      transactionsRef.current,
+      incoming
+    );
+    if (addedCount > 0) {
+      transactionsRef.current = merged;
+      setTransactions(merged);
+      const newestDate = incoming
+        .map((t) => t.date)
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        .sort()
+        .pop();
+      if (newestDate) {
+        const [y, m] = newestDate.split('-').map(Number);
+        if (y && m) {
+          setActiveYear(y);
+          setActiveMonth(m - 1);
+          setActiveRangeStart(null);
+          setActiveRangeEnd(null);
+          setIsAllTime(false);
         }
       }
-      return { addedCount, skippedCount };
-    },
-    [transactions]
-  );
+    }
+    return { addedCount, skippedCount };
+  }, []);
+
+  // Background Monobank auto-sync: automatically pulls new card operations on startup, app resume & periodically
+  // across all selected cards while strictly respecting Monobank's 1-request-per-60s rate limit.
+  useEffect(() => {
+    let disposed = false;
+
+    const runAutoSyncTick = async () => {
+      if (disposed || monoAutoSyncBusyRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
+      const cfg = loadMonobankConfig();
+      if (!cfg) return;
+      const { account } = pickNextAccountForAutoSync(cfg, Date.now());
+      if (!account || !cfg.token) return;
+
+      monoAutoSyncBusyRef.current = true;
+      try {
+        const items = await fetchMonobankStatement(cfg.token, account.id, cfg.syncDays);
+        if (disposed) return;
+        const nowMs = Date.now();
+        const txs = convertMonobankStatementToTransactions(
+          items,
+          account.currencyCode,
+          ratesRef.current
+        );
+        const { addedCount } = handleMergeBankTransactions(txs);
+
+        const latestCfg = loadMonobankConfig();
+        if (latestCfg) {
+          saveMonobankConfig({
+            ...latestCfg,
+            lastSyncedAt: new Date(nowMs).toISOString(),
+            lastSyncedAdded: addedCount,
+            lastApiCallAt: nowMs,
+            cardLastSynced: {
+              ...(latestCfg.cardLastSynced || {}),
+              [account.id]: nowMs,
+            },
+          });
+        }
+
+        if (addedCount > 0) {
+          const cardLabel = formatMonobankAccountLabel(account, langRef.current);
+          showToast(
+            pickLang(
+              langRef.current,
+              `Auto-sync ${cardLabel}: +${addedCount} operations`,
+              `Автосинхронизация ${cardLabel}: +${addedCount} опер.`,
+              `Автосинхронізація ${cardLabel}: +${addedCount} опер.`
+            )
+          );
+        }
+      } catch {
+        // Silent retry on next scheduled tick (e.g. offline or temporary 429)
+      } finally {
+        monoAutoSyncBusyRef.current = false;
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      void runAutoSyncTick();
+    }, 3500);
+    const intervalId = window.setInterval(() => {
+      void runAutoSyncTick();
+    }, 65_000);
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        void runAutoSyncTick();
+      }
+    };
+    const onConfigChanged = () => {
+      window.setTimeout(() => {
+        void runAutoSyncTick();
+      }, 1500);
+    };
+
+    document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener(MONOBANK_CONFIG_EVENT, onConfigChanged);
+    return () => {
+      disposed = true;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener(MONOBANK_CONFIG_EVENT, onConfigChanged);
+    };
+  }, [handleMergeBankTransactions, showToast]);
 
   if (onboarded && isAppLocked && shouldLockOnStartup(securityConfig)) {
     return (
@@ -1664,6 +1872,7 @@ export default function App() {
         googleSheetsBusy={googleSheetsBusy}
         createdGoogleSheet={createdGoogleSheet}
         onOpenGoogleSheetsTemplate={() => void handleOpenGoogleSheetsTemplate()}
+        onShareGoogleSheetNative={() => void handleSharePreparedGoogleSheetNative()}
         onSignOutGoogleSheets={() => void handleSignOutGoogleSheets()}
         onParseSpreadsheetFile={handleParseSpreadsheetFile}
         onCommitImportedTransactions={handleCommitImportedTransactions}

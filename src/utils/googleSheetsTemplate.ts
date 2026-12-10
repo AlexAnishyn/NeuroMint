@@ -259,8 +259,9 @@ export interface CreatedGoogleSheetResult {
   spreadsheetUrl: string;
   title: string;
   savedToDrive: boolean;
-  /** True only when OAuth was unavailable and the template headers/hints were copied to clipboard */
-  clipboardFallback?: boolean;
+  /** How the populated template was delivered so UI shows accurate instructions (never blank sheets.new) */
+  deliveryMode?: 'drive_direct' | 'android_share_xlsx' | 'local_xlsx_download';
+  fileName?: string;
 }
 
 export function buildDriveMultipartSheetUploadBody(
@@ -313,6 +314,42 @@ export function tryOpenNativeExternalUrl(url: string): boolean {
   return false;
 }
 
+export function isNativeShareAvailable(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as {
+    NeuroMintShareFile?: { postMessage?: (msg: string) => void };
+  };
+  return typeof w.NeuroMintShareFile?.postMessage === 'function';
+}
+
+export function tryShareNativeExcelFile(
+  buffer: ArrayBuffer,
+  fileName: string,
+  subject: string
+): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as {
+    NeuroMintShareFile?: { postMessage?: (msg: string) => void };
+  };
+  if (typeof w.NeuroMintShareFile?.postMessage !== 'function') return false;
+
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  const base64 = btoa(binary);
+  w.NeuroMintShareFile.postMessage(
+    JSON.stringify({
+      fileName,
+      mimeType: XLSX_MIME,
+      subject,
+      content: base64,
+    })
+  );
+  return true;
+}
+
 export function openExternalUrlInNewTab(url: string): boolean {
   if (tryOpenNativeExternalUrl(url)) return true;
   if (typeof document === 'undefined') return false;
@@ -333,8 +370,8 @@ export function openExternalUrlInNewTab(url: string): boolean {
 
 /**
  * Pure payload builder for Google Sheets API v4:
- * creates a data-free fillable NeuroMint template with frozen headers, subtle Row 2 format hints,
- * and a Guide tab.
+ * creates a styled NeuroMint template with frozen headers, Row 2 format hints,
+ * 3 clear example rows (Rows 3-5), and a Guide tab.
  */
 export function buildGoogleSheetsTemplatePayload(
   title: string,
@@ -363,6 +400,7 @@ export function buildGoogleSheetsTemplatePayload(
             rowData: [
               toGridRow(template.headers, 'header'),
               toGridRow(template.formatHintRow, 'hint'),
+              ...template.sampleRows.map((row) => toGridRow(row, 'normal')),
             ],
           },
         ],
@@ -651,6 +689,7 @@ async function createViaSheetsApiPrimary(
     spreadsheetUrl: resolveGoogleSheetOpenUrl(data.spreadsheetId, data.spreadsheetUrl),
     title,
     savedToDrive: true,
+    deliveryMode: 'drive_direct',
   };
 }
 
@@ -734,5 +773,6 @@ export async function createGoogleSheetsTemplate(
     spreadsheetUrl: resolveGoogleSheetOpenUrl(fileData.id, fileData.webViewLink),
     title: fileData.name || title,
     savedToDrive: true,
+    deliveryMode: 'drive_direct',
   };
 }

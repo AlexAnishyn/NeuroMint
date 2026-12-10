@@ -1,18 +1,60 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildDemoMonobankClientInfo,
-  buildDemoMonobankStatement,
+  MONOBANK_RATE_LIMIT_MS,
+  computeMonobankOwnBalance,
   convertMonobankStatementToTransactions,
+  filterAndSortMonobankAccounts,
   formatMonobankAccountLabel,
+  formatMonobankOwnBalance,
   isValidMonobankTokenFormat,
   mapMonobankItemToCategory,
   maskMonobankToken,
   mergeMonobankTransactions,
-  pickDefaultMonobankAccountId,
+  pickDefaultSelectedAccountIds,
+  pickNextAccountForAutoSync,
+  stripLegacyDemoMonobankTransactions,
+  type MonobankAccount,
+  type MonobankSavedConfig,
+  type MonobankStatementItem,
 } from './monobankSync';
 
 const RATES = { USD: 41.5, EUR: 45.2, RUB: 0.47 };
+
+const SAMPLE_ACCOUNTS: MonobankAccount[] = [
+  {
+    id: 'acc_empty_tech',
+    currencyCode: 980,
+    balance: 0,
+    creditLimit: 0,
+    maskedPan: [],
+    type: 'eAid',
+  },
+  {
+    id: 'acc_usd_1',
+    currencyCode: 840,
+    balance: 150000,
+    creditLimit: 0,
+    maskedPan: ['444111******7712'],
+    type: 'black',
+  },
+  {
+    id: 'acc_white_uah',
+    currencyCode: 980,
+    balance: 640000,
+    creditLimit: 0,
+    maskedPan: ['444111******9034'],
+    type: 'white',
+  },
+  {
+    id: 'acc_black_uah',
+    currencyCode: 980,
+    balance: 5485000, // 54,850 UAH total including 30,000 credit limit => 24,850 own funds
+    creditLimit: 3000000,
+    maskedPan: ['537541******4821'],
+    type: 'black',
+  },
+];
 
 test('validates and masks Monobank personal API tokens safely', () => {
   assert.equal(isValidMonobankTokenFormat('short'), false);
@@ -21,6 +63,22 @@ test('validates and masks Monobank personal API tokens safely', () => {
 
   const masked = maskMonobankToken('uX9kL2mN8pQ4rS7tV1wY5zA3bC6dE9fG2hJ4kM8n');
   assert.equal(masked, 'uX9k••••••kM8n');
+});
+
+test('filters out empty technical accounts, sorts primary cards first, and calculates own balance without credit limit', () => {
+  const sorted = filterAndSortMonobankAccounts(SAMPLE_ACCOUNTS);
+  assert.equal(sorted.length, 3, 'Empty technical account with no PAN/balance should be filtered out');
+  assert.equal(sorted[0].id, 'acc_black_uah');
+  assert.equal(sorted[1].id, 'acc_usd_1');
+  assert.equal(sorted[2].id, 'acc_white_uah');
+
+  assert.equal(computeMonobankOwnBalance(sorted[0]), 24850);
+  assert.ok(formatMonobankOwnBalance(sorted[0]).includes('₴'));
+  assert.equal(formatMonobankAccountLabel(sorted[0], 'ru'), 'Чёрная карта ₴ •••• 4821');
+  assert.equal(formatMonobankAccountLabel(sorted[2], 'uk'), 'Біла картка ₴ •••• 9034');
+
+  const defaultSelected = pickDefaultSelectedAccountIds(sorted);
+  assert.deepEqual(defaultSelected, ['acc_black_uah', 'acc_usd_1', 'acc_white_uah']);
 });
 
 test('maps Monobank MCC codes and cashback/income descriptions to exact NeuroMint categories', () => {
@@ -40,36 +98,81 @@ test('maps Monobank MCC codes and cashback/income descriptions to exact NeuroMin
   );
 });
 
-test('converts Monobank minor-unit statement items and deduplicates cleanly on repeated syncs', () => {
-  const nowMs = new Date('2026-12-09T12:00:00Z').getTime();
-  const demoItems = buildDemoMonobankStatement(nowMs);
-  const txs = convertMonobankStatementToTransactions(demoItems, 980, RATES);
+test('converts UAH and foreign-currency (PLN) statements accurately and purges legacy demo rows', () => {
+  const nowSec = Math.floor(new Date('2026-12-09T12:00:00Z').getTime() / 1000);
+  const uahItems: MonobankStatementItem[] = [
+    { id: 'real_tx_1', time: nowSec - 3600, description: 'Сільпо', mcc: 5411, amount: -84500, currencyCode: 980 },
+    { id: 'real_tx_2', time: nowSec - 7200, description: 'Виведення кешбеку', mcc: 4829, amount: 31200, currencyCode: 980 },
+  ];
+  const uahTxs = convertMonobankStatementToTransactions(uahItems, 980, RATES);
+  assert.equal(uahTxs.length, 2);
+  assert.equal(uahTxs[0].amount, 845);
+  assert.equal(uahTxs[0].currency, 'UAH');
+  assert.equal(uahTxs[0].amountUAH, 845);
+  assert.equal(uahTxs[1].type, 'income');
 
-  assert.equal(txs.length, 5);
-  assert.equal(txs[0].id, 'mono_demo_tx_silpo_1');
-  assert.equal(txs[0].amount, 845);
-  assert.equal(txs[0].type, 'expense');
-  assert.equal(txs[0].category, '🛒 Продукты');
-  assert.equal(txs[4].type, 'income');
-  assert.equal(txs[4].amount, 312);
-  assert.equal(txs[4].category, '📈 Инвестиции');
+  // PLN card (ISO 985) must convert via EUR rather than being treated as 1:1 UAH
+  const plnItems: MonobankStatementItem[] = [
+    { id: 'pln_tx_1', time: nowSec - 1800, description: 'Biedronka', mcc: 5411, amount: -10000, currencyCode: 985 },
+  ];
+  const plnTxs = convertMonobankStatementToTransactions(plnItems, 985, RATES);
+  assert.equal(plnTxs.length, 1);
+  assert.equal(plnTxs[0].currency, 'EUR');
+  assert.ok(plnTxs[0].amountUAH > 900 && plnTxs[0].amountUAH < 1200, '100 PLN should convert to ~1050 UAH');
+  assert.ok(plnTxs[0].title.includes('100 PLN'));
 
-  // First merge adds all 5
-  const first = mergeMonobankTransactions([], txs);
-  assert.equal(first.addedCount, 5);
-  assert.equal(first.skippedCount, 0);
-  assert.equal(first.merged.length, 5);
+  // Legacy demo transactions must be stripped cleanly
+  const withLegacyDemo = [
+    {
+      id: 'mono_demo_tx_silpo_1',
+      title: 'Fake demo',
+      amount: 845,
+      currency: 'UAH' as const,
+      amountUAH: 845,
+      type: 'expense' as const,
+      category: '🛒 Продукты',
+      date: '2026-12-08',
+    },
+    ...uahTxs,
+  ];
+  const cleaned = stripLegacyDemoMonobankTransactions(withLegacyDemo);
+  assert.equal(cleaned.length, 2);
+  assert.equal(cleaned.some((t) => t.id.startsWith('mono_demo_')), false);
 
-  // Second merge adds 0 and skips all 5 (zero duplicates!)
-  const second = mergeMonobankTransactions(first.merged, txs);
-  assert.equal(second.addedCount, 0);
-  assert.equal(second.skippedCount, 5);
-  assert.equal(second.merged.length, 5);
+  // Deduplication on repeated merge
+  const first = mergeMonobankTransactions(withLegacyDemo, uahTxs);
+  assert.equal(first.merged.length, 2);
+  assert.equal(first.addedCount, 0);
+  assert.equal(first.skippedCount, 2);
 });
 
-test('formats Monobank accounts cleanly and picks primary UAH Black card by default', () => {
-  const info = buildDemoMonobankClientInfo('ru');
-  assert.equal(pickDefaultMonobankAccountId(info.accounts), 'demo_black_uah');
-  assert.equal(formatMonobankAccountLabel(info.accounts[0], 'ru'), 'Чёрная карта ₴ •••• 4821');
-  assert.equal(formatMonobankAccountLabel(info.accounts[1], 'uk'), 'Біла картка ₴ •••• 9034');
+test('pickNextAccountForAutoSync respects 62s rate limit and round-robins across multiple selected cards', () => {
+  const baseMs = 1_765_000_000_000;
+  const sorted = filterAndSortMonobankAccounts(SAMPLE_ACCOUNTS);
+  const cfg: MonobankSavedConfig = {
+    connected: true,
+    clientName: 'User',
+    accounts: sorted,
+    selectedAccountIds: ['acc_black_uah', 'acc_white_uah'],
+    autoSync: true,
+    syncDays: 14,
+    rememberToken: true,
+    token: 'uX9kL2mN8pQ4rS7tV1wY5zA3bC6dE9fG2hJ4kM8n',
+    lastApiCallAt: baseMs,
+    cardLastSynced: { acc_black_uah: baseMs },
+  };
+
+  // Within 62s cooldown -> waits instead of hitting 429
+  const blocked = pickNextAccountForAutoSync(cfg, baseMs + 20_000);
+  assert.equal(blocked.account, null);
+  assert.ok(blocked.waitMs > 40_000);
+
+  // After 62s cooldown -> picks the unsynced 2nd card (acc_white_uah)
+  const ready = pickNextAccountForAutoSync(cfg, baseMs + MONOBANK_RATE_LIMIT_MS + 1000);
+  assert.equal(ready.account?.id, 'acc_white_uah');
+  assert.equal(ready.waitMs, 0);
+
+  // Disabled autoSync -> returns null
+  const disabled = pickNextAccountForAutoSync({ ...cfg, autoSync: false }, baseMs + 500_000);
+  assert.equal(disabled.account, null);
 });

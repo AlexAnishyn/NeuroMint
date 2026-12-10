@@ -16,7 +16,7 @@ test('Google Sheets/Drive integration requests both spreadsheets and drive.file 
   assert.ok(SHEETS_SCOPES.includes('https://www.googleapis.com/auth/drive.file'));
 });
 
-test('buildGoogleSheetsTemplatePayload creates a styled data-free fillable template with headers, format hints, and Guide sheet', () => {
+test('buildGoogleSheetsTemplatePayload creates a styled template with headers, format hints, 3 example rows, and Guide sheet', () => {
   const payload = buildGoogleSheetsTemplatePayload(
     'NeuroMint — Шаблон таблицы операций',
     'ru',
@@ -30,10 +30,12 @@ test('buildGoogleSheetsTemplatePayload creates a styled data-free fillable templ
   assert.equal(mainSheet.properties.gridProperties.frozenRowCount, 2);
 
   const rows = mainSheet.data[0].rowData;
-  assert.equal(rows.length, 2, 'Main sheet must contain only header row + format hint row (no fake data)');
+  assert.equal(rows.length, 5, 'Main sheet must contain header + format hint + 3 clear sample rows');
   assert.equal(rows[0].values[0].userEnteredValue.stringValue, 'Дата');
   assert.equal(rows[0].values[3].userEnteredValue.stringValue, 'Сумма');
   assert.equal(rows[1].values[0].userEnteredValue.stringValue, 'ГГГГ-ММ-ДД');
+  assert.equal(rows[2].values[3].userEnteredValue.numberValue, 35000);
+  assert.equal(rows[3].values[3].userEnteredValue.numberValue, 1250);
 
   const requests = buildTemplateFormattingAndValidationRequests(0, 1, 'ru', 'UAH');
   const validationReqs = requests.filter(

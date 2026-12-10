@@ -6,15 +6,19 @@ import { analyzeCommentForTransaction } from './voiceParser';
 
 export const MONOBANK_API_BASE = 'https://api.monobank.ua';
 export const MONOBANK_PORTAL_URL = 'https://api.monobank.ua/';
-export const MONOBANK_RATE_LIMIT_MS = 60_000;
+/** Monobank Personal API allows 1 statement request per 60s; use 62s buffer to avoid 429 */
+export const MONOBANK_RATE_LIMIT_MS = 62_000;
+/** Minimum interval before auto-sync re-polls the exact same card */
+export const MONOBANK_AUTOSYNC_CARD_INTERVAL_MS = 3 * 60_000;
 export const STORAGE_KEY_MONOBANK = 'my_budget_monobank_v1';
+export const MONOBANK_CONFIG_EVENT = 'neuromint:monobank-config-changed';
 
 export interface MonobankAccount {
   id: string;
   currencyCode: number;
   cashbackType?: string;
-  balance: number; // minor units (kopiyky / cents)
-  creditLimit: number;
+  balance: number; // minor units (includes creditLimit in Monobank API)
+  creditLimit: number; // minor units
   maskedPan: string[];
   type: string; // 'black' | 'white' | 'platinum' | 'iron' | 'fop' | 'yellow' | 'eAid'
   iban?: string;
@@ -44,14 +48,17 @@ export interface MonobankStatementItem {
 
 export interface MonobankSavedConfig {
   connected: boolean;
-  isDemo: boolean;
   clientName: string;
   accounts: MonobankAccount[];
-  selectedAccountId: string;
+  selectedAccountIds: string[];
+  autoSync: boolean;
+  syncDays: number;
   rememberToken: boolean;
   token?: string;
   lastSyncedAt?: string;
   lastSyncedAdded?: number;
+  lastApiCallAt?: number;
+  cardLastSynced?: Record<string, number>;
 }
 
 export type MonobankErrorCode =
@@ -87,32 +94,94 @@ export function maskMonobankToken(token: string): string {
   return `${clean.slice(0, 4)}••••••${clean.slice(-4)}`;
 }
 
+/**
+ * ISO 4217 numeric currency metadata for Monobank accounts.
+ * Native NeuroMint currencies map directly; other European/world cards (PLN, GBP, CHF, CZK)
+ * convert cleanly to EUR/USD/UAH so foreign card balances & spends are never misread as UAH.
+ */
+interface IsoCurrencyMeta {
+  code: string;
+  symbol: string;
+  appCurrency: CurrencyCode | null;
+  /** Approximate multiplier to EUR when account currency isn't one of UAH/USD/EUR/RUB */
+  approxToEur?: number;
+}
+
+const ISO_CURRENCY_MAP: Record<number, IsoCurrencyMeta> = {
+  980: { code: 'UAH', symbol: '₴', appCurrency: 'UAH' },
+  840: { code: 'USD', symbol: '$', appCurrency: 'USD' },
+  978: { code: 'EUR', symbol: '€', appCurrency: 'EUR' },
+  643: { code: 'RUB', symbol: '₽', appCurrency: 'RUB' },
+  985: { code: 'PLN', symbol: 'zł', appCurrency: null, approxToEur: 0.233 },
+  826: { code: 'GBP', symbol: '£', appCurrency: null, approxToEur: 1.18 },
+  756: { code: 'CHF', symbol: 'CHF', appCurrency: null, approxToEur: 1.06 },
+  203: { code: 'CZK', symbol: 'Kč', appCurrency: null, approxToEur: 0.04 },
+};
+
 export function iso4217ToCurrency(code: number): CurrencyCode {
-  switch (code) {
-    case 840:
-      return 'USD';
-    case 978:
-      return 'EUR';
-    case 643:
-      return 'RUB';
-    case 980:
-    default:
-      return 'UAH';
-  }
+  return ISO_CURRENCY_MAP[code]?.appCurrency ?? 'UAH';
 }
 
 export function currencySymbolForCode(code: number): string {
-  switch (code) {
-    case 840:
-      return '$';
-    case 978:
-      return '€';
-    case 643:
-      return '₽';
-    case 980:
-    default:
-      return '₴';
-  }
+  return ISO_CURRENCY_MAP[code]?.symbol ?? `ISO ${code}`;
+}
+
+export function currencyCodeLabelForIso(code: number): string {
+  return ISO_CURRENCY_MAP[code]?.code ?? String(code);
+}
+
+/**
+ * Monobank `balance` includes `creditLimit`. Own personal balance is `(balance - creditLimit) / 100`.
+ */
+export function computeMonobankOwnBalance(acc: Pick<MonobankAccount, 'balance' | 'creditLimit'>): number {
+  const bal = Number(acc.balance) || 0;
+  const limit = Number(acc.creditLimit) || 0;
+  return Math.round(bal - limit) / 100;
+}
+
+export function formatMonobankOwnBalance(acc: Pick<MonobankAccount, 'balance' | 'creditLimit' | 'currencyCode'>): string {
+  const own = computeMonobankOwnBalance(acc);
+  const sym = currencySymbolForCode(acc.currencyCode);
+  const formatted = new Intl.NumberFormat('ru-RU', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(own);
+  return `${formatted} ${sym}`;
+}
+
+const ACCOUNT_TYPE_PRIORITY: Record<string, number> = {
+  black: 1,
+  white: 2,
+  platinum: 3,
+  iron: 4,
+  fop: 5,
+  yellow: 6,
+  eAid: 7,
+};
+
+/**
+ * Cleans and sorts real accounts returned by Monobank `/personal/client-info`:
+ * drops empty technical accounts without maskedPan/IBAN/activity and puts main cards first.
+ */
+export function filterAndSortMonobankAccounts(rawAccounts: MonobankAccount[]): MonobankAccount[] {
+  const real = rawAccounts.filter((acc) => {
+    const hasPan = Array.isArray(acc.maskedPan) && acc.maskedPan.length > 0;
+    const isFop = acc.type === 'fop' && Boolean(acc.iban);
+    const hasMoney = Math.abs(Number(acc.balance) || 0) > 0 || (Number(acc.creditLimit) || 0) > 0;
+    return hasPan || isFop || hasMoney;
+  });
+
+  const list = real.length > 0 ? real : rawAccounts;
+  return [...list].sort((a, b) => {
+    const pA = ACCOUNT_TYPE_PRIORITY[a.type] ?? 50;
+    const pB = ACCOUNT_TYPE_PRIORITY[b.type] ?? 50;
+    if (pA !== pB) return pA - pB;
+    // Prefer UAH cards before foreign-currency cards within the same card tier
+    const uahA = a.currencyCode === 980 ? 0 : 1;
+    const uahB = b.currencyCode === 980 ? 0 : 1;
+    if (uahA !== uahB) return uahA - uahB;
+    return (b.balance || 0) - (a.balance || 0);
+  });
 }
 
 export function formatMonobankAccountLabel(acc: MonobankAccount, lang: LangCode): string {
@@ -143,6 +212,23 @@ export function pickDefaultMonobankAccountId(accounts: MonobankAccount[]): strin
   const anyUah = accounts.find((a) => a.currencyCode === 980);
   if (anyUah) return anyUah.id;
   return accounts[0].id;
+}
+
+export function pickDefaultSelectedAccountIds(accounts: MonobankAccount[]): string[] {
+  if (!accounts.length) return [];
+  const cardsWithPan = accounts.filter((a) => a.maskedPan && a.maskedPan.length > 0 && a.type !== 'eAid');
+  if (cardsWithPan.length > 0) {
+    // Select main cards (up to 3 by default; user can toggle any cards on/off)
+    return cardsWithPan.slice(0, 3).map((a) => a.id);
+  }
+  return [pickDefaultMonobankAccountId(accounts)];
+}
+
+/**
+ * Strips any legacy demo transactions (`mono_demo_*`) that may have been persisted by older versions.
+ */
+export function stripLegacyDemoMonobankTransactions(txs: Transaction[]): Transaction[] {
+  return txs.filter((tx) => !(typeof tx.id === 'string' && tx.id.startsWith('mono_demo_')));
 }
 
 // ISO 18245 Merchant Category Codes (MCC) -> NeuroMint Expense Categories
@@ -206,7 +292,7 @@ export function convertMonobankStatementToTransactions(
   accountCurrencyCode: number,
   rates: ExchangeRates
 ): Transaction[] {
-  const accountCurr = iso4217ToCurrency(accountCurrencyCode);
+  const isoMeta = ISO_CURRENCY_MAP[accountCurrencyCode];
   const results: Transaction[] = [];
 
   for (const item of items) {
@@ -215,8 +301,8 @@ export function convertMonobankStatementToTransactions(
     if (!Number.isFinite(rawMinor) || rawMinor === 0) continue;
 
     const txType: TxType = rawMinor > 0 ? 'income' : 'expense';
-    const amount = Math.round(Math.abs(rawMinor)) / 100;
-    if (amount <= 0) continue;
+    const nativeAmount = Math.round(Math.abs(rawMinor)) / 100;
+    if (nativeAmount <= 0) continue;
 
     const tsSec = Number(item.time);
     const dt = Number.isFinite(tsSec) && tsSec > 0 ? new Date(tsSec * 1000) : new Date();
@@ -225,16 +311,37 @@ export function convertMonobankStatementToTransactions(
     const desc = String(item.description || '').trim();
     const note = String(item.comment || '').trim();
     const titleBase = note && note.toLowerCase() !== desc.toLowerCase() ? `${desc} · ${note}` : desc;
-    const safeTitle = (titleBase || 'Monobank').slice(0, 120);
 
+    let currency: CurrencyCode;
+    let amount: number;
+    let amountUAH: number;
+    let currencySuffix = '';
+
+    if (isoMeta?.appCurrency) {
+      currency = isoMeta.appCurrency;
+      amount = nativeAmount;
+      amountUAH = Math.round(toUAH(amount, currency, rates) * 100) / 100;
+    } else if (isoMeta?.approxToEur) {
+      // Foreign card (e.g. PLN, GBP, CHF, CZK): convert accurately via EUR rate so totals are accurate
+      const eurAmount = Math.round(nativeAmount * isoMeta.approxToEur * 100) / 100;
+      currency = 'EUR';
+      amount = eurAmount;
+      amountUAH = Math.round(toUAH(eurAmount, 'EUR', rates) * 100) / 100;
+      currencySuffix = ` (${nativeAmount} ${isoMeta.code})`;
+    } else {
+      currency = 'UAH';
+      amount = nativeAmount;
+      amountUAH = Math.round(toUAH(nativeAmount, 'UAH', rates) * 100) / 100;
+    }
+
+    const safeTitle = `${titleBase || 'Monobank'}${currencySuffix}`.slice(0, 120);
     const category = mapMonobankItemToCategory(item, txType);
-    const amountUAH = Math.round(toUAH(amount, accountCurr, rates) * 100) / 100;
 
     results.push({
       id: `mono_${item.id.trim()}`,
       title: safeTitle,
       amount,
-      currency: accountCurr,
+      currency,
       amountUAH,
       type: txType,
       category,
@@ -253,7 +360,8 @@ export function mergeMonobankTransactions(
   existing: Transaction[],
   incoming: Transaction[]
 ): { merged: Transaction[]; addedCount: number; skippedCount: number } {
-  const existingIds = new Set(existing.map((tx) => tx.id));
+  const cleanedExisting = stripLegacyDemoMonobankTransactions(existing);
+  const existingIds = new Set(cleanedExisting.map((tx) => tx.id));
   const fresh: Transaction[] = [];
   let skippedCount = 0;
 
@@ -266,7 +374,7 @@ export function mergeMonobankTransactions(
     }
   }
 
-  const merged = [...fresh, ...existing].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const merged = [...fresh, ...cleanedExisting].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   return {
     merged,
     addedCount: fresh.length,
@@ -274,26 +382,111 @@ export function mergeMonobankTransactions(
   };
 }
 
+/**
+ * Pure scheduler for background & multi-card auto-sync.
+ * Respects Monobank's 1-request-per-60s limit and picks the oldest-synced selected card.
+ */
+export function pickNextAccountForAutoSync(
+  config: MonobankSavedConfig | null,
+  nowMs: number,
+  minCardAgeMs = MONOBANK_AUTOSYNC_CARD_INTERVAL_MS
+): { account: MonobankAccount | null; waitMs: number } {
+  if (!config || !config.connected || !config.autoSync) {
+    return { account: null, waitMs: 0 };
+  }
+  const token = sanitizeMonobankToken(config.token || '');
+  if (!isValidMonobankTokenFormat(token)) {
+    return { account: null, waitMs: 0 };
+  }
+  const selectedIds = config.selectedAccountIds.filter((id) =>
+    config.accounts.some((a) => a.id === id)
+  );
+  if (selectedIds.length === 0) {
+    return { account: null, waitMs: 0 };
+  }
+
+  const lastCall = Number(config.lastApiCallAt) || 0;
+  const elapsedSinceCall = nowMs - lastCall;
+  if (lastCall > 0 && elapsedSinceCall < MONOBANK_RATE_LIMIT_MS) {
+    return { account: null, waitMs: MONOBANK_RATE_LIMIT_MS - elapsedSinceCall };
+  }
+
+  const cardMap = config.cardLastSynced || {};
+  let candidateId: string | null = null;
+  let oldestTs = Infinity;
+
+  for (const id of selectedIds) {
+    const syncedAt = Number(cardMap[id]) || 0;
+    const isDue = syncedAt === 0 || nowMs - syncedAt >= minCardAgeMs;
+    if (isDue && syncedAt < oldestTs) {
+      oldestTs = syncedAt;
+      candidateId = id;
+    }
+  }
+
+  if (!candidateId) {
+    return { account: null, waitMs: 0 };
+  }
+  const account = config.accounts.find((a) => a.id === candidateId) || null;
+  return { account, waitMs: 0 };
+}
+
 export function loadMonobankConfig(): MonobankSavedConfig | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_MONOBANK);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<MonobankSavedConfig>;
+    const parsed = JSON.parse(raw) as Partial<MonobankSavedConfig> & {
+      isDemo?: boolean;
+      selectedAccountId?: string;
+    };
     if (!parsed || typeof parsed !== 'object' || !parsed.connected) return null;
+
+    // Auto-purge any leftover legacy demo-mode config so fake cards never show up again
+    const hasLegacyDemoAccounts =
+      Array.isArray(parsed.accounts) &&
+      parsed.accounts.some((a) => typeof a?.id === 'string' && a.id.startsWith('demo_'));
+    if (parsed.isDemo || hasLegacyDemoAccounts) {
+      localStorage.removeItem(STORAGE_KEY_MONOBANK);
+      return null;
+    }
+
+    const accounts = Array.isArray(parsed.accounts) ? parsed.accounts : [];
+    const validIds = new Set(accounts.map((a) => a.id));
+
+    let selectedAccountIds: string[] = [];
+    if (Array.isArray(parsed.selectedAccountIds)) {
+      selectedAccountIds = parsed.selectedAccountIds.filter(
+        (id): id is string => typeof id === 'string' && validIds.has(id)
+      );
+    } else if (typeof parsed.selectedAccountId === 'string' && validIds.has(parsed.selectedAccountId)) {
+      selectedAccountIds = [parsed.selectedAccountId];
+    }
+    if (selectedAccountIds.length === 0 && accounts.length > 0) {
+      selectedAccountIds = pickDefaultSelectedAccountIds(accounts);
+    }
+
+    const syncDays =
+      typeof parsed.syncDays === 'number' && [7, 14, 30].includes(parsed.syncDays)
+        ? parsed.syncDays
+        : 14;
+
     return {
       connected: true,
-      isDemo: Boolean(parsed.isDemo),
       clientName: typeof parsed.clientName === 'string' ? parsed.clientName : 'Monobank',
-      accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
-      selectedAccountId:
-        typeof parsed.selectedAccountId === 'string' && parsed.selectedAccountId
-          ? parsed.selectedAccountId
-          : '0',
+      accounts,
+      selectedAccountIds,
+      autoSync: parsed.autoSync !== false,
+      syncDays,
       rememberToken: Boolean(parsed.rememberToken),
       token: parsed.rememberToken && typeof parsed.token === 'string' ? parsed.token : undefined,
       lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : undefined,
       lastSyncedAdded:
         typeof parsed.lastSyncedAdded === 'number' ? parsed.lastSyncedAdded : undefined,
+      lastApiCallAt: typeof parsed.lastApiCallAt === 'number' ? parsed.lastApiCallAt : undefined,
+      cardLastSynced:
+        parsed.cardLastSynced && typeof parsed.cardLastSynced === 'object'
+          ? parsed.cardLastSynced
+          : {},
     };
   } catch {
     return null;
@@ -304,20 +497,26 @@ export function saveMonobankConfig(config: MonobankSavedConfig | null): void {
   try {
     if (!config) {
       localStorage.removeItem(STORAGE_KEY_MONOBANK);
-      return;
+    } else {
+      const toStore: MonobankSavedConfig = {
+        connected: config.connected,
+        clientName: config.clientName,
+        accounts: config.accounts,
+        selectedAccountIds: config.selectedAccountIds,
+        autoSync: config.autoSync,
+        syncDays: config.syncDays,
+        rememberToken: config.rememberToken,
+        token: config.rememberToken ? config.token : undefined,
+        lastSyncedAt: config.lastSyncedAt,
+        lastSyncedAdded: config.lastSyncedAdded,
+        lastApiCallAt: config.lastApiCallAt,
+        cardLastSynced: config.cardLastSynced || {},
+      };
+      localStorage.setItem(STORAGE_KEY_MONOBANK, JSON.stringify(toStore));
     }
-    const toStore: MonobankSavedConfig = {
-      connected: config.connected,
-      isDemo: config.isDemo,
-      clientName: config.clientName,
-      accounts: config.accounts,
-      selectedAccountId: config.selectedAccountId,
-      rememberToken: config.rememberToken,
-      token: config.rememberToken ? config.token : undefined,
-      lastSyncedAt: config.lastSyncedAt,
-      lastSyncedAdded: config.lastSyncedAdded,
-    };
-    localStorage.setItem(STORAGE_KEY_MONOBANK, JSON.stringify(toStore));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(MONOBANK_CONFIG_EVENT));
+    }
   } catch {
     // ignore storage quota errors
   }
@@ -364,7 +563,7 @@ export async function fetchMonobankClientInfo(token: string): Promise<MonobankCl
     accounts?: Array<Partial<MonobankAccount>>;
   }>('/personal/client-info', token);
 
-  const accounts: MonobankAccount[] = Array.isArray(raw.accounts)
+  const parsedAccounts: MonobankAccount[] = Array.isArray(raw.accounts)
     ? raw.accounts
         .filter((a): a is Partial<MonobankAccount> & { id: string } => typeof a?.id === 'string' && a.id.length > 0)
         .map((a) => ({
@@ -384,7 +583,7 @@ export async function fetchMonobankClientInfo(token: string): Promise<MonobankCl
   return {
     clientId: typeof raw.clientId === 'string' ? raw.clientId : undefined,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Monobank',
-    accounts,
+    accounts: filterAndSortMonobankAccounts(parsedAccounts),
   };
 }
 
@@ -404,86 +603,6 @@ export async function fetchMonobankStatement(
     token
   );
   return Array.isArray(raw) ? raw : [];
-}
-
-/**
- * Deterministic realistic Monobank test-mode sample (for trying the sync UI before entering a live token).
- */
-export function buildDemoMonobankClientInfo(lang: LangCode): MonobankClientInfo {
-  return {
-    clientId: 'demo-mono-client',
-    name: pickLang(lang, 'Demo Monobank Account', 'Тестовый аккаунт Monobank', 'Тестовий акаунт Monobank'),
-    accounts: [
-      {
-        id: 'demo_black_uah',
-        currencyCode: 980,
-        cashbackType: 'UAH',
-        balance: 2485000,
-        creditLimit: 0,
-        maskedPan: ['537541******4821'],
-        type: 'black',
-      },
-      {
-        id: 'demo_white_uah',
-        currencyCode: 980,
-        cashbackType: 'UAH',
-        balance: 640000,
-        creditLimit: 0,
-        maskedPan: ['444111******9034'],
-        type: 'white',
-      },
-    ],
-  };
-}
-
-export function buildDemoMonobankStatement(nowMs = Date.now()): MonobankStatementItem[] {
-  const day = 86_400;
-  const nowSec = Math.floor(nowMs / 1000);
-  return [
-    {
-      id: 'demo_tx_silpo_1',
-      time: nowSec - day * 1,
-      description: 'Сільпо',
-      mcc: 5411,
-      amount: -84500,
-      currencyCode: 980,
-      cashbackAmount: 1690,
-    },
-    {
-      id: 'demo_tx_aroma_2',
-      time: nowSec - day * 2,
-      description: 'Aroma Kava',
-      mcc: 5814,
-      amount: -18500,
-      currencyCode: 980,
-      cashbackAmount: 370,
-    },
-    {
-      id: 'demo_tx_wog_3',
-      time: nowSec - day * 3,
-      description: 'АЗК WOG',
-      mcc: 5541,
-      amount: -165000,
-      currencyCode: 980,
-      cashbackAmount: 4950,
-    },
-    {
-      id: 'demo_tx_pharmacy_4',
-      time: nowSec - day * 4,
-      description: 'Аптека Доброго Дня',
-      mcc: 5912,
-      amount: -42000,
-      currencyCode: 980,
-    },
-    {
-      id: 'demo_tx_cashback_5',
-      time: nowSec - day * 5,
-      description: 'Виведення кешбеку Monobank',
-      mcc: 4829,
-      amount: 31200,
-      currencyCode: 980,
-    },
-  ];
 }
 
 export function formatMonobankError(err: unknown, lang: LangCode): string {
