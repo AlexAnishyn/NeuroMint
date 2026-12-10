@@ -45,7 +45,7 @@ test('THEME_CREATURE_POOLS provides expanded themed creatures and non-animal ent
   assert.equal(styles.length, 6);
   for (const style of styles) {
     const pool = THEME_CREATURE_POOLS[style];
-    assert.ok(pool.length >= 6, `expected >= 6 creatures for ${style}, got ${pool.length}`);
+    assert.ok(pool.length >= 8, `expected >= 8 creatures for ${style}, got ${pool.length}`);
     const uniqueKinds = new Set(pool.map((c) => c.kind));
     assert.equal(uniqueKinds.size, pool.length, `duplicate creature kind in ${style}`);
   }
@@ -54,8 +54,32 @@ test('THEME_CREATURE_POOLS provides expanded themed creatures and non-animal ent
     'expected gothic_skeleton_knight in gothic pool'
   );
   assert.ok(
+    THEME_CREATURE_POOLS.gothic.some((c) => c.kind === 'gothic_vampire_lord'),
+    'expected gothic_vampire_lord in gothic pool'
+  );
+  assert.ok(
+    THEME_CREATURE_POOLS.gothic.some((c) => c.kind === 'gothic_werewolf'),
+    'expected gothic_werewolf in gothic pool'
+  );
+  assert.ok(
+    THEME_CREATURE_POOLS.gothic.some((c) => c.kind === 'gothic_gargoyle'),
+    'expected gothic_gargoyle in gothic pool'
+  );
+  assert.ok(
     THEME_CREATURE_POOLS.gothic.some((c) => c.kind === 'gothic_lantern_ghost'),
     'expected gothic_lantern_ghost in gothic pool'
+  );
+  assert.ok(
+    THEME_CREATURE_POOLS.glass.some((c) => c.kind === 'sea_seahorse'),
+    'expected sea_seahorse in glass pool'
+  );
+  assert.ok(
+    THEME_CREATURE_POOLS.glass.some((c) => c.kind === 'sea_turtle'),
+    'expected sea_turtle in glass pool'
+  );
+  assert.ok(
+    THEME_CREATURE_POOLS.organic.some((c) => c.kind === 'organic_bee'),
+    'expected organic_bee in organic pool'
   );
   assert.ok(
     THEME_CREATURE_POOLS.organic.some((c) => c.kind === 'organic_moss_spirit'),
@@ -111,6 +135,9 @@ test('every creature across all 6 styles has individualized non-generic reaction
 
   // Verify Gothic mood profile: strict Wednesday tone + skeleton pup contrast exception
   assert.equal(getCreatureMoodTone('gothic_skeleton_knight', 'gothic'), 'gothic_strict');
+  assert.equal(getCreatureMoodTone('gothic_vampire_lord', 'gothic'), 'gothic_strict');
+  assert.equal(getCreatureMoodTone('gothic_werewolf', 'gothic'), 'gothic_strict');
+  assert.equal(getCreatureMoodTone('gothic_gargoyle', 'gothic'), 'gothic_strict');
   assert.equal(getCreatureMoodTone('gothic_lantern_ghost', 'gothic'), 'gothic_strict');
   assert.equal(getCreatureMoodTone('gothic_vampire_bat', 'gothic'), 'gothic_strict');
   assert.equal(getCreatureMoodTone('gothic_raven', 'gothic'), 'gothic_strict');

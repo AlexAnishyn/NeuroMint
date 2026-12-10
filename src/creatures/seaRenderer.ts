@@ -459,28 +459,44 @@ export function drawArtisticSeaFish(
   ctx.fill();
   ctx.restore();
 
-  // 5. Eyes & face — smoothly show second eye when turning through front view (frontFactor > 0.25)
-  const mainEyeX = 11.5 * profile + 5.5 * front;
-  if (front > 0.25) {
-    drawMarineEye(ctx, -5.5 * front, -2.5, 4.3 * (0.55 + 0.45 * front), '#0284c7', lx, ly, blink, reaction, hold);
-  }
-  drawMarineEye(ctx, mainEyeX, -2.5, 4.7, '#0284c7', lx, ly, blink, reaction, hold);
-  drawMarineBlush(ctx, mainEyeX - 2.5, 3.8, 3.8, 2.3, hold > 0.3 && reaction === 'shy' ? 0.85 : 0.55);
+  // 5. Eyes & face — true 3D cheek projection so the far eye only wraps around the snout near front view
+  //    (never popping out mid-flank or behind the gills!) and swaps seamlessly across drawDir flip at front = 1.
+  const yawAngle = profile * Math.PI * 0.5;
+  const sinYaw = Math.sin(yawAngle); // 1 at profile, 0 at front
+  const cosYaw = Math.cos(yawAngle); // 0 at profile, 1 at front
+  const nearEyeX = 11.4 * sinYaw - 5.6 * cosYaw;
+  const farEyeX = 11.4 * sinYaw + 5.6 * cosYaw;
 
-  // Cute expressive fish mouth
-  const mouthX = 19.5 * profile + 0 * front;
+  // Far-side eye emerges smoothly around the snout brow only once turning past ~52% front-facing
+  if (front > 0.52) {
+    const farVis = Math.min(1, (front - 0.52) / 0.48);
+    ctx.save();
+    ctx.translate(farEyeX, -2.4);
+    ctx.scale(0.36 + 0.64 * farVis, 0.86 + 0.14 * farVis);
+    drawMarineEye(ctx, 0, 0, 4.5, '#0284c7', lx, ly, blink, reaction, hold);
+    ctx.restore();
+    if (farVis > 0.45) {
+      drawMarineBlush(ctx, farEyeX + 1.4, 3.6, 3.2 * farVis, 2.0, 0.45 * farVis);
+    }
+  }
+
+  drawMarineEye(ctx, nearEyeX, -2.4, 4.5 + 0.2 * profile, '#0284c7', lx, ly, blink, reaction, hold);
+  drawMarineBlush(ctx, nearEyeX - 2.0 * sinYaw - 1.4 * cosYaw, 3.6, 3.6, 2.2, hold > 0.3 && reaction === 'shy' ? 0.85 : 0.55);
+
+  // Cute expressive fish mouth centered cleanly at the snout tip
+  const mouthX = 18.8 * sinYaw;
   ctx.strokeStyle = '#7c2d12';
   ctx.lineWidth = 1.65;
   ctx.lineCap = 'round';
   ctx.beginPath();
   if (hold > 0.3 && reaction === 'sparkle') {
     ctx.fillStyle = '#fb7185';
-    ctx.arc(mouthX - 1, 3.2, 2.3, 0, Math.PI * 2);
+    ctx.arc(mouthX - 0.8 * sinYaw, 3.3, 2.3, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else {
-    ctx.moveTo(mouthX - 3.5, 3.6);
-    ctx.quadraticCurveTo(mouthX - 1, 6.2, mouthX + 1.5, 3.2);
+    ctx.moveTo(mouthX - 3.0, 3.7);
+    ctx.quadraticCurveTo(mouthX - 0.4 * sinYaw, 6.1, mouthX + 2.6 * (1 - 0.35 * sinYaw), 3.4);
     ctx.stroke();
   }
 }
@@ -781,13 +797,22 @@ export function drawArtisticSeaMoray(
   ctx.quadraticCurveTo(8 * profile + 2 * front, 4.6 + mouthOpen, 13.5 * profile + 4 * front, 1.8);
   ctx.stroke();
 
-  // Expressive golden-amber moray eyes (second eye emerges smoothly mid-turn)
-  const eyeX = 5.2 * profile + 4.4 * front;
-  if (front > 0.28) {
-    drawMarineEye(ctx, -4.4 * front, -3.2, 3.5 * (0.55 + 0.45 * front), '#f59e0b', lx, ly, blink, reaction, hold);
+  // Expressive golden-amber moray eyes (true 3D cheek projection; far eye only appears near front view)
+  const mYaw = profile * Math.PI * 0.5;
+  const mSin = Math.sin(mYaw);
+  const mCos = Math.cos(mYaw);
+  const nearMorayEyeX = 5.4 * mSin - 4.2 * mCos;
+  const farMorayEyeX = 5.4 * mSin + 4.2 * mCos;
+  if (front > 0.52) {
+    const farVis = Math.min(1, (front - 0.52) / 0.48);
+    ctx.save();
+    ctx.translate(farMorayEyeX, -3.2);
+    ctx.scale(0.38 + 0.62 * farVis, 0.88 + 0.12 * farVis);
+    drawMarineEye(ctx, 0, 0, 3.8, '#f59e0b', lx, ly, blink, reaction, hold);
+    ctx.restore();
   }
-  drawMarineEye(ctx, eyeX, -3.2, 4.0, '#f59e0b', lx, ly, blink, reaction, hold);
-  drawMarineBlush(ctx, eyeX - 1.2, 1.4, 3.1, 1.8, hold > 0.3 && reaction === 'shy' ? 0.85 : 0.45);
+  drawMarineEye(ctx, nearMorayEyeX, -3.2, 3.8 + 0.2 * profile, '#f59e0b', lx, ly, blink, reaction, hold);
+  drawMarineBlush(ctx, nearMorayEyeX - 1.2 * mSin, 1.4, 3.1, 1.8, hold > 0.3 && reaction === 'shy' ? 0.85 : 0.45);
   ctx.restore();
 }
 
@@ -1126,4 +1151,301 @@ export function drawArtisticSeaJellyfish(
 
   ctx.restore();
 }
+
+/**
+ * 6. CRYSTAL REEF SEAHORSE (S-curved ridged torso, curled prehensile tail, coronet crown, tubular snout & fluttering dorsal fin)
+ */
+export function drawArtisticSeaSeahorse(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  blink: number,
+  lx: number,
+  ly: number,
+  turn: TurnTransform,
+  reaction: HoldReactionStyle | null,
+  hold: number
+): void {
+  const front = turn.frontFactor;
+  const profile = 1 - front;
+  const yawAngle = profile * Math.PI * 0.5;
+  const sinYaw = Math.sin(yawAngle);
+  const cosYaw = Math.cos(yawAngle);
+  const bob = Math.sin(t * 2.8) * 1.8;
+  const finFlutter = Math.sin(t * (hold > 0.3 ? 16 : 10)) * 0.38;
+
+  ctx.save();
+  ctx.translate(0, bob);
+
+  // 1. Rapidly fluttering translucent dorsal fin behind back
+  ctx.save();
+  ctx.translate(-10 * sinYaw, 3);
+  ctx.rotate(finFlutter * 0.65);
+  const finGrad = ctx.createLinearGradient(0, -6, -13, 6);
+  finGrad.addColorStop(0, 'rgba(103, 232, 249, 0.92)');
+  finGrad.addColorStop(1, 'rgba(253, 224, 71, 0.55)');
+  ctx.fillStyle = finGrad;
+  ctx.beginPath();
+  ctx.moveTo(2, -5);
+  ctx.bezierCurveTo(-9, -12, -14, -2, -12, 6);
+  ctx.quadraticCurveTo(-5, 9, 2, 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 2. Curled prehensile spiral tail
+  const tailCurl = Math.sin(t * 2.4) * 1.5;
+  ctx.strokeStyle = '#0d9488';
+  ctx.lineWidth = 6.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-2 * sinYaw, 15);
+  ctx.bezierCurveTo(-11 * sinYaw - 2, 24, -4 * sinYaw, 33 + tailCurl, 5 * sinYaw + 2, 29 + tailCurl);
+  ctx.bezierCurveTo(10 * sinYaw + 4, 26 + tailCurl, 7 * sinYaw + 2, 20 + tailCurl, 2 * sinYaw, 22 + tailCurl);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#5eead4';
+  ctx.lineWidth = 3.2;
+  ctx.stroke();
+
+  // 3. Arched S-curved seahorse chest & neck
+  const bodyGrad = ctx.createRadialGradient(2 * sinYaw, -2, 2, 0, 6, 26);
+  bodyGrad.addColorStop(0, '#fef08a');
+  bodyGrad.addColorStop(0.35, '#5eead4');
+  bodyGrad.addColorStop(0.78, '#0ea5e9');
+  bodyGrad.addColorStop(1, '#0369a1');
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.moveTo(2 * sinYaw, -18);
+  ctx.bezierCurveTo(11 * sinYaw + 8 * cosYaw, -12, 13 * sinYaw + 9 * cosYaw, 4, 5 * sinYaw + 6 * cosYaw, 15);
+  ctx.quadraticCurveTo(0, 19, -6 * sinYaw - 6 * cosYaw, 13);
+  ctx.bezierCurveTo(-11 * sinYaw - 8 * cosYaw, 4, -8 * sinYaw - 6 * cosYaw, -10, -2 * sinYaw - 5 * cosYaw, -18);
+  ctx.closePath();
+  ctx.fill();
+
+  // Translucent ribbed armor segments across belly
+  ctx.strokeStyle = 'rgba(255, 251, 235, 0.55)';
+  ctx.lineWidth = 1.3;
+  [-2, 3, 8, 12.5].forEach((ry, i) => {
+    const rw = 6.5 - Math.abs(i - 1.2) * 1.3;
+    ctx.beginPath();
+    ctx.arc(2 * sinYaw, ry, rw, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+  });
+
+  // 4. Sculpted seahorse head + golden coronet crown + tubular snout
+  const headX = 1.5 * sinYaw;
+  const headY = -17.5;
+
+  // Golden coronet spikes atop crown
+  ctx.fillStyle = '#fde047';
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(headX - 4, headY - 6);
+  ctx.lineTo(headX - 6, headY - 12);
+  ctx.lineTo(headX - 1.5, headY - 8.5);
+  ctx.lineTo(headX + 0.5, headY - 13.5);
+  ctx.lineTo(headX + 2.8, headY - 8.5);
+  ctx.lineTo(headX + 6, headY - 11.5);
+  ctx.lineTo(headX + 4, headY - 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Head dome
+  const headGrad = ctx.createRadialGradient(headX + 1, headY - 2, 1.5, headX, headY, 10);
+  headGrad.addColorStop(0, '#f0fdfa');
+  headGrad.addColorStop(0.5, '#5eead4');
+  headGrad.addColorStop(1, '#0284c7');
+  ctx.fillStyle = headGrad;
+  ctx.beginPath();
+  ctx.ellipse(headX, headY, 8.2, 7.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Iconic elongated tubular seahorse snout
+  ctx.fillStyle = '#38bdf8';
+  ctx.strokeStyle = '#0369a1';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(headX + 5 * sinYaw, headY - 2.2);
+  ctx.quadraticCurveTo(headX + 13 * sinYaw, headY - 1.6, headX + 18.5 * sinYaw, headY + 0.2);
+  ctx.lineTo(headX + 18.5 * sinYaw, headY + 3.4);
+  ctx.quadraticCurveTo(headX + 12 * sinYaw, headY + 3.0, headX + 4.5 * sinYaw, headY + 3.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Trumpet snout tip
+  ctx.fillStyle = '#bae6fd';
+  ctx.beginPath();
+  ctx.ellipse(headX + 18.5 * sinYaw, headY + 1.8, 1.8 + 1.0 * cosYaw, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // True 3D eyes on seahorse head
+  const nearEyeX = headX + 3.4 * sinYaw - 4.2 * cosYaw;
+  const farEyeX = headX + 3.4 * sinYaw + 4.2 * cosYaw;
+  if (front > 0.54) {
+    const farVis = Math.min(1, (front - 0.54) / 0.46);
+    ctx.save();
+    ctx.translate(farEyeX, headY - 0.8);
+    ctx.scale(0.38 + 0.62 * farVis, 0.88 + 0.12 * farVis);
+    drawMarineEye(ctx, 0, 0, 3.4, '#0284c7', lx, ly, blink, reaction, hold);
+    ctx.restore();
+  }
+  drawMarineEye(ctx, nearEyeX, headY - 0.8, 3.6, '#0284c7', lx, ly, blink, reaction, hold);
+  drawMarineBlush(ctx, nearEyeX - 1.5 * sinYaw, headY + 3.0, 2.8, 1.7, 0.55);
+
+  ctx.restore();
+}
+
+/**
+ * 7. CRYSTAL REEF SEA TURTLE (Domed glass-mosaic emerald carapace, sweeping wing-like flippers, serene reptilian head)
+ */
+export function drawArtisticSeaTurtle(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  blink: number,
+  lx: number,
+  ly: number,
+  turn: TurnTransform,
+  reaction: HoldReactionStyle | null,
+  hold: number
+): void {
+  const front = turn.frontFactor;
+  const profile = 1 - front;
+  const yawAngle = profile * Math.PI * 0.5;
+  const sinYaw = Math.sin(yawAngle);
+  const cosYaw = Math.cos(yawAngle);
+  const strokeSpeed = hold > 0.3 && (reaction === 'playful' || reaction === 'acrobatic') ? 5.2 : 2.6;
+  const stroke = Math.sin(t * strokeSpeed);
+
+  ctx.save();
+
+  // 1. Far front flipper (sweeping gently behind shell)
+  ctx.save();
+  ctx.translate(6 * sinYaw + 11 * cosYaw, 6);
+  ctx.rotate(-0.4 + stroke * 0.35);
+  ctx.fillStyle = '#0d9488';
+  ctx.beginPath();
+  ctx.ellipse(2, 8, 5.2, 12.5, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 2. Back steering flippers
+  ctx.save();
+  ctx.translate(-17 * sinYaw, 7);
+  ctx.rotate(0.35 - stroke * 0.22);
+  ctx.fillStyle = '#0f766e';
+  ctx.beginPath();
+  ctx.ellipse(-4, 3, 7.5, 3.6, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Sculpted turquoise turtle head extending from shell
+  const headX = 21 * sinYaw;
+  const headY = -2 + Math.sin(t * 2.2) * 1.1;
+  // Neck
+  ctx.fillStyle = '#2dd4bf';
+  ctx.beginPath();
+  ctx.ellipse(13 * sinYaw, 1, 7.5, 4.8, -0.15 * sinYaw, 0, Math.PI * 2);
+  ctx.fill();
+
+  const headGrad = ctx.createRadialGradient(headX + 1, headY - 2, 1.5, headX, headY, 10);
+  headGrad.addColorStop(0, '#ccfbf1');
+  headGrad.addColorStop(0.55, '#2dd4bf');
+  headGrad.addColorStop(1, '#0f766e');
+  ctx.fillStyle = headGrad;
+  ctx.beginPath();
+  ctx.ellipse(headX, headY, 8.8, 6.8, -0.08 * sinYaw, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 4. Domed glass-mosaic emerald carapace shell
+  const shellRx = 20 * (0.76 + 0.24 * profile);
+  const shellRy = 13.5;
+  const shellGrad = ctx.createRadialGradient(-2 * sinYaw, -7, 2, 0, -1, 24);
+  shellGrad.addColorStop(0, '#a7f3d0');
+  shellGrad.addColorStop(0.35, '#10b981');
+  shellGrad.addColorStop(0.75, '#047857');
+  shellGrad.addColorStop(1, '#064e3b');
+  ctx.fillStyle = shellGrad;
+  ctx.beginPath();
+  ctx.ellipse(-1 * sinYaw, 0, shellRx, shellRy, 0, Math.PI, Math.PI * 2);
+  ctx.quadraticCurveTo(shellRx - 1 * sinYaw, 7.5, -1 * sinYaw, 8.2);
+  ctx.quadraticCurveTo(-shellRx - 1 * sinYaw, 7.5, -shellRx - 1 * sinYaw, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Luminous golden-cream underbelly rim (plastron)
+  ctx.fillStyle = '#fef3c7';
+  ctx.beginPath();
+  ctx.ellipse(-1 * sinYaw, 6.5, shellRx * 0.92, 3.2, 0, 0, Math.PI);
+  ctx.fill();
+
+  // Hexagonal glass-mosaic scute facets on carapace
+  ctx.strokeStyle = 'rgba(167, 243, 208, 0.72)';
+  ctx.lineWidth = 1.25;
+  [[-8, -5], [0, -7], [8, -5], [-4, 0], [5, 0]].forEach(([sx, sy]) => {
+    const px = sx * (0.65 + 0.35 * profile) - 1 * sinYaw;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const vx = px + Math.cos(a) * 4.2;
+      const vy = sy + Math.sin(a) * 3.1;
+      if (i === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  });
+
+  // Specular glass highlight arc along dome top
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 1.8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(-2 * sinYaw, -1, shellRx * 0.65, Math.PI * 1.15, Math.PI * 1.65);
+  ctx.stroke();
+
+  // 5. Near sweeping wing-like front flipper (drawn over shell rim)
+  ctx.save();
+  ctx.translate(6 * sinYaw - 11 * cosYaw, 6);
+  ctx.rotate(0.45 - stroke * 0.42);
+  const flipGrad = ctx.createLinearGradient(0, 0, -10, 18);
+  flipGrad.addColorStop(0, '#5eead4');
+  flipGrad.addColorStop(0.6, '#14b8a6');
+  flipGrad.addColorStop(1, '#0f766e');
+  ctx.fillStyle = flipGrad;
+  ctx.beginPath();
+  ctx.moveTo(3, -2);
+  ctx.bezierCurveTo(6, 7, -3, 18, -10, 17);
+  ctx.bezierCurveTo(-13, 12, -6, 3, 3, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 6. Turtle eyes & gentle smile on head (clean 3D projection)
+  const nearEyeX = headX + 3.2 * sinYaw - 4.4 * cosYaw;
+  const farEyeX = headX + 3.2 * sinYaw + 4.4 * cosYaw;
+  if (front > 0.52) {
+    const farVis = Math.min(1, (front - 0.52) / 0.48);
+    ctx.save();
+    ctx.translate(farEyeX, headY - 1.4);
+    ctx.scale(0.38 + 0.62 * farVis, 0.88 + 0.12 * farVis);
+    drawMarineEye(ctx, 0, 0, 3.2, '#0284c7', lx, ly, blink, reaction, hold);
+    ctx.restore();
+  }
+  drawMarineEye(ctx, nearEyeX, headY - 1.4, 3.4, '#0284c7', lx, ly, blink, reaction, hold);
+  drawMarineBlush(ctx, nearEyeX - 1.2 * sinYaw, headY + 2.0, 2.6, 1.5, 0.5);
+
+  const mouthX = headX + 6.4 * sinYaw;
+  ctx.strokeStyle = '#065f46';
+  ctx.lineWidth = 1.45;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(mouthX - 2.6, headY + 2.4);
+  ctx.quadraticCurveTo(mouthX, headY + 4.2, mouthX + 2.2 * (1 - 0.3 * sinYaw), headY + 2.0);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 

@@ -67,7 +67,7 @@ import {
 } from './utils/googleSheetsTemplate';
 import {
   MONOBANK_CONFIG_EVENT,
-  convertMonobankStatementToTransactions,
+  convertMonobankStatementWithLocalization,
   fetchMonobankStatement,
   formatMonobankAccountLabel,
   loadMonobankConfig,
@@ -1378,11 +1378,13 @@ export default function App() {
         const items = await fetchMonobankStatement(cfg.token, account.id, cfg.syncDays);
         if (disposed) return;
         const nowMs = Date.now();
-        const txs = convertMonobankStatementToTransactions(
+        const txs = await convertMonobankStatementWithLocalization(
           items,
           account.currencyCode,
-          ratesRef.current
+          ratesRef.current,
+          langRef.current
         );
+        if (disposed) return;
         const { addedCount } = handleMergeBankTransactions(txs);
 
         const latestCfg = loadMonobankConfig();

@@ -858,12 +858,16 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                     <button
                       type="button"
                       data-testid={`cat-details-btn-${txType}`}
+                      data-cat-color={row.color}
                       onClick={() => setDrill({ category: row.catId, type: txType, focus: null })}
-                      className={`text-xs font-extrabold hover:underline inline-flex items-center gap-1 ${
-                        txType === 'income'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-indigo-600 dark:text-indigo-300'
-                      }`}
+                      style={{
+                        backgroundColor: row.color,
+                        color: '#ffffff',
+                        borderColor: 'rgba(255, 255, 255, 0.22)',
+                        boxShadow: `0 3px 10px -2px ${row.color}66`,
+                        textShadow: '0 1px 2px rgba(15, 23, 42, 0.28)',
+                      }}
+                      className="px-3 py-1 rounded-full text-xs font-extrabold border inline-flex items-center gap-1 hover:opacity-90 active:scale-95 transition-all cursor-pointer"
                     >
                       <span>{dict.details}</span>
                       <span>→</span>

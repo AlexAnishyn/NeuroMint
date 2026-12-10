@@ -2,6 +2,10 @@ import { pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, TxType } from '../types';
 import { pad2 } from './analyticsMath';
 import { toUAH } from './currency';
+import {
+  translateUkrainianBatchToRussian,
+  translateUkrainianToRussianLocal,
+} from './ukToRuTranslator';
 import { analyzeCommentForTransaction } from './voiceParser';
 
 export const MONOBANK_API_BASE = 'https://api.monobank.ua';
@@ -287,10 +291,25 @@ export function mapMonobankItemToCategory(
   return '📦 Прочие расходы';
 }
 
+export function localizeMonobankTextForLang(
+  text: string,
+  lang?: LangCode,
+  translationMap?: Map<string, string>
+): string {
+  const clean = String(text || '').trim();
+  if (!clean || lang !== 'ru') return clean;
+  if (translationMap && translationMap.has(clean)) {
+    return translationMap.get(clean) || clean;
+  }
+  return translateUkrainianToRussianLocal(clean);
+}
+
 export function convertMonobankStatementToTransactions(
   items: MonobankStatementItem[],
   accountCurrencyCode: number,
-  rates: ExchangeRates
+  rates: ExchangeRates,
+  lang?: LangCode,
+  translationMap?: Map<string, string>
 ): Transaction[] {
   const isoMeta = ISO_CURRENCY_MAP[accountCurrencyCode];
   const results: Transaction[] = [];
@@ -308,8 +327,10 @@ export function convertMonobankStatementToTransactions(
     const dt = Number.isFinite(tsSec) && tsSec > 0 ? new Date(tsSec * 1000) : new Date();
     const dateIso = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
 
-    const desc = String(item.description || '').trim();
-    const note = String(item.comment || '').trim();
+    const rawDesc = String(item.description || '').trim();
+    const rawNote = String(item.comment || '').trim();
+    const desc = localizeMonobankTextForLang(rawDesc, lang, translationMap);
+    const note = localizeMonobankTextForLang(rawNote, lang, translationMap);
     const titleBase = note && note.toLowerCase() !== desc.toLowerCase() ? `${desc} · ${note}` : desc;
 
     let currency: CurrencyCode;
@@ -350,6 +371,35 @@ export function convertMonobankStatementToTransactions(
   }
 
   return results;
+}
+
+/**
+ * Converts a Monobank statement into NeuroMint transactions and, when `lang === 'ru'`,
+ * automatically translates Ukrainian operation descriptions and comments into Russian
+ * (using local dictionary + best-effort cached online translation with graceful offline fallback).
+ */
+export async function convertMonobankStatementWithLocalization(
+  items: MonobankStatementItem[],
+  accountCurrencyCode: number,
+  rates: ExchangeRates,
+  lang: LangCode
+): Promise<Transaction[]> {
+  if (lang !== 'ru' || items.length === 0) {
+    return convertMonobankStatementToTransactions(items, accountCurrencyCode, rates, lang);
+  }
+  const texts: string[] = [];
+  for (const item of items) {
+    if (item?.description) texts.push(String(item.description).trim());
+    if (item?.comment) texts.push(String(item.comment).trim());
+  }
+  const translationMap = await translateUkrainianBatchToRussian(texts);
+  return convertMonobankStatementToTransactions(
+    items,
+    accountCurrencyCode,
+    rates,
+    lang,
+    translationMap
+  );
 }
 
 /**

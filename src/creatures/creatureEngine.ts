@@ -11,7 +11,9 @@ import {
   drawArtisticSeaJellyfish,
   drawArtisticSeaMermaid,
   drawArtisticSeaMoray,
+  drawArtisticSeaSeahorse,
   drawArtisticSeaSquid,
+  drawArtisticSeaTurtle,
 } from './seaRenderer';
 import {
   computeTurnTransform,
@@ -37,15 +39,19 @@ export interface CreatureSpec {
 export const THEME_CREATURE_POOLS: Record<UiStyle, CreatureSpec[]> = {
   base: [
     { artStyle: 'pixar', kind: 'pixar_fox', env: 'autumn_forest', loc: 'ground', speed: 1.65, hasWings: false, wingStyle: null, temperament: 'twitchy', pattern: 'zigzag_dash', bulk: 1.04 },
+    { artStyle: 'disney', kind: 'disney_fawn', env: 'enchanted_glade', loc: 'ground', speed: 1.15, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'graceful_leap', bulk: 1.08 },
+    { artStyle: 'pixar', kind: 'base_otter', env: 'lily_pond', loc: 'ground', speed: 1.4, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'playful_trot', bulk: 1.06 },
+    { artStyle: 'pixar', kind: 'base_raccoon', env: 'autumn_forest', loc: 'ground', speed: 1.45, hasWings: false, wingStyle: null, temperament: 'twitchy', pattern: 'zigzag_dash', bulk: 1.06 },
     { artStyle: 'pixar', kind: 'base_corgi', env: 'sunny_park', loc: 'ground', speed: 1.55, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'playful_trot', bulk: 1.06 },
     { artStyle: 'pixar', kind: 'base_axolotl', env: 'enchanted_glade', loc: 'ground', speed: 1.35, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'playful_trot', bulk: 1.06 },
     { artStyle: 'pixar', kind: 'base_red_panda', env: 'bamboo_grove', loc: 'ground', speed: 1.3, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'bamboo_stroll', bulk: 1.06 },
     { artStyle: 'pixar', kind: 'base_capybara', env: 'sunny_park', loc: 'ground', speed: 0.95, hasWings: false, wingStyle: null, temperament: 'lazy', pattern: 'cozy_waddle', bulk: 1.08 },
-    { artStyle: 'disney', kind: 'disney_fawn', env: 'enchanted_glade', loc: 'ground', speed: 1.15, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'graceful_leap', bulk: 1.08 },
     { artStyle: 'pikachu', kind: 'pikachu_spark', env: 'thunder_meadow', loc: 'ground', speed: 1.85, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'electric_hop', bulk: 1.0 },
   ],
   minimal: [
     { artStyle: 'pixar', kind: 'pixar_astro_bot', env: 'orbital_station', loc: 'air', speed: 1.4, hasWings: true, wingStyle: 'jet', temperament: 'glide', pattern: 'orbital_hover', bulk: 1.02 },
+    { artStyle: 'pixar', kind: 'minimal_snow_leopard', env: 'aurora_tundra', loc: 'ground', speed: 1.45, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'snow_dash', bulk: 1.06 },
+    { artStyle: 'disney', kind: 'minimal_prism_bird', env: 'minimal_dawn', loc: 'air', speed: 1.35, hasWings: true, wingStyle: 'origami', temperament: 'glide', pattern: 'paper_glide', bulk: 1.06 },
     { artStyle: 'pixar', kind: 'minimal_zen_golem', env: 'minimal_dawn', loc: 'air', speed: 1.15, hasWings: false, wingStyle: null, temperament: 'glide', pattern: 'orbital_hover', bulk: 1.06 },
     { artStyle: 'disney', kind: 'minimal_origami_crane', env: 'minimal_dawn', loc: 'air', speed: 1.25, hasWings: true, wingStyle: 'origami', temperament: 'glide', pattern: 'paper_glide', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'minimal_arctic_fox', env: 'aurora_tundra', loc: 'ground', speed: 1.5, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'snow_dash', bulk: 1.04 },
@@ -54,6 +60,8 @@ export const THEME_CREATURE_POOLS: Record<UiStyle, CreatureSpec[]> = {
   ],
   glass: [
     { artStyle: 'disney', kind: 'sea_fish', env: 'coral_lagoon', loc: 'water', speed: 1.2, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'swim', bulk: 1.05 },
+    { artStyle: 'disney', kind: 'sea_seahorse', env: 'coral_lagoon', loc: 'water', speed: 0.95, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'swim', bulk: 1.06 },
+    { artStyle: 'disney', kind: 'sea_turtle', env: 'coral_lagoon', loc: 'water', speed: 0.88, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'glide', bulk: 1.08 },
     { artStyle: 'disney', kind: 'glass_jellyfish', env: 'coral_lagoon', loc: 'water', speed: 0.9, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'pulse_drift', bulk: 1.08 },
     { artStyle: 'disney', kind: 'sea_squid', env: 'coral_lagoon', loc: 'water', speed: 1.05, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'jet', bulk: 1.05 },
     { artStyle: 'disney', kind: 'sea_moray', env: 'coral_lagoon', loc: 'water', speed: 0.95, hasWings: false, wingStyle: null, temperament: 'glide', pattern: 'slither', bulk: 1.04 },
@@ -62,6 +70,8 @@ export const THEME_CREATURE_POOLS: Record<UiStyle, CreatureSpec[]> = {
   ],
   neomorph: [
     { artStyle: 'pixar', kind: 'pixar_chubby_cat', env: 'cozy_roof', loc: 'ground', speed: 0.95, hasWings: false, wingStyle: null, temperament: 'lazy', pattern: 'lazy_roll', bulk: 1.14 },
+    { artStyle: 'pixar', kind: 'neo_hamster', env: 'cozy_roof', loc: 'ground', speed: 1.3, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'cozy_waddle', bulk: 1.06 },
+    { artStyle: 'pixar', kind: 'neo_alpaca', env: 'eucalyptus_mist', loc: 'ground', speed: 1.05, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'cozy_waddle', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'neo_plush_bear', env: 'cozy_roof', loc: 'ground', speed: 1.1, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'cozy_waddle', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'neo_koala', env: 'eucalyptus_mist', loc: 'ground', speed: 0.85, hasWings: false, wingStyle: null, temperament: 'lazy', pattern: 'cozy_waddle', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'neo_shiba', env: 'sunny_park', loc: 'ground', speed: 1.5, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'happy_trot', bulk: 1.06 },
@@ -70,6 +80,8 @@ export const THEME_CREATURE_POOLS: Record<UiStyle, CreatureSpec[]> = {
   ],
   organic: [
     { artStyle: 'disney', kind: 'disney_owl', env: 'moonlit_forest', loc: 'air', speed: 1.25, hasWings: true, wingStyle: 'feather', temperament: 'glide', pattern: 'figure_eight', bulk: 1.06 },
+    { artStyle: 'pixar', kind: 'organic_bee', env: 'enchanted_glade', loc: 'air', speed: 1.55, hasWings: true, wingStyle: 'pixie', temperament: 'bouncy', pattern: 'float_bob', bulk: 1.04 },
+    { artStyle: 'pixar', kind: 'organic_badger', env: 'autumn_forest', loc: 'ground', speed: 1.15, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'scurry_pause', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'organic_moss_spirit', env: 'enchanted_glade', loc: 'ground', speed: 1.2, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'leaf_swirl', bulk: 1.06 },
     { artStyle: 'pixar', kind: 'pixar_hedgehog', env: 'autumn_forest', loc: 'ground', speed: 1.05, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'scurry_pause', bulk: 1.08 },
     { artStyle: 'pixar', kind: 'organic_squirrel', env: 'autumn_forest', loc: 'ground', speed: 1.55, hasWings: false, wingStyle: null, temperament: 'bouncy', pattern: 'acorn_scurry', bulk: 1.05 },
@@ -78,11 +90,14 @@ export const THEME_CREATURE_POOLS: Record<UiStyle, CreatureSpec[]> = {
   ],
   gothic: [
     { artStyle: 'disney', kind: 'gothic_skeleton_knight', env: 'gothic_spire', loc: 'ground', speed: 1.1, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'prowl_stalk', bulk: 1.06 },
+    { artStyle: 'pixar', kind: 'gothic_skeleton_pup', env: 'moonlit_forest', loc: 'ground', speed: 1.45, hasWings: false, wingStyle: null, temperament: 'twitchy', pattern: 'rattle_trot', bulk: 1.04 },
+    { artStyle: 'disney', kind: 'gothic_vampire_lord', env: 'gothic_spire', loc: 'ground', speed: 1.05, hasWings: false, wingStyle: null, temperament: 'calm', pattern: 'prowl_stalk', bulk: 1.06 },
+    { artStyle: 'disney', kind: 'gothic_werewolf', env: 'moonlit_forest', loc: 'ground', speed: 1.35, hasWings: false, wingStyle: null, temperament: 'prowl', pattern: 'prowl_stalk', bulk: 1.08 },
+    { artStyle: 'disney', kind: 'gothic_gargoyle', env: 'gothic_spire', loc: 'air', speed: 1.2, hasWings: true, wingStyle: 'bat', temperament: 'glide', pattern: 'spire_glide', bulk: 1.06 },
     { artStyle: 'disney', kind: 'gothic_lantern_ghost', env: 'moonlit_forest', loc: 'air', speed: 1.15, hasWings: false, wingStyle: null, temperament: 'glide', pattern: 'lunar_flutter', bulk: 1.06 },
     { artStyle: 'disney', kind: 'gothic_vampire_bat', env: 'crystal_cave', loc: 'air', speed: 1.85, hasWings: true, wingStyle: 'bat', temperament: 'twitchy', pattern: 'swoop_dive', bulk: 1.05 },
     { artStyle: 'disney', kind: 'gothic_raven', env: 'gothic_spire', loc: 'air', speed: 1.4, hasWings: true, wingStyle: 'feather', temperament: 'glide', pattern: 'spire_glide', bulk: 1.06 },
     { artStyle: 'disney', kind: 'gothic_moth', env: 'moonlit_forest', loc: 'air', speed: 1.3, hasWings: true, wingStyle: 'moth', temperament: 'glide', pattern: 'lunar_flutter', bulk: 1.05 },
-    { artStyle: 'pixar', kind: 'gothic_skeleton_pup', env: 'moonlit_forest', loc: 'ground', speed: 1.45, hasWings: false, wingStyle: null, temperament: 'twitchy', pattern: 'rattle_trot', bulk: 1.02 },
     { artStyle: 'disney', kind: 'gothic_black_cat', env: 'gothic_spire', loc: 'ground', speed: 1.25, hasWings: false, wingStyle: null, temperament: 'prowl', pattern: 'prowl_stalk', bulk: 1.04 },
   ],
 };
@@ -433,34 +448,45 @@ function computeMotion(
       const swim =
         k === 'glass_jellyfish'
           ? 0.56
-          : k === 'sea_squid'
-            ? 0.68
-            : k === 'sea_moray'
-              ? 0.8
-              : k === 'sea_mermaid'
-                ? 0.74
-                : 0.96;
+          : k === 'sea_turtle'
+            ? 0.62
+            : k === 'sea_seahorse'
+              ? 0.66
+              : k === 'sea_squid'
+                ? 0.68
+                : k === 'sea_moray'
+                  ? 0.8
+                  : k === 'sea_mermaid'
+                    ? 0.74
+                    : 0.96;
       nx = Math.sin(t * swim) * (k === 'sea_moray' ? 0.62 : 0.82);
-      ny = Math.sin(t * swim * 1.65) * (k === 'sea_fish' ? 0.28 : 0.42);
-      pose.bodyTilt = Math.cos(t * swim) * (k === 'glass_jellyfish' ? 0.1 : k === 'sea_mermaid' ? 0.14 : 0.22);
+      ny = Math.sin(t * swim * 1.65) * (k === 'sea_fish' || k === 'sea_turtle' ? 0.28 : 0.42);
+      pose.bodyTilt =
+        Math.cos(t * swim) *
+        (k === 'glass_jellyfish' || k === 'sea_seahorse' ? 0.1 : k === 'sea_mermaid' || k === 'sea_turtle' ? 0.14 : 0.22);
       pose.gait = 0;
       pose.follow = 0.42;
       pose.fx = 'bubble';
-      pose.fxEvery = k === 'sea_mermaid' || k === 'glass_jellyfish' ? 0.58 : 0.48;
-      pose.fxColor = k === 'glass_jellyfish' ? 'rgba(244, 114, 182, 0.85)' : 'rgba(224,242,254,0.9)';
+      pose.fxEvery = k === 'sea_mermaid' || k === 'glass_jellyfish' || k === 'sea_turtle' ? 0.58 : 0.48;
+      pose.fxColor =
+        k === 'glass_jellyfish'
+          ? 'rgba(244, 114, 182, 0.85)'
+          : k === 'sea_seahorse'
+            ? 'rgba(253, 224, 71, 0.85)'
+            : 'rgba(224,242,254,0.9)';
       pose.cyBias = -h * 0.02;
       pose.xGain = 0.33;
     } else if (spec.loc === 'air') {
-      nx = Math.sin(t * 0.85) * 0.82;
-      ny = Math.sin(t * 1.5) * 0.5;
+      nx = Math.sin(t * (k === 'organic_bee' ? 1.15 : 0.85)) * 0.82;
+      ny = Math.sin(t * (k === 'organic_bee' ? 2.4 : 1.5)) * (k === 'organic_bee' ? 0.38 : 0.5);
       pose.flapMul = 1.1;
       pose.follow = 0.38;
       pose.cyBias = -h * 0.06;
       pose.xGain = 0.33;
-      if (k === 'pixar_cloud_sprite' || k === 'gothic_moth') {
-        pose.fx = 'star';
-        pose.fxColor = k === 'gothic_moth' ? '#d4af37' : '#fef08a';
-        pose.fxEvery = 0.45;
+      if (k === 'pixar_cloud_sprite' || k === 'gothic_moth' || k === 'organic_bee') {
+        pose.fx = k === 'organic_bee' ? 'dot' : 'star';
+        pose.fxColor = k === 'gothic_moth' ? '#d4af37' : k === 'organic_bee' ? '#fde047' : '#fef08a';
+        pose.fxEvery = k === 'organic_bee' ? 0.36 : 0.45;
       }
     } else {
       nx = Math.sin(t * (spec.speed * 0.55)) * 0.82;
@@ -759,7 +785,21 @@ export function drawCreatureFrame(
   const turn = computeTurnTransform(runtime.turn.yaw);
 
   const cx = Math.max(w * 0.16, Math.min(w * 0.84, w * 0.5 + runtime.curX * (w * motion.pose.xGain)));
-  const cyBase = spec.loc === 'air' ? h * 0.54 : inWater ? h * 0.55 : h * 0.62;
+  const cyBase =
+    spec.loc === 'air'
+      ? h * 0.53
+      : inWater
+        ? h * 0.54
+        : spec.kind === 'gothic_skeleton_knight' || spec.kind === 'gothic_vampire_lord'
+          ? h * 0.51
+          : spec.kind === 'disney_fawn' ||
+              spec.kind === 'gothic_skeleton_pup' ||
+              spec.kind === 'gothic_werewolf' ||
+              spec.kind === 'organic_badger' ||
+              spec.kind === 'neo_alpaca' ||
+              spec.kind === 'minimal_snow_leopard'
+            ? h * 0.555
+            : h * 0.585;
   const cy = Math.max(
     h * 0.38,
     Math.min(h * 0.80, cyBase + motion.pose.cyBias + runtime.curY * (h * 0.22) + runtime.jumpOffsetY)
@@ -768,7 +808,7 @@ export function drawCreatureFrame(
   if (!inWater) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
     ctx.beginPath();
-    ctx.ellipse(cx, Math.min(h * 0.9, cy + Math.min(w, h) * 0.33), w * 0.15, h * 0.025, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, Math.min(h * 0.93, cy + Math.min(w, h) * 0.33), w * 0.15, h * 0.025, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -779,7 +819,16 @@ export function drawCreatureFrame(
     cycle > blinkStart && cycle < blinkStart + 0.16
       ? Math.sin(((cycle - blinkStart) / 0.16) * Math.PI)
       : 0;
-  const flapHz = spec.kind === 'gothic_vampire_bat' ? 6.6 : isFlyer ? 3.2 : 2.1;
+  const flapHz =
+    spec.kind === 'organic_bee'
+      ? 11.5
+      : spec.kind === 'gothic_vampire_bat'
+        ? 6.6
+        : spec.kind === 'gothic_gargoyle'
+          ? 4.4
+          : isFlyer
+            ? 3.2
+            : 2.1;
   const flap = spec.wingStyle ? Math.sin(t * flapHz) * (isFlyer ? 16 : 8) * motion.pose.flapMul : 0;
 
   ctx.save();
@@ -823,6 +872,10 @@ export function drawCreatureFrame(
 
   if (spec.kind === 'sea_fish') {
     drawArtisticSeaFish(ctx, t, autoBlink, lookX, lookY, turn, activeReaction, hold);
+  } else if (spec.kind === 'sea_seahorse') {
+    drawArtisticSeaSeahorse(ctx, t, autoBlink, lookX, lookY, turn, activeReaction, hold);
+  } else if (spec.kind === 'sea_turtle') {
+    drawArtisticSeaTurtle(ctx, t, autoBlink, lookX, lookY, turn, activeReaction, hold);
   } else if (spec.kind === 'glass_jellyfish') {
     drawArtisticSeaJellyfish(ctx, t, autoBlink, lookX, lookY, turn, activeReaction, hold);
   } else if (spec.kind === 'sea_squid') {

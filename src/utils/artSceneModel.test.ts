@@ -307,3 +307,36 @@ test('hotspot collision solver keeps large 7-digit amounts and 8 categories stri
   });
 });
 
+test('categories bind directly to their real illustrated plate objects while Balance stays top-center, Income left, Expenses right', () => {
+  BASE_THEMATIC_STYLES.forEach((style) => {
+    const scene = buildArtSceneModel(style.id, SAMPLE_TXS, 'Декабрь 2026', 'ru', 'UAH', RATES, 0, 'base');
+    const anchors = PLATE_ANCHORS[scene.plateKey];
+    const flipX = scene.framing.flipX;
+
+    const toExpectedX = (x: number) => Math.max(16, Math.min(84, flipX ? 100 - x : x));
+
+    const checks: Array<{ catId: string; slot: 'salary' | 'housing' | 'cafe' | 'groceries' | 'transport' }> = [
+      { catId: '💼 Зарплата', slot: 'salary' },
+      { catId: '🏠 Жильё', slot: 'housing' },
+      { catId: '☕ Кафе', slot: 'cafe' },
+      { catId: '🛒 Продукты', slot: 'groceries' },
+      { catId: '🚗 Транспорт', slot: 'transport' },
+    ];
+
+    checks.forEach(({ catId, slot }) => {
+      const spot = scene.hotspots.find((h) => h.categoryId === catId);
+      assert.ok(spot, `Style ${style.id} missing hotspot for ${catId}`);
+      assert.equal(spot.id, `cat-${slot}`, `Category ${catId} must map to slot cat-${slot}`);
+      const expX = toExpectedX(anchors[slot][0]);
+      const expY = anchors[slot][1];
+      const dist = Math.hypot(spot.xPct - expX, spot.yPct - expY);
+      assert.ok(
+        dist <= 22,
+        `Category ${catId} on ${scene.plateKey} drifted too far from its object anchor (${expX},${expY}) -> (${spot.xPct},${spot.yPct}), dist=${dist.toFixed(1)}`
+      );
+    });
+  });
+});
+
+
+

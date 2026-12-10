@@ -2194,16 +2194,25 @@ function resolveSmartCategoryLabel(
   return base;
 }
 
-const PRIMARY_EXPENSE_SLOTS: Array<{ slotKey: SlotKey; preferredCatId: string }> = [
-  { slotKey: 'housing', preferredCatId: '🏠 Жильё' },
-  { slotKey: 'cafe', preferredCatId: '☕ Кафе' },
-  { slotKey: 'groceries', preferredCatId: '🛒 Продукты' },
-  { slotKey: 'transport', preferredCatId: '🚗 Транспорт' },
+const HOUSING_REGEX = /(жиль|житл|аренд|оренд|дом|дім|квартир|коммунал|комунал|hous|rent|home)/i;
+const CAFE_REGEX = /(кафе|кофе|кав|ресторан|бар|пицц|піц|суши|суші|cafe|coffee|dining)/i;
+const GROCERIES_REGEX = /(продукт|еда|їжа|супермаркет|маркет|магаз|grocer|food|market)/i;
+const TRANSPORT_REGEX = /(транспорт|авто|такси|таксі|бензин|топлив|пальн|метро|поезд|поїзд|transport|car|fuel)/i;
+
+const PRIMARY_EXPENSE_SLOTS: Array<{ slot: SlotKey; regex: RegExp }> = [
+  { slot: 'housing', regex: HOUSING_REGEX },
+  { slot: 'cafe', regex: CAFE_REGEX },
+  { slot: 'groceries', regex: GROCERIES_REGEX },
+  { slot: 'transport', regex: TRANSPORT_REGEX },
 ];
 
-const EXTRA_EXPENSE_SLOTS: Array<{ slotKey: SlotKey }> = [
-  { slotKey: 'extraCenter' },
-  { slotKey: 'extraBottom' },
+const EXTRA_EXPENSE_SLOTS: SlotKey[] = [
+  'extraCenter',
+  'extraBottom',
+  'cafe',
+  'housing',
+  'groceries',
+  'transport',
 ];
 
 function resolveAnchorCoord(
@@ -2212,9 +2221,9 @@ function resolveAnchorCoord(
 ): [number, number] {
   let x = flipX ? Math.round((100 - coord[0]) * 10) / 10 : coord[0];
   let y = coord[1];
-  x = Math.max(19, Math.min(81, x));
+  x = Math.max(16, Math.min(84, x));
   if (x > 72 && y > 82) {
-    y = 80;
+    y = 81;
   }
   return [x, y];
 }
@@ -2248,7 +2257,7 @@ export function buildArtSceneModel(
   let balanceWeight: number;
   let letterSpacing: string;
   let mood: ArtMoodGrade;
-  let flipX: boolean;
+  let flipX = false;
 
   const nonMonoMoods = ART_MOOD_GRADES.filter((m) => m.id !== 'monochrome');
 
@@ -2297,6 +2306,7 @@ export function buildArtSceneModel(
   }
 
   const plateAnchors = PLATE_ANCHORS[plateKey];
+
   const framing: ArtFramingCrop = {
     id: flipX ? 'mirrored_exact' : 'original_exact',
     objectPosition: '50% 50%',
@@ -2340,14 +2350,13 @@ export function buildArtSceneModel(
 
   const netUAH = incomeUAH - expenseUAH;
 
-  // Align Balance cleanly centered-high (bound near its upper sky/crown object without drifting off-center)
-  // and align Income symmetrically on the LEFT and Expenses symmetrically on the RIGHT on the same visual band.
+  // Top triad: Balance centered-high, Income on the left, Expenses on the right.
   const [rawBalX, rawBalY] = resolveAnchorCoord(plateAnchors.balance, flipX);
   const balX = Math.max(47.5, Math.min(52.5, rawBalX));
   const balY = Math.max(11.8, Math.min(13.8, rawBalY));
   const triadRowY = Math.max(
-    27.4,
-    Math.min(29.2, Math.round(((plateAnchors.income[1] + plateAnchors.expense[1]) / 2 + 4.5) * 10) / 10)
+    25.4,
+    Math.min(28.4, Math.round(((plateAnchors.income[1] + plateAnchors.expense[1]) / 2 + 3.5) * 10) / 10)
   );
   const incX = 22.5;
   const incY = triadRowY;
@@ -2398,23 +2407,22 @@ export function buildArtSceneModel(
     },
   ];
 
-  // ---- Income Categories ----
-  const sortedIncomeCats = Array.from(incomeCatTotals.entries()).sort((a, b) => {
-    const aSal = SALARY_REGEX.test(a[0]) ? 1 : 0;
-    const bSal = SALARY_REGEX.test(b[0]) ? 1 : 0;
-    if (aSal !== bSal) return bSal - aSal;
-    return b[1].amountUAH - a[1].amountUAH;
-  });
+  // ---- Income Categories anchored directly to the scene's treasury / vault objects ----
+  const sortedIncomeCats = Array.from(incomeCatTotals.entries())
+    .sort((a, b) => {
+      const aSal = SALARY_REGEX.test(a[0]) ? 1 : 0;
+      const bSal = SALARY_REGEX.test(b[0]) ? 1 : 0;
+      if (aSal !== bSal) return bSal - aSal;
+      return b[1].amountUAH - a[1].amountUAH;
+    })
+    .slice(0, 2);
 
-  const incomeSlots: SlotKey[] = ['salary', 'incomeExtra'];
-  sortedIncomeCats.slice(0, incomeSlots.length).forEach(([catId, data], idx) => {
-    const slotKey = incomeSlots[idx];
+  const incomeSlotKeys: SlotKey[] = ['salary', 'incomeExtra'];
+  sortedIncomeCats.forEach(([catId, data], idx) => {
+    const slotKey = incomeSlotKeys[idx];
+    const [xPct, yPct] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
     const { emoji, label } = resolveSmartCategoryLabel(catId, data.txs, lang, rates);
     const sharePct = incomeUAH > 0 ? Math.round((data.amountUAH / incomeUAH) * 100) : 0;
-    const [xPct, rawCatY] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
-    const yPct = Math.max(39.5, rawCatY);
-    const inkColor = palette.incomeCategoryInk || palette.slotInks[slotKey];
-
     hotspots.push({
       id: `cat-${slotKey}`,
       kind: 'category',
@@ -2428,71 +2436,61 @@ export function buildArtSceneModel(
       sharePct,
       xPct,
       yPct,
-      inkColor,
+      inkColor: palette.incomeCategoryInk || palette.slotInks[slotKey],
       transactions: data.txs,
     });
   });
 
-  // ---- Expense Categories ----
-  const assignedExpenseCats = new Set<string>();
-  const expenseSlotAssignments = new Map<
-    SlotKey,
-    { catId: string; amountUAH: number; txs: Transaction[] }
-  >();
+  // ---- Expense Categories anchored directly to their real illustrated objects in the plate ----
+  const sortedExpenseCats = Array.from(expenseCatTotals.entries())
+    .sort((a, b) => b[1].amountUAH - a[1].amountUAH)
+    .slice(0, 6);
 
-  PRIMARY_EXPENSE_SLOTS.forEach((slot) => {
-    if (expenseCatTotals.has(slot.preferredCatId)) {
-      const entry = expenseCatTotals.get(slot.preferredCatId)!;
-      expenseSlotAssignments.set(slot.slotKey, { catId: slot.preferredCatId, ...entry });
-      assignedExpenseCats.add(slot.preferredCatId);
+  const assignedExpenseSlots = new Map<string, SlotKey>();
+  const usedExpenseSlots = new Set<SlotKey>();
+
+  // Pass 1: Bind exact physical scene objects (housing -> house, cafe -> cafe, groceries -> market, transport -> vehicle)
+  sortedExpenseCats.forEach(([catId]) => {
+    for (const rule of PRIMARY_EXPENSE_SLOTS) {
+      if (!usedExpenseSlots.has(rule.slot) && rule.regex.test(catId)) {
+        assignedExpenseSlots.set(catId, rule.slot);
+        usedExpenseSlots.add(rule.slot);
+        break;
+      }
     }
   });
 
-  const remainingExpenseCats = Array.from(expenseCatTotals.entries())
-    .filter(([catId]) => !assignedExpenseCats.has(catId))
-    .sort((a, b) => b[1].amountUAH - a[1].amountUAH);
-
-  const openPrimary = PRIMARY_EXPENSE_SLOTS.filter(
-    (s) => !expenseSlotAssignments.has(s.slotKey)
-  ).map((s) => s.slotKey);
-  const candidateKeys: SlotKey[] = [...openPrimary, ...EXTRA_EXPENSE_SLOTS.map((s) => s.slotKey)];
-
-  remainingExpenseCats.forEach(([catId, data], idx) => {
-    const key = candidateKeys[idx];
-    if (!key) return;
-    expenseSlotAssignments.set(key, { catId, ...data });
-    assignedExpenseCats.add(catId);
+  // Pass 2: Place any remaining expense categories onto remaining scene object slots
+  sortedExpenseCats.forEach(([catId]) => {
+    if (assignedExpenseSlots.has(catId)) return;
+    const freeSlot = EXTRA_EXPENSE_SLOTS.find((s) => !usedExpenseSlots.has(s));
+    if (freeSlot) {
+      assignedExpenseSlots.set(catId, freeSlot);
+      usedExpenseSlots.add(freeSlot);
+    }
   });
 
-  const orderedExpenseSlots: SlotKey[] = [
-    ...PRIMARY_EXPENSE_SLOTS.map((s) => s.slotKey),
-    ...EXTRA_EXPENSE_SLOTS.map((s) => s.slotKey),
-  ];
-
-  orderedExpenseSlots.forEach((slotKey) => {
-    const assigned = expenseSlotAssignments.get(slotKey);
-    if (!assigned) return;
-    const { emoji, label } = resolveSmartCategoryLabel(assigned.catId, assigned.txs, lang, rates);
-    const sharePct = expenseUAH > 0 ? Math.round((assigned.amountUAH / expenseUAH) * 100) : 0;
-    const [xPct, rawCatY] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
-    const yPct = Math.max(39.5, rawCatY);
-    const inkColor = palette.slotInks[slotKey];
-
+  sortedExpenseCats.forEach(([catId, data]) => {
+    const slotKey = assignedExpenseSlots.get(catId);
+    if (!slotKey) return;
+    const [xPct, yPct] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
+    const { emoji, label } = resolveSmartCategoryLabel(catId, data.txs, lang, rates);
+    const sharePct = expenseUAH > 0 ? Math.round((data.amountUAH / expenseUAH) * 100) : 0;
     hotspots.push({
       id: `cat-${slotKey}`,
       kind: 'category',
       txType: 'expense',
-      categoryId: assigned.catId,
+      categoryId: catId,
       emoji,
       label,
       objectHint: def.objectHints[slotKey][lang] || def.objectHints[slotKey].ru,
-      amountUAH: assigned.amountUAH,
-      formattedAmount: fmt(assigned.amountUAH, false),
+      amountUAH: data.amountUAH,
+      formattedAmount: fmt(data.amountUAH, false),
       sharePct,
       xPct,
       yPct,
-      inkColor,
-      transactions: assigned.txs,
+      inkColor: palette.slotInks[slotKey],
+      transactions: data.txs,
     });
   });
 
@@ -2782,6 +2780,9 @@ export function resolveHotspotCollisions(
       ]) {
         for (let gy = minY; gy <= maxY; gy += 1.8) {
           for (let gx = minX; gx <= maxX; gx += 2.2) {
+            if (n.spot.kind === 'balance' && (gx < 45 || gx > 55 || gy > 21)) continue;
+            if (n.spot.kind === 'income' && gx > 35) continue;
+            if (n.spot.kind === 'expense' && gx < 65) continue;
             if (!overlapsAnyBox(gx, gy, n.box, others, exclusions, gxGap, gyGap)) {
               const dist = Math.hypot(gx - n.origX, gy - n.origY);
               if (dist < bestDist) {
@@ -2822,45 +2823,83 @@ export function resolveHotspotCollisions(
   };
 
   if (hasRealOverlap()) {
-    const sorted = [...nodes].sort((a, b) => a.origY - b.origY || a.origX - b.origX);
-    const rows: Array<typeof nodes> = [];
-    sorted.forEach((node) => {
-      const lastRow = rows[rows.length - 1];
-      if (lastRow && lastRow.length === 1) {
-        const first = lastRow[0];
-        if (first.box.wPct + node.box.wPct + 2.2 <= 95.5) {
-          lastRow.push(node);
-          return;
-        }
-      }
-      rows.push([node]);
-    });
+    const balanceNode = nodes.find((n) => n.spot.kind === 'balance');
+    const incomeSummary = nodes.find((n) => n.spot.kind === 'income');
+    const expenseSummary = nodes.find((n) => n.spot.kind === 'expense');
+    const catNodes = nodes
+      .filter((n) => n.spot.kind === 'category')
+      .sort((a, b) => a.origY - b.origY);
+    const leftCats = catNodes.filter((n) => n.origX < 50);
+    const rightCats = catNodes.filter((n) => n.origX >= 50);
 
-    const rowHeights = rows.map((row) => Math.max(...row.map((n) => n.box.hPct)));
+    const rows: Array<{ left?: (typeof nodes)[number]; right?: (typeof nodes)[number]; center?: (typeof nodes)[number] }> = [];
+    if (balanceNode) rows.push({ center: balanceNode });
+    if (incomeSummary || expenseSummary) {
+      if (
+        incomeSummary &&
+        expenseSummary &&
+        incomeSummary.box.wPct + expenseSummary.box.wPct + 2.2 <= 95.5
+      ) {
+        rows.push({ left: incomeSummary, right: expenseSummary });
+      } else {
+        if (incomeSummary) rows.push({ left: incomeSummary });
+        if (expenseSummary) rows.push({ right: expenseSummary });
+      }
+    }
+
+    let lIdx = 0;
+    let rIdx = 0;
+    while (lIdx < leftCats.length || rIdx < rightCats.length) {
+      const lNode = leftCats[lIdx];
+      const rNode = rightCats[rIdx];
+      if (lNode && rNode && lNode.box.wPct + rNode.box.wPct + 2.2 <= 95.5) {
+        rows.push({ left: lNode, right: rNode });
+        lIdx += 1;
+        rIdx += 1;
+      } else if (lNode && !rNode && lIdx + 1 < leftCats.length && lNode.box.wPct + leftCats[lIdx + 1].box.wPct + 2.2 <= 95.5) {
+        rows.push({ left: lNode, right: leftCats[lIdx + 1] });
+        lIdx += 2;
+      } else if (rNode && !lNode && rIdx + 1 < rightCats.length && rNode.box.wPct + rightCats[rIdx + 1].box.wPct + 2.2 <= 95.5) {
+        rows.push({ left: rNode, right: rightCats[rIdx + 1] });
+        rIdx += 2;
+      } else if (lNode) {
+        rows.push({ left: lNode });
+        lIdx += 1;
+      } else if (rNode) {
+        rows.push({ right: rNode });
+        rIdx += 1;
+      }
+    }
+
+    const rowHeights = rows.map((row) =>
+      Math.max(row.center?.box.hPct ?? 0, row.left?.box.hPct ?? 0, row.right?.box.hPct ?? 0)
+    );
     const totalH = rowHeights.reduce((s, h) => s + h, 0);
-    const topStart = 9.2;
-    const availH = Math.max(totalH, 88.5 - topStart);
+    const topStart = 7.8;
+    const availH = Math.max(totalH, 92.5 - topStart);
     const gapY = rows.length > 1 ? Math.max(0.6, (availH - totalH) / (rows.length - 1)) : 0;
 
     let cursorY = topStart;
     rows.forEach((row, rIdx) => {
       const rh = rowHeights[rIdx];
-      const cy = Math.min(96 - rh / 2, cursorY + rh / 2);
-      if (row.length === 1) {
-        const n = row[0];
-        const [cx] = clampToStage(n.origX, cy, n.box);
-        n.x = cx;
-        n.y = cy;
-      } else {
-        const ordered = [...row].sort((a, b) => a.origX - b.origX);
-        const leftNode = ordered[0];
-        const rightNode = ordered[1];
-        const freeW = Math.max(0.6, 96.4 - leftNode.box.wPct - rightNode.box.wPct);
-        const sidePad = Math.min(2.2, freeW * 0.25);
-        leftNode.x = 1.8 + sidePad + leftNode.box.wPct / 2;
-        rightNode.x = 98.2 - sidePad - rightNode.box.wPct / 2;
-        leftNode.y = cy;
-        rightNode.y = cy;
+      const cy = Math.min(95.5 - rh / 2, cursorY + rh / 2);
+      if (row.center) {
+        const [cx] = clampToStage(50, cy, row.center.box);
+        row.center.x = cx;
+        row.center.y = cy;
+      } else if (row.left && row.right) {
+        const freeW = Math.max(0.6, 96.0 - row.left.box.wPct - row.right.box.wPct);
+        const sidePad = Math.min(2.0, freeW * 0.25);
+        row.left.x = 2.0 + sidePad + row.left.box.wPct / 2;
+        row.right.x = 98.0 - sidePad - row.right.box.wPct / 2;
+        row.left.y = cy;
+        row.right.y = cy;
+      } else if (row.left) {
+        row.left.x = Math.max(2.0 + row.left.box.wPct / 2, Math.min(34, row.left.origX));
+        row.left.y = cy;
+      } else if (row.right) {
+        row.right.x = Math.min(98.0 - row.right.box.wPct / 2, Math.max(66, row.right.origX));
+        row.right.y = cy;
       }
       cursorY += rh + gapY;
     });

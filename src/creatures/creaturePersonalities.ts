@@ -1141,6 +1141,357 @@ export const CREATURE_INDIVIDUAL_SPEECH: Record<string, ReactionSpeechMap> = {
       en: 'From a tiny sprout grows an entire garden of abundance. ✨',
     },
   },
+  base_otter: {
+    playful: {
+      ru: 'Ловлю речной камушек лапками — смотри, какой жонглёр! 🦦',
+      uk: 'Ловлю річковий камінчик лапками — дивись, який жонглер! 🦦',
+      en: 'Juggling my lucky river pebble with both paws! 🦦',
+    },
+    affectionate: {
+      ru: 'Держу тебя за лапку, чтобы бюджет не унесло течением! 🤎',
+      uk: 'Тримаю тебе за лапку, щоб бюджет не віднесло течією! 🤎',
+      en: 'Holding paws so your budget never drifts away! 🤎',
+    },
+    acrobatic: {
+      ru: 'Весёлый кувырок в речных брызгах! 🌊',
+      uk: 'Веселий перекид у річкових бризках! 🌊',
+      en: 'Playful splash-roll across the river! 🌊',
+    },
+    shy: {
+      ru: 'Спрятал любимый камушек на животике и щурюсь… 🦦',
+      uk: 'Сховав улюблений камінчик на животику й мружуся… 🦦',
+      en: 'Tucking my lucky pebble on my tummy shyly… 🦦',
+    },
+    sparkle: {
+      ru: 'Чистый поток и блестящие идеи каждый день! ✨',
+      uk: 'Чистий потік і блискучі ідеї щодня! ✨',
+      en: 'Smooth stream and sparkling ideas every day! ✨',
+    },
+  },
+  base_raccoon: {
+    playful: {
+      ru: 'Полосатый ревизор проверил карманы — всё блестит! 🦝',
+      uk: 'Смугастий ревізор перевірив кишені — усе блищить! 🦝',
+      en: 'Masked inspector checked the pockets — everything shines! 🦝',
+    },
+    affectionate: {
+      ru: 'Тщательно отмыл монетку до блеска специально для тебя! 🩶',
+      uk: 'Ретельно відмив монетку до блиску спеціально для тебе! 🩶',
+      en: 'Washed this shiny coin spotless just for you! 🩶',
+    },
+    acrobatic: {
+      ru: 'Ловкий ночной кульбит через ветки! 🌙',
+      uk: 'Спритний нічний кульбіт крізь гілки! 🌙',
+      en: 'Nimble midnight somersault through the branches! 🌙',
+    },
+    shy: {
+      ru: 'Прикрыл масочку пушистым полосатым хвостом… 🦝',
+      uk: 'Прикрив масочку пухнастим смугастим хвостом… 🦝',
+      en: 'Peeking from behind my ringed tail… 🦝',
+    },
+    sparkle: {
+      ru: 'У енота нюх на самые блестящие накопления! ✨',
+      uk: 'У єнота нюх на найблискучіші заощадження! ✨',
+      en: 'A raccoon always spots the shiniest savings! ✨',
+    },
+  },
+  minimal_snow_leopard: {
+    playful: {
+      ru: 'Бесшумный шаг по горному хребту. Полный контроль. 🐆',
+      uk: 'Безшумний крок гірським хребтом. Повний контроль. 🐆',
+      en: 'Silent stride across the ridge. Complete poise. 🐆',
+    },
+    affectionate: {
+      ru: 'Высокогорное спокойствие и верная опора рядом. 🤍',
+      uk: 'Високогірний спокій і надійна опора поруч. 🤍',
+      en: 'High-altitude calm and quiet loyalty beside you. 🤍',
+    },
+    acrobatic: {
+      ru: 'Идеально выверенный прыжок со скалы на скалу. ❄️',
+      uk: 'Ідеально вивірений стрибок зі скелі на скелю. ❄️',
+      en: 'Measured alpine leap with zero wasted motion. ❄️',
+    },
+    shy: {
+      ru: 'Растворяюсь среди снежных вершин в тишине. ▫️',
+      uk: 'Розчиняюся серед снігових вершин у тиші. ▫️',
+      en: 'Blending calmly into the quiet alpine snow. ▫️',
+    },
+    sparkle: {
+      ru: 'Холодная ясность ума бережёт вершины баланса. ✦',
+      uk: 'Холодна ясність розуму береже вершини балансу. ✦',
+      en: 'Alpine clarity guards the summit of your balance. ✦',
+    },
+  },
+  minimal_prism_bird: {
+    playful: {
+      ru: 'Чистая геометрия полёта и мягкий свет призмы. 🕊️',
+      uk: 'Чиста геометрія польоту й мʼяке світло призми. 🕊️',
+      en: 'Clean flight geometry and soft prism light. 🕊️',
+    },
+    affectionate: {
+      ru: 'Тонкий луч спектра — мой знак тихой поддержки. 🔹',
+      uk: 'Тонкий промінь спектра — мій знак тихої підтримки. 🔹',
+      en: 'A slender spectrum beam — my quiet sign of support. 🔹',
+    },
+    acrobatic: {
+      ru: 'Безупречный вираж по золотому сечению. 📐',
+      uk: 'Бездоганний віраж за золотим перетином. 📐',
+      en: 'Crisp turn along the golden ratio. 📐',
+    },
+    shy: {
+      ru: 'Складываю грани крыльев в идеальный покой. ▫️',
+      uk: 'Складаю грані крил в ідеальний спокій. ▫️',
+      en: 'Folding crystalline wings into pure stillness. ▫️',
+    },
+    sparkle: {
+      ru: 'Свет преломляется чисто, когда цифры в порядке. ✧',
+      uk: 'Світло заломлюється чисто, коли цифри в порядку. ✧',
+      en: 'Light refracts cleanly when the numbers align. ✧',
+    },
+  },
+  sea_seahorse: {
+    playful: {
+      ru: 'Кружусь в пузырьках среди золотых кораллов! 🫧',
+      uk: 'Кружляю в бульбашках серед золотих коралів! 🫧',
+      en: 'Twirling through bubbles along the coral reef! 🫧',
+    },
+    affectionate: {
+      ru: 'Цепляюсь закрученным хвостиком за удачу для тебя! 💛',
+      uk: 'Чіпляюся закрученим хвостиком за удачу для тебе! 💛',
+      en: 'Hooking my curled tail onto good luck for you! 💛',
+    },
+    acrobatic: {
+      ru: 'Изящный спиральный танец в морском течении! 🌊',
+      uk: 'Витончений спіральний танець у морській течії! 🌊',
+      en: 'Graceful spiral dance in the lagoon current! 🌊',
+    },
+    shy: {
+      ru: 'Покачиваюсь среди водорослей, словно золотой ключик… 🌿',
+      uk: 'Погойдуюся серед водоростей, мов золотий ключик… 🌿',
+      en: 'Swaying gently in the seagrass like a golden charm… 🌿',
+    },
+    sparkle: {
+      ru: 'Янтарный гребень сияет в хрустальной воде! ✨',
+      uk: 'Бурштиновий гребінь сяє у кришталевій воді! ✨',
+      en: 'Amber crest gleaming in crystal water! ✨',
+    },
+  },
+  sea_turtle: {
+    playful: {
+      ru: 'Неспешный взмах ластами — и мы уже плывём по курсу! 🐢',
+      uk: 'Неспішний помах ластами — і ми вже пливемо за курсом! 🐢',
+      en: 'Steady flipper stroke — cruising right on course! 🐢',
+    },
+    affectionate: {
+      ru: 'Мудрость океана всегда на твоей стороне. 💚',
+      uk: 'Мудрість океану завжди на твоєму боці. 💚',
+      en: 'Ocean wisdom is always swimming beside you. 💚',
+    },
+    acrobatic: {
+      ru: 'Плавный скользящий разворот в бирюзовом течении! 🌊',
+      uk: 'Плавний ковзний розворот у бірюзовій течії! 🌊',
+      en: 'Effortless glide-turn through the turquoise tide! 🌊',
+    },
+    shy: {
+      ru: 'Слегка прячу голову под изумрудный панцирь… 🐢',
+      uk: 'Злегка ховаю голову під смарагдовий панцир… 🐢',
+      en: 'Tucking shyly beneath my emerald shell… 🐢',
+    },
+    sparkle: {
+      ru: 'Тихое терпение приносит самые крепкие накопления. ✨',
+      uk: 'Тихе терпіння приносить найміцніші заощадження. ✨',
+      en: 'Patient gliding builds the strongest reserves. ✨',
+    },
+  },
+  neo_hamster: {
+    playful: {
+      ru: 'Щёчки полны запасов — вот это правильный бюджет! 🐹',
+      uk: 'Щічки повні запасів — ось це правильний бюджет! 🐹',
+      en: 'Cheeks packed with reserves — now that is budgeting! 🐹',
+    },
+    affectionate: {
+      ru: 'Делюсь самой вкусной семечкой из своей заначки! 🌻',
+      uk: 'Ділюся найсмачнішою насінинкою зі своєї схованки! 🌻',
+      en: 'Sharing my best sunflower seed from the stash! 🌻',
+    },
+    acrobatic: {
+      ru: 'Мягкий плюшевый кувырок с полными щёчками! ☁️',
+      uk: 'Мʼякий плюшевий перекид із повними щічками! ☁️',
+      en: 'Plush cheek-first tumble across the cushion! ☁️',
+    },
+    shy: {
+      ru: 'Прячу лапки и тихо хрумкаю в тёплом уголке… 🐹',
+      uk: 'Ховаю лапки й тихо хрумкаю в теплому куточку… 🐹',
+      en: 'Nibbling quietly in a warm cozy corner… 🐹',
+    },
+    sparkle: {
+      ru: 'По зёрнышку собирается большое счастье! ✨',
+      uk: 'По зернятку збирається велике щастя! ✨',
+      en: 'One tiny seed at a time builds a cozy fortune! ✨',
+    },
+  },
+  neo_alpaca: {
+    playful: {
+      ru: 'Пушистая чёлка качается в такт твоему спокойствию! 🦙',
+      uk: 'Пухнастий чубчик гойдається в такт твоєму спокою! 🦙',
+      en: 'Fluffy bangs swaying to your calm rhythm! 🦙',
+    },
+    affectionate: {
+      ru: 'Самое мягкое облачное объятие из кашемира! 🤍',
+      uk: 'Наймʼякші хмарні обійми з кашеміру! 🤍',
+      en: 'The softest cloud-warm cashmere hug! 🤍',
+    },
+    acrobatic: {
+      ru: 'Изящный мягкий подскок на всех четырёх копытцах! ☁️',
+      uk: 'Витончений мʼякий підскок на всіх чотирьох копитцях! ☁️',
+      en: 'Gentle four-hoof plush hop in slow motion! ☁️',
+    },
+    shy: {
+      ru: 'Прячусь за пушистой чёлкой и тихо мурлычу… 🦙',
+      uk: 'Ховаюся за пухнастим чубчиком і тихо сопу… 🦙',
+      en: 'Peeking softly through my fluffy fringe… 🦙',
+    },
+    sparkle: {
+      ru: 'Мягкость, уют и никаких лишних переживаний. ✨',
+      uk: 'Мʼякість, затишок і жодних зайвих хвилювань. ✨',
+      en: 'Pure softness, coziness, and zero drama. ✨',
+    },
+  },
+  organic_bee: {
+    playful: {
+      ru: 'Ж-ж-жу! Собираю золотой нектар в твою копилку! 🐝',
+      uk: 'Ж-ж-жу! Збираю золотий нектар у твою скарбничку! 🐝',
+      en: 'Bzzz! Gathering golden nectar for your savings! 🐝',
+    },
+    affectionate: {
+      ru: 'Капелька тёплого лугового мёда для сладкого дня! 🍯',
+      uk: 'Краплинка теплого лугового меду для солодкого дня! 🍯',
+      en: 'A drop of warm meadow honey for a sweet day! 🍯',
+    },
+    acrobatic: {
+      ru: 'Фирменный танец-восьмёрка над цветущим клевером! 🌸',
+      uk: 'Фірмовий танець-вісімка над квітучою конюшиною! 🌸',
+      en: 'Signature figure-eight waggle dance over clover! 🌸',
+    },
+    shy: {
+      ru: 'Присела на лепесток и чищу усики… 🌼',
+      uk: 'Присіла на пелюстку й чищу вусики… 🌼',
+      en: 'Resting on a petal, brushing my tiny antennae… 🌼',
+    },
+    sparkle: {
+      ru: 'Трудолюбивые крылышки превращают мелочи в золотой улей! ✨',
+      uk: 'Працьовиті крильця перетворюють дрібниці на золотий вулик! ✨',
+      en: 'Busy wings turn small drops into a golden hive! ✨',
+    },
+  },
+  organic_badger: {
+    playful: {
+      ru: 'Фырк! Основательный лесной обход — всё на своих местах! 🦡',
+      uk: 'Фирк! Ґрунтовний лісовий обхід — усе на своїх місцях! 🦡',
+      en: 'Snort! Thorough woodland patrol — everything accounted for! 🦡',
+    },
+    affectionate: {
+      ru: 'Надёжнее барсучьей норы только твой финансовый запас. 🌿',
+      uk: 'Надійніше за борсукову нору лише твій фінансовий запас. 🌿',
+      en: 'Nothing sturdier than a badger den except your reserve. 🌿',
+    },
+    acrobatic: {
+      ru: 'Бодрый шаг через корни старого дуба! 🍂',
+      uk: 'Бадьорий крок крізь коріння старого дуба! 🍂',
+      en: 'Sturdy bound across old oak roots! 🍂',
+    },
+    shy: {
+      ru: 'Спрятался в осенней листве и наблюдаю полосатой мордочкой… 🦡',
+      uk: 'Сховався в осінньому листі й спостерігаю смугастою мордочкою… 🦡',
+      en: 'Tucked in autumn leaves, watching calmly… 🦡',
+    },
+    sparkle: {
+      ru: 'Спокойный нрав и крепкие корни — залог достатка. ✨',
+      uk: 'Спокійна вдача й міцне коріння — запорука достатку. ✨',
+      en: 'Steady heart and deep roots build lasting wealth. ✨',
+    },
+  },
+  gothic_vampire_lord: {
+    playful: {
+      ru: 'Вечность учит терпению. Беспечные траты я нахожу утомительными. 🧛',
+      uk: 'Вічність навчає терпінню. Безтурботні витрати я вважаю втомливими. 🧛',
+      en: 'Eternity teaches patience. Reckless spending bores me. 🧛',
+    },
+    affectionate: {
+      ru: 'Аристократический поклон. Моё покровительство — редкая честь. 🩸',
+      uk: 'Аристократичний уклін. Моє заступництво — рідкісна честь. 🩸',
+      en: 'An aristocratic bow. My patronage is a rare privilege. 🩸',
+    },
+    acrobatic: {
+      ru: 'Взмах алого плаща — и лишние расходы растворились во мгле. 🦇',
+      uk: 'Помах багряного плаща — і зайві витрати розчинилися в імлі. 🦇',
+      en: 'One sweep of the crimson cloak, and waste vanishes into mist. 🦇',
+    },
+    shy: {
+      ru: 'Спрячь дневной свет. Мои счета ведутся исключительно в полночь. 🕯️',
+      uk: 'Сховай денне світло. Мої рахунки ведуться виключно опівночі. 🕯️',
+      en: 'Keep the daylight away. My ledgers open only at midnight. 🕯️',
+    },
+    sparkle: {
+      ru: 'Старинное золото и безупречный расчёт переживут века. 🖤',
+      uk: 'Старовинне золото й бездоганний розрахунок переживуть століття. 🖤',
+      en: 'Ancient gold and cold precision outlast centuries. 🖤',
+    },
+  },
+  gothic_werewolf: {
+    playful: {
+      ru: 'Рык в полнолуние предупреждает: бюджет под охраной стаи. 🐺',
+      uk: 'Рик у повню попереджає: бюджет під охороною зграї. 🐺',
+      en: 'A full-moon growl warns: this vault is guarded by the pack. 🐺',
+    },
+    affectionate: {
+      ru: 'Верность волка не нуждается в нежностях. Просто знай — я рядом. 🌕',
+      uk: 'Вірність вовка не потребує ніжностей. Просто знай — я поруч. 🌕',
+      en: 'A wolf’s loyalty needs no softness. Simply know I stand watch. 🌕',
+    },
+    acrobatic: {
+      ru: 'Стремительный лунный бросок — ни одна лишняя трата не пройдёт. 🌑',
+      uk: 'Стрімкий місячний кидок — жодна зайва витрата не пройде. 🌑',
+      en: 'A swift moonlit lunge — no reckless spend slips past. 🌑',
+    },
+    shy: {
+      ru: 'Ухожу в ночной туман. Звериный инстинкт любит тишину. 🌲',
+      uk: 'Відходжу в нічний туман. Звіриний інстинкт любить тишу. 🌲',
+      en: 'Stepping back into night mist. Instinct prefers silence. 🌲',
+    },
+    sparkle: {
+      ru: 'Серебряный свет луны обостряет чутье на верные решения. ✦',
+      uk: 'Срібне світло місяця загострює чуття на вірні рішення. ✦',
+      en: 'Silver moonlight sharpens instinct for wise moves. ✦',
+    },
+  },
+  gothic_gargoyle: {
+    playful: {
+      ru: 'Камень не суетится. Веками я сторожу собор и твою казну. 🗿',
+      uk: 'Камінь не метушиться. Століттями я сторожу собор і твою скарбницю. 🗿',
+      en: 'Stone does not fidget. For centuries I guard spire and vault. 🗿',
+    },
+    affectionate: {
+      ru: 'Тяжёлый кивок гранита — высшая форма моего одобрения. 🖤',
+      uk: 'Важкий кивок граніту — найвища форма мого схвалення. 🖤',
+      en: 'A heavy granite nod is my highest form of approval. 🖤',
+    },
+    acrobatic: {
+      ru: 'Размах каменных крыльев над ночным шпилем! 🌑',
+      uk: 'Розмах камʼяних крил над нічним шпилем! 🌑',
+      en: 'Stone wings unfurling above the midnight spire! 🌑',
+    },
+    shy: {
+      ru: 'Замираю изваянием на карнизе. Не отвлекай стража. 🕯️',
+      uk: 'Завмираю статуєю на карнизі. Не відволікай вартового. 🕯️',
+      en: 'Turning to still sculpture on the ledge. Do not disturb the watch. 🕯️',
+    },
+    sparkle: {
+      ru: 'Твёрдость камня и холодный расчёт выдержат любую бурю. ✦',
+      uk: 'Твердість каменю й холодний розрахунок витримають будь-яку бурю. ✦',
+      en: 'Granite resolve and cold accounting weather any storm. ✦',
+    },
+  },
 };
 
 const FINANCE_APP_SPEECH: Record<CreatureMoodTone, Array<Record<LangCode, string>>> = {

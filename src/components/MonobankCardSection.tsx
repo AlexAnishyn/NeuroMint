@@ -17,7 +17,7 @@ import {
   MONOBANK_CONFIG_EVENT,
   MONOBANK_PORTAL_URL,
   MONOBANK_RATE_LIMIT_MS,
-  convertMonobankStatementToTransactions,
+  convertMonobankStatementWithLocalization,
   fetchMonobankClientInfo,
   fetchMonobankStatement,
   formatMonobankAccountLabel,
@@ -52,7 +52,7 @@ export function MonobankCardSection({
   const [tokenInput, setTokenInput] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [rememberToken, setRememberToken] = useState(true);
-  const [guideExpanded, setGuideExpanded] = useState(true);
+  const [guideExpanded, setGuideExpanded] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -131,7 +131,12 @@ export function MonobankCardSection({
         try {
           const items = await fetchMonobankStatement(clean, primaryAccount.id, nextConfig.syncDays);
           const nowMs = Date.now();
-          const txs = convertMonobankStatementToTransactions(items, primaryAccount.currencyCode, rates);
+          const txs = await convertMonobankStatementWithLocalization(
+            items,
+            primaryAccount.currencyCode,
+            rates,
+            lang
+          );
           const { addedCount } = onMergeBankTransactions(txs);
           const syncedConfig: MonobankSavedConfig = {
             ...nextConfig,
@@ -247,7 +252,12 @@ export function MonobankCardSection({
     try {
       const items = await fetchMonobankStatement(activeToken, targetAccount.id, config.syncDays);
       const nowMs = Date.now();
-      const txs = convertMonobankStatementToTransactions(items, targetAccount.currencyCode, rates);
+      const txs = await convertMonobankStatementWithLocalization(
+        items,
+        targetAccount.currencyCode,
+        rates,
+        lang
+      );
       const { addedCount, skippedCount } = onMergeBankTransactions(txs);
 
       const updated: MonobankSavedConfig = {
@@ -378,7 +388,13 @@ export function MonobankCardSection({
         {!config?.connected ? (
           <div className="space-y-2.5">
             <div className="app-surface rounded-[var(--radius-input)] p-2.5 border space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                data-testid="monobank-guide-toggle"
+                aria-expanded={guideExpanded}
+                onClick={() => setGuideExpanded((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+              >
                 <span className="text-[11px] font-black leading-snug">
                   {pickLang(
                     lang,
@@ -387,19 +403,18 @@ export function MonobankCardSection({
                     'Як підключити з телефону за 1 хвилину'
                   )}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setGuideExpanded((v) => !v)}
-                  className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-300 shrink-0 cursor-pointer"
-                >
+                <span className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-300 shrink-0">
                   {guideExpanded
                     ? pickLang(lang, 'Hide', 'Скрыть', 'Сховати')
                     : pickLang(lang, 'Show', 'Показать', 'Показати')}
-                </button>
-              </div>
+                </span>
+              </button>
 
               {guideExpanded && (
-                <div className="space-y-1.5 text-[11px] font-semibold text-muted leading-snug">
+                <div
+                  data-testid="monobank-guide-content"
+                  className="space-y-1.5 text-[11px] font-semibold text-muted leading-snug"
+                >
                   <div>
                     1.{' '}
                     {pickLang(

@@ -305,9 +305,11 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       final File outFile = File('${tempDir.path}/$safeName');
       await outFile.writeAsBytes(bytes, flush: true);
 
-      await Share.shareXFiles(
-        <XFile>[XFile(outFile.path, mimeType: mimeType, name: safeName)],
-        subject: subject,
+      await SharePlus.instance.share(
+        ShareParams(
+          files: <XFile>[XFile(outFile.path, mimeType: mimeType, name: safeName)],
+          subject: subject,
+        ),
       );
 
       if (controller != null) {

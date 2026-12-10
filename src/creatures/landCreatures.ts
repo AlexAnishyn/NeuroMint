@@ -458,19 +458,23 @@ export function drawLandOrAirCreature(
     const wingMain =
       k === 'gothic_vampire_bat'
         ? '#6b21a8'
-        : k === 'gothic_raven'
-          ? '#312e81'
-          : k === 'disney_owl'
-            ? '#d97706'
-            : k === 'pixar_astro_bot'
-              ? '#475569'
-              : '#e0f2fe';
+        : k === 'gothic_gargoyle'
+          ? '#64748b'
+          : k === 'gothic_raven'
+            ? '#312e81'
+            : k === 'disney_owl'
+              ? '#d97706'
+              : k === 'pixar_astro_bot'
+                ? '#475569'
+                : '#e0f2fe';
     const wingDark =
       k === 'gothic_vampire_bat'
         ? '#2e1065'
-        : k === 'gothic_raven'
-          ? '#0f172a'
-          : '#78350f';
+        : k === 'gothic_gargoyle'
+          ? '#1e293b'
+          : k === 'gothic_raven'
+            ? '#0f172a'
+            : '#78350f';
     nmWing(ctx, spec.wingStyle, flap, wingMain, wingDark);
   }
 
@@ -832,44 +836,96 @@ export function drawLandOrAirCreature(
   }
 
   // =========================================================================
-  // 5. DISNEY FAWN (Spotted back, leafy ears, slender snout, dainty hooves, white tail)
+  // 5. DISNEY FAWN (Branching organic antlers, leafy ears, spotted coat, slender muzzle, dainty hooves & white tail)
   // =========================================================================
   if (k === 'disney_fawn') {
+    const headShift = shift * 0.65;
     // Little fluffy white deer tail
     ctx.fillStyle = '#fef9c3';
     ctx.beginPath();
-    ctx.ellipse(-18 * profile, 14, 5.5, 4.2, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(-18 * profile, 14, 5.8, 4.4, -0.35, 0, Math.PI * 2);
     ctx.fill();
 
+    // Sculpted graceful branching antlers ("рожки") rising naturally from the crown between ears
+    [-1, 1].forEach((dir) => {
+      ctx.save();
+      ctx.translate(dir * 5.2 + headShift * 0.45, -14.5);
+      // Warm velvet-wood antler outline + highlight
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // Shadow/outline pass
+      ctx.strokeStyle = '#5c2d0c';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(dir * 3.5, -7.5, dir * 10.5, -12, dir * 12.5, -20.5);
+      ctx.moveTo(dir * 5.2, -8.8);
+      ctx.quadraticCurveTo(dir * 1.5, -13.5, dir * 2.5, -18.5);
+      ctx.moveTo(dir * 9.5, -14.0);
+      ctx.quadraticCurveTo(dir * 14.2, -14.8, dir * 16.5, -17.8);
+      ctx.stroke();
+
+      // Inner warm bone-antler ivory pass
+      ctx.strokeStyle = '#e7cfa8';
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(dir * 3.5, -7.5, dir * 10.5, -12, dir * 12.5, -20.5);
+      ctx.moveTo(dir * 5.2, -8.8);
+      ctx.quadraticCurveTo(dir * 1.5, -13.5, dir * 2.5, -18.5);
+      ctx.moveTo(dir * 9.5, -14.0);
+      ctx.quadraticCurveTo(dir * 14.2, -14.8, dir * 16.5, -17.8);
+      ctx.stroke();
+
+      // Pedicle tuft base
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.ellipse(0, 0.4, 2.5, 1.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Large expressive deer ears set slightly lower & outward from the antlers
+    nmRoundedEar(ctx, -13.5 + headShift * 0.3, -10.5, 7.6, 17.5, -0.78, '#b45309', '#fde68a');
+    nmRoundedEar(ctx, 13.5 + headShift * 0.3, -10.5, 7.6, 17.5, 0.78, '#b45309', '#fde68a');
+
+    // Slender deer torso & graceful neck
     const bg = ctx.createRadialGradient(-4, -4, 4, 0, 12, 34);
     bg.addColorStop(0, '#fef3c7');
-    bg.addColorStop(0.5, '#d97706');
+    bg.addColorStop(0.45, '#d97706');
     bg.addColorStop(1, '#92400e');
-    nmPlushTorso(ctx, -18, 28, 17, 22, bg);
+    nmPlushTorso(ctx, -16, 27, 15.5, 20.5, bg);
 
     // Unmistakable creamy-white fawn spots across shoulders/haunches
-    ctx.fillStyle = 'rgba(255, 251, 235, 0.85)';
-    [[-12, 7, 2.6], [-15, 13, 2.1], [-9, 13, 1.9], [12, 8, 2.4], [14, 14, 1.9]].forEach(([sx, sy, sr]) => {
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.9)';
+    [[-11.5, 7.5, 2.5], [-14.5, 13, 2.1], [-8.5, 13.5, 1.9], [11.5, 8, 2.4], [14, 14, 1.9], [-12, 18, 1.7]].forEach(([sx, sy, sr]) => {
       ctx.beginPath();
-      ctx.arc(sx - shift * 0.3, sy, sr, 0, Math.PI * 2);
+      ctx.arc(sx - shift * 0.25, sy, sr, 0, Math.PI * 2);
       ctx.fill();
     });
 
+    // Soft creamy chest & slender fawn throat
     ctx.fillStyle = '#fef9c3';
     ctx.beginPath();
-    ctx.ellipse(shift * 0.5, 16.5, 10.5, 9.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(shift * 0.45, 15.5, 9.2, 9.8, 0, 0, Math.PI * 2);
     ctx.fill();
-    nmRoundedEar(ctx, -12.5, -12, 8.5, 20, -0.58, '#d97706', '#fde68a');
-    nmRoundedEar(ctx, 12.5, -12, 8.5, 20, 0.58, '#d97706', '#fde68a');
-    // Dainty hooves
-    nmLegs(ctx, t, g, 4, 10, 29, 4.8, 5.0, '#78350f', '#29150b', hold > 0.3);
-    nmBlush(ctx, -10 + shift, 1.2, 5.0, 3.2, 0.58);
-    nmBlush(ctx, 11 + shift, 1.2, 5.0, 3.2, 0.58);
-    nmEye(ctx, -5.5 + shift, -5, 5.4, '#15803d', lx, ly, blink, false, reaction, hold);
-    nmEye(ctx, 6.5 + shift, -5, 5.4, '#15803d', lx, ly, blink, false, reaction, hold);
-    ctx.fillStyle = '#451a03';
+
+    // Dainty cloven dark hooves on slender deer legs
+    nmLegs(ctx, t, g, 4, 9.5, 28.5, 4.2, 5.2, '#78350f', '#1c1917', hold > 0.3);
+
+    // Soft pale muzzle patch & dark bridge
+    ctx.fillStyle = '#fef3c7';
     ctx.beginPath();
-    ctx.ellipse(0.5 + shift * 1.15, 1.5, 2.9, 2.0, 0, 0, Math.PI * 2);
+    ctx.ellipse(0.4 + shift * 1.1, 3.0, 6.2, 4.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    nmBlush(ctx, -9.8 + shift, 1.2, 4.6, 3.0, 0.56);
+    nmBlush(ctx, 10.6 + shift, 1.2, 4.6, 3.0, 0.56);
+    nmEye(ctx, -5.6 + shift, -4.8, 5.1, '#15803d', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 6.4 + shift, -4.8, 5.1, '#15803d', lx, ly, blink, false, reaction, hold);
+    ctx.fillStyle = '#29150b';
+    ctx.beginPath();
+    ctx.ellipse(0.5 + shift * 1.15, 1.4, 2.9, 2.0, 0, 0, Math.PI * 2);
     ctx.fill();
     nmCuteMouth(ctx, 0.5 + shift * 1.1, 4.9, '#78350f', reaction, hold);
     return;
@@ -1624,150 +1680,545 @@ export function drawLandOrAirCreature(
   }
 
   // =========================================================================
-  // 19. SKELETON PUP (Canine skull cheeks, heart nose cavity, spectral ribcage, wagging bone tail)
+  // 19. SKELETON PUP (True anatomical canine skeleton — sculpted hound skull, teeth/jaw,
+  //     visible spine vertebrae, exposed high-contrast ribcage, pelvis, jointed leg bones & bony tail!)
   // =========================================================================
   if (k === 'gothic_skeleton_pup') {
-    const wag = Math.sin(t * (3.5 + hold * 5)) * 0.35;
-    // Wagging segmented bone tail
+    const wag = Math.sin(t * (4.2 + hold * 5.5)) * 0.38;
+    const stepFreq = 4.0 * Math.max(0.7, Math.min(1.3, g || 1));
+    const p = 0.45 + 0.55 * profile; // preserves recognizable canine length even near front turn
+
+    const drawBoneSeg = (x1: number, y1: number, x2: number, y2: number, thick = 3.2) => {
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = thick + 2.0;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.lineWidth = thick;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Bone epiphysis joint knobs at both ends
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 0.9;
+      [
+        [x1, y1],
+        [x2, y2],
+      ].forEach(([jx, jy]) => {
+        ctx.beginPath();
+        ctx.arc(jx, jy, thick * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+    };
+
+    // 1. Articulated bony tail (5 distinct caudal vertebrae curving & wagging)
     ctx.save();
-    ctx.translate(-16 * profile, 17);
-    ctx.rotate(-0.5 + wag);
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(-8, -10, -4, -20);
-    ctx.stroke();
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(-4, -21, 2.6, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.translate(-17 * p, 9);
+    ctx.rotate(-0.45 + wag);
+    for (let v = 0; v < 5; v++) {
+      const vx = -v * 3.4;
+      const vy = -v * 3.2 - v * v * 0.35;
+      ctx.fillStyle = v === 4 ? '#38bdf8' : '#f1f5f9';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.ellipse(vx, vy, 2.4 - v * 0.25, 1.7 - v * 0.15, -0.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
 
-    nmRoundedEar(ctx, -12, -10, 8, 16, -0.45, '#e2e8f0', '#38bdf8');
-    nmRoundedEar(ctx, 12, -10, 8, 16, 0.45, '#e2e8f0', '#38bdf8');
-    const gg = ctx.createRadialGradient(-4, -4, 4, 0, 10, 30);
-    gg.addColorStop(0, '#ffffff');
-    gg.addColorStop(0.65, '#e2e8f0');
-    gg.addColorStop(1, '#94a3b8');
-    nmPlushTorso(ctx, -15, 26, 17, 19, gg);
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    [11, 16, 21].forEach((ry, i) => {
-      ctx.beginPath();
-      ctx.arc(shift * 0.4, ry, 8 - i * 1.2, 0.25, Math.PI - 0.25);
-      ctx.stroke();
-    });
-    nmLegs(ctx, t, g, 4, 9.5, 27, 5.4, 4.2, '#cbd5e1', '#38bdf8', hold > 0.3);
-    nmEye(ctx, -6 + shift, -4, 5.0, '#38bdf8', lx, ly, blink, false, reaction, hold, 'gothic_contrast');
-    nmEye(ctx, 6 + shift, -4, 5.0, '#38bdf8', lx, ly, blink, false, reaction, hold, 'gothic_contrast');
-    // Inverted heart-shaped skull nose cavity
-    ctx.fillStyle = '#0f172a';
+    // 2. Far-side articulated leg bones (slightly darker slate-bone for 3D depth)
+    const drawCanineLeg = (hipX: number, hipY: number, phase: number, isBack: boolean, far: boolean) => {
+      const swing = Math.sin(t * stepFreq + phase) * 4.5;
+      const lift = Math.max(0, Math.cos(t * stepFreq + phase)) * (hold > 0.3 ? 5.5 : 3.2);
+      const kneeX = hipX + (isBack ? -3.5 * p : 2.5 * p) + swing * 0.45;
+      const kneeY = hipY + 9.5 - lift * 0.5;
+      const pawX = hipX + swing;
+      const pawY = 27.5 - lift;
+      ctx.save();
+      if (far) ctx.globalAlpha = 0.72;
+      drawBoneSeg(hipX, hipY, kneeX, kneeY, far ? 2.6 : 3.1);
+      drawBoneSeg(kneeX, kneeY, pawX, pawY, far ? 2.3 : 2.7);
+      // Bony paw phalanges (3 little skeletal toes)
+      ctx.fillStyle = far ? '#cbd5e1' : '#ffffff';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 0.9;
+      for (let toe = -1; toe <= 1; toe++) {
+        ctx.beginPath();
+        ctx.ellipse(pawX + (toe * 2.1 + 1.8 * p), pawY + 1.2, 1.8, 1.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    drawCanineLeg(-12 * p, 12, Math.PI, true, true);
+    drawCanineLeg(6 * p, 11, 0, false, true);
+
+    // 3. Pelvis bone + Dorsal spine vertebrae column
+    ctx.fillStyle = '#e2e8f0';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(shift, -0.5);
-    ctx.lineTo(shift - 2.4, 3.0);
-    ctx.lineTo(shift + 2.4, 3.0);
+    ctx.ellipse(-14 * p, 10.5, 5.4, 4.2, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Spine vertebrae arching from pelvis to neck
+    for (let i = 0; i < 6; i++) {
+      const f = i / 5;
+      const vx = (-13 + f * 21) * p;
+      const vy = 8.5 - Math.sin(f * Math.PI) * 2.2 - f * 2.8;
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.roundRect(vx - 2.3, vy - 2.2, 4.6, 3.8, 1.4);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 4. High-contrast exposed ribcage (dark hollow chest interior + 5 crisp separated curved ivory ribs)
+    ctx.fillStyle = 'rgba(7, 10, 20, 0.84)';
+    ctx.beginPath();
+    ctx.ellipse(-1.5 * p, 12, 11.5 * p + 2.5, 7.6, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+    // Faint spectral cyan core glow deep inside ribcage
+    const ribGlow = ctx.createRadialGradient(-1 * p, 12, 1, -1 * p, 12, 9);
+    ribGlow.addColorStop(0, 'rgba(56, 189, 248, 0.42)');
+    ribGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = ribGlow;
+    ctx.beginPath();
+    ctx.arc(-1 * p, 12, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 5 individual crisp ivory ribs with visible dark spacing between them
+    for (let r = 0; r < 5; r++) {
+      const rx = (-9.5 + r * 4.5) * p;
+      const ribH = 11.8 - Math.abs(r - 2.2) * 1.4;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.moveTo(rx, 6.2);
+      ctx.quadraticCurveTo(rx + 2.8 * p, 6.2 + ribH * 0.55, rx - 0.8 * p, 6.2 + ribH);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.moveTo(rx, 6.2);
+      ctx.quadraticCurveTo(rx + 2.8 * p, 6.2 + ribH * 0.55, rx - 0.8 * p, 6.2 + ribH);
+      ctx.stroke();
+    }
+
+    // Near-side articulated legs
+    drawCanineLeg(-13 * p, 12, 0, true, false);
+    drawCanineLeg(5 * p, 11, Math.PI, false, false);
+
+    // 5. Cervical neck vertebrae connecting torso to canine skull
+    drawBoneSeg(7 * p, 6.5, 10 * p, -1.5, 3.0);
+
+    // 6. Sculpted Anatomical Canine Skull (cranium + protruding hound snout + cheekbones + dark sockets + fangs!)
+    const hx = 10.5 * p + shift * 0.45;
+    const hy = -6.5;
+
+    // Bony/spectral pointed dog ears flanking cranium
+    [-1, 1].forEach((dir) => {
+      ctx.save();
+      ctx.translate(hx + dir * 7.2 - 1.5 * p, hy - 5.5);
+      ctx.rotate(dir * 0.34);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-3.2, 1);
+      ctx.lineTo(0, -11.5);
+      ctx.lineTo(3.4, 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.moveTo(-1.4, -0.5);
+      ctx.lineTo(0, -7.2);
+      ctx.lineTo(1.4, -0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Articulated lower mandible jaw bone (opens slightly on playful/affectionate hold)
+    const jawDrop = hold > 0.3 && (reaction === 'playful' || reaction === 'affectionate') ? 3.2 : 1.0;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(hx - 2.5, hy + 5.2);
+    ctx.lineTo(hx + 12.5 * p + 2.5, hy + 5.2 + jawDrop);
+    ctx.quadraticCurveTo(hx + 11 * p + 1.5, hy + 8.6 + jawDrop, hx - 2.2, hy + 7.6);
     ctx.closePath();
     ctx.fill();
-    nmCuteMouth(ctx, shift, 5.8, '#0f172a', reaction, hold, 'gothic_contrast');
+    ctx.stroke();
+
+    // Main canine cranium + elongated upper hound snout
+    const skullGrad = ctx.createRadialGradient(hx - 2, hy - 4, 2, hx + 2, hy, 15);
+    skullGrad.addColorStop(0, '#ffffff');
+    skullGrad.addColorStop(0.68, '#e2e8f0');
+    skullGrad.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = skullGrad;
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(hx, hy - 1.5, 9.4, Math.PI * 0.72, Math.PI * 2.02);
+    // Elongated hound snout ridge
+    ctx.quadraticCurveTo(hx + 12.5 * p + 3.5, hy - 2.2, hx + 14.5 * p + 3.5, hy + 1.4);
+    ctx.lineTo(hx + 13.8 * p + 3.0, hy + 4.8);
+    ctx.lineTo(hx - 2.5, hy + 5.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp upper canine teeth & fangs along jaw line
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.85;
+    for (let ti = 0; ti < 4; ti++) {
+      const tx = hx + (2.5 + ti * 3.1) * p;
+      const toothH = ti === 3 ? 3.4 : 2.1; // longer canine fang near front!
+      ctx.beginPath();
+      ctx.moveTo(tx - 1.1, hy + 4.4);
+      ctx.lineTo(tx, hy + 4.4 + toothH);
+      ctx.lineTo(tx + 1.1, hy + 4.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Dark recessed nasal cavity at tip of snout
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.ellipse(hx + 12.8 * p + 2.2, hy + 0.6, 2.2, 2.6, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Deep obsidian eye sockets + glowing spectral ice-cyan eyes
+    const drawPupSocket = (sx: number, sy: number, rx: number) => {
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, rx, 3.6, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      if (blink < 0.65) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(sx + lx * 0.22, sy + ly * 0.18, Math.min(1.8, rx * 0.48), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath();
+        ctx.arc(sx + lx * 0.22 - 0.5, sy + ly * 0.18 - 0.5, 0.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+    drawPupSocket(hx + 2.6 * p - 4.2 * (1 - p), hy - 2.4, 3.6);
+    if (turn.frontFactor > 0.45) {
+      drawPupSocket(hx + 5.2 * (1 - p) + 4.0 * turn.frontFactor, hy - 2.4, 3.0 * turn.frontFactor);
+    }
     return;
   }
 
   // =========================================================================
-  // 20. GOTHIC SKELETON KNIGHT (Non-animal — hooded velvet cloak, ivory skull, golden eyes & crest)
+  // 20. GOTHIC SKELETON KNIGHT (Overhauled! Full unmistakable anatomical human skeleton:
+  //     sculpted skull + jaw, clavicles, exposed separated ribcage & sternum, lumbar spine,
+  //     butterfly pelvis, jointed arm/leg bones & skeletal hands holding gothic sword — cape draped BEHIND!)
   // =========================================================================
   if (k === 'gothic_skeleton_knight') {
-    const hover = Math.sin(t * 2.2) * 1.4;
+    const stepFreq = 3.6 * Math.max(0.7, Math.min(1.3, g || 1));
+    const walkA = Math.sin(t * stepFreq);
+    const sway = Math.sin(t * 2.1) * 1.1;
+
+    const drawHumanBone = (x1: number, y1: number, x2: number, y2: number, w = 2.7) => {
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#09040e';
+      ctx.lineWidth = w + 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#09040e';
+      ctx.lineWidth = 0.85;
+      [
+        [x1, y1],
+        [x2, y2],
+      ].forEach(([jx, jy]) => {
+        ctx.beginPath();
+        ctx.arc(jx, jy, w * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+    };
+
     ctx.save();
-    ctx.translate(0, hover);
-    // Flowing midnight cloak & hood
-    const cloak = ctx.createLinearGradient(0, -24, 0, 32);
-    cloak.addColorStop(0, '#1e1028');
-    cloak.addColorStop(0.55, '#120818');
-    cloak.addColorStop(1, '#07030a');
-    ctx.fillStyle = cloak;
+    ctx.translate(0, sway * 0.6);
+
+    // 1. Tattered gothic velvet cape draped strictly BEHIND the skeleton (high-contrast dark backdrop!)
+    const capeWave = Math.sin(t * 2.4) * 2.4;
+    const capeGrad = ctx.createLinearGradient(0, -8, 0, 32);
+    capeGrad.addColorStop(0, '#3b0718');
+    capeGrad.addColorStop(0.55, '#190612');
+    capeGrad.addColorStop(1, '#09020a');
+    ctx.fillStyle = capeGrad;
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(0, -24);
-    ctx.bezierCurveTo(18, -22, 22, 4, 21, 30);
-    ctx.quadraticCurveTo(10, 26, 0, 31);
-    ctx.quadraticCurveTo(-10, 26, -21, 30);
-    ctx.bezierCurveTo(-22, 4, -18, -22, 0, -24);
+    ctx.moveTo(-11, -5);
+    ctx.quadraticCurveTo(0, -8, 11, -5);
+    ctx.bezierCurveTo(18, 6, 21 + capeWave, 20, 18 + capeWave, 31);
+    ctx.lineTo(10 + capeWave * 0.5, 26);
+    ctx.lineTo(0, 32);
+    ctx.lineTo(-10 - capeWave * 0.5, 26);
+    ctx.lineTo(-18 - capeWave, 31);
+    ctx.bezierCurveTo(-21 - capeWave, 20, -18, 6, -11, -5);
     ctx.closePath();
     ctx.fill();
-    // Gold cloak hem trim
-    ctx.strokeStyle = '#d4af37';
-    ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Inner shadow of hood
-    ctx.fillStyle = '#050208';
-    ctx.beginPath();
-    ctx.ellipse(shift * 0.4, -5, 13.5, 14.5, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // 2. Articulated human skeletal legs (femur -> patella kneecap -> tibia -> skeletal feet)
+    [-1, 1].forEach((side) => {
+      const stride = walkA * side * 3.6;
+      const lift = Math.max(0, Math.cos(t * stepFreq + (side > 0 ? 0 : Math.PI))) * 2.4;
+      const hipX = side * 4.8;
+      const hipY = 12.5;
+      const kneeX = side * 5.6 + stride * 0.55;
+      const kneeY = 21.0 - lift * 0.5;
+      const footX = side * 5.2 + stride;
+      const footY = 29.8 - lift;
+      drawHumanBone(hipX, hipY, kneeX, kneeY, 2.7);
+      drawHumanBone(kneeX, kneeY, footX, footY, 2.4);
+      // Patella kneecap highlight
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#09040e';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(kneeX, kneeY, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Bony foot
+      drawHumanBone(footX, footY, footX + side * 3.0 + 1.8 * profile, footY + 0.8, 2.0);
+    });
 
-    // Ivory skull
-    const skull = ctx.createRadialGradient(-3 + shift, -9, 2, shift, -5, 13);
-    skull.addColorStop(0, '#fffbeb');
-    skull.addColorStop(0.7, '#e2e8f0');
-    skull.addColorStop(1, '#94a3b8');
-    ctx.fillStyle = skull;
+    // 3. Butterfly-shaped human pelvis (ilium wings + sacrum)
+    ctx.fillStyle = '#f1f5f9';
+    ctx.strokeStyle = '#09040e';
+    ctx.lineWidth = 1.15;
     ctx.beginPath();
-    ctx.arc(shift, -7.5, 10.5, 0, Math.PI * 2);
+    ctx.moveTo(0, 9.2);
+    ctx.bezierCurveTo(6.5, 7.8, 9.2, 10.6, 7.6, 14.2);
+    ctx.quadraticCurveTo(3.5, 14.8, 0, 12.5);
+    ctx.quadraticCurveTo(-3.5, 14.8, -7.6, 14.2);
+    ctx.bezierCurveTo(-9.2, 10.6, -6.5, 7.8, 0, 9.2);
+    ctx.closePath();
     ctx.fill();
-    ctx.beginPath();
-    ctx.roundRect(-6.8 + shift, -2, 13.6, 8.8, 3.5);
-    ctx.fill();
-
-    // Deep sockets + glowing golden-amber soul eyes
+    ctx.stroke();
+    // Dark pelvic foramina holes for anatomical clarity
     ctx.fillStyle = '#09040e';
     ctx.beginPath();
-    ctx.ellipse(-4 + shift, -6.5, 3.2, 3.4, -0.15, 0, Math.PI * 2);
-    ctx.ellipse(4 + shift, -6.5, 3.2, 3.4, 0.15, 0, Math.PI * 2);
+    ctx.ellipse(-3.8, 11.6, 1.5, 1.1, -0.2, 0, Math.PI * 2);
+    ctx.ellipse(3.8, 11.6, 1.5, 1.1, 0.2, 0, Math.PI * 2);
     ctx.fill();
-    if (blink < 0.65) {
-      const eyeGlow = hold > 0.25 ? '#fde047' : '#f59e0b';
-      ctx.fillStyle = eyeGlow;
+
+    // 4. Lumbar spine (3 crisp stacked waist vertebrae) + central vertical spine & sternum
+    for (let v = 0; v < 3; v++) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#09040e';
+      ctx.lineWidth = 0.9;
       ctx.beginPath();
-      ctx.arc(-4 + shift + lx * 0.25, -6.5 + ly * 0.2, 1.55, 0, Math.PI * 2);
-      ctx.arc(4 + shift + lx * 0.25, -6.5 + ly * 0.2, 1.55, 0, Math.PI * 2);
+      ctx.roundRect(-2.1, 4.4 + v * 2.1, 4.2, 1.8, 0.7);
       ctx.fill();
+      ctx.stroke();
     }
-    // Skull nose cavity & subtle teeth ticks
-    ctx.fillStyle = '#0f172a';
+
+    // 5. Anatomical Human Ribcage (4 pairs of separated curved white ribs + central sternum)
+    const ribWidths = [8.6, 9.2, 8.2, 6.4];
+    ribWidths.forEach((rw, idx) => {
+      const ry = -3.4 + idx * 2.6;
+      ctx.lineCap = 'round';
+      // Left & right rib arches with crisp dark gaps
+      [-1, 1].forEach((dir) => {
+        ctx.strokeStyle = '#09040e';
+        ctx.lineWidth = 3.1;
+        ctx.beginPath();
+        ctx.moveTo(0, ry);
+        ctx.quadraticCurveTo(dir * rw, ry - 0.8, dir * (rw - 1.2), ry + 1.8);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.65;
+        ctx.beginPath();
+        ctx.moveTo(0, ry);
+        ctx.quadraticCurveTo(dir * rw, ry - 0.8, dir * (rw - 1.2), ry + 1.8);
+        ctx.stroke();
+      });
+    });
+
+    // Central sternum bone + curved clavicles (collarbones) + cervical spine
+    drawHumanBone(0, -4.8, 0, 3.6, 2.2);
+    drawHumanBone(0, -5.2, -9.8, -5.6, 2.1);
+    drawHumanBone(0, -5.2, 9.8, -5.6, 2.1);
+    drawHumanBone(0, -5.4, shift * 0.25, -9.8, 2.3);
+
+    // Ornate ruby-gold cloak clasp at collarbone
+    ctx.fillStyle = '#be123c';
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
-    ctx.moveTo(shift, -3);
-    ctx.lineTo(shift - 1.7, 0);
-    ctx.lineTo(shift + 1.7, 0);
-    ctx.closePath();
+    ctx.arc(0, -5.2, 2.1, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#334155';
+    ctx.stroke();
+
+    // 6. Articulated human skeletal arms + hands (right hand holds gothic silver sword!)
+    const swordLift = hold > 0.3 ? -0.35 : Math.sin(t * 2.2) * 0.08;
+    // Left arm (poised knightly)
+    const lElbowX = -13.5;
+    const lElbowY = 2.0 - walkA * 1.4;
+    const lHandX = -11.8;
+    const lHandY = 9.5 - walkA * 1.8;
+    drawHumanBone(-10.2, -5.2, lElbowX, lElbowY, 2.3);
+    drawHumanBone(lElbowX, lElbowY, lHandX, lHandY, 2.0);
+    // Left skeletal fingers
+    ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 1.1;
-    [-3.2, 0, 3.2].forEach((tx) => {
+    [-1.6, 0, 1.6].forEach((fx) => {
       ctx.beginPath();
-      ctx.moveTo(shift + tx, 2.5);
-      ctx.lineTo(shift + tx, 6);
+      ctx.moveTo(lHandX, lHandY);
+      ctx.lineTo(lHandX + fx, lHandY + 3.2);
       ctx.stroke();
     });
 
-    // Ornate gilded ribcage / breastplate crest
-    ctx.strokeStyle = '#d4af37';
-    ctx.lineWidth = 1.8;
-    ctx.lineCap = 'round';
-    [13, 17.5, 22].forEach((ry, i) => {
+    // Right arm holding upright Gothic longsword
+    const rElbowX = 13.8;
+    const rElbowY = 1.6 + walkA * 1.2;
+    const rHandX = 15.8;
+    const rHandY = 7.4 + swordLift * 8;
+    drawHumanBone(10.2, -5.2, rElbowX, rElbowY, 2.3);
+    drawHumanBone(rElbowX, rElbowY, rHandX, rHandY, 2.0);
+
+    // Ornate Gothic Silver-and-Gold Longsword held in right skeletal hand
+    ctx.save();
+    ctx.translate(rHandX, rHandY);
+    ctx.rotate(0.24 + swordLift);
+    // Steel blade
+    const bladeGrad = ctx.createLinearGradient(-2, -26, 2, 0);
+    bladeGrad.addColorStop(0, '#ffffff');
+    bladeGrad.addColorStop(0.5, '#cbd5e1');
+    bladeGrad.addColorStop(1, '#64748b');
+    ctx.fillStyle = bladeGrad;
+    ctx.strokeStyle = '#09040e';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(0, -27);
+    ctx.lineTo(2.3, -22);
+    ctx.lineTo(1.8, -3);
+    ctx.lineTo(-1.8, -3);
+    ctx.lineTo(-2.3, -22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Gold crossguard & ruby pommel
+    ctx.fillStyle = '#d4af37';
+    ctx.beginPath();
+    ctx.roundRect(-5.8, -3.6, 11.6, 2.4, 1);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(-1.2, -1.2, 2.4, 5.4);
+    ctx.fillStyle = '#d4af37';
+    ctx.beginPath();
+    ctx.arc(0, 4.8, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 7. Detailed Anatomical Human Skull (cranium + zygomatic cheekbones + nasal cavity + teeth & mandible!)
+    const sx = shift * 0.55;
+    const sy = -18.5;
+    const skullGrad = ctx.createRadialGradient(sx - 2.5, sy - 3, 2, sx, sy, 12);
+    skullGrad.addColorStop(0, '#ffffff');
+    skullGrad.addColorStop(0.68, '#f1f5f9');
+    skullGrad.addColorStop(1, '#94a3b8');
+
+    // Articulated lower mandible jaw
+    const jawOffset = hold > 0.3 && reaction === 'acrobatic' ? 1.8 : 0.4;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.strokeStyle = '#09040e';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(sx - 5.4, sy + 5.0 + jawOffset, 10.8, 5.2, 2.6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cranial vault + cheekbones + upper maxilla
+    ctx.fillStyle = skullGrad;
+    ctx.beginPath();
+    ctx.arc(sx, sy - 1.2, 9.4, Math.PI * 0.85, Math.PI * 2.15);
+    // Cheekbones curving inward to maxilla
+    ctx.quadraticCurveTo(sx + 8.6, sy + 4.0, sx + 5.8, sy + 6.4);
+    ctx.lineTo(sx - 5.8, sy + 6.4);
+    ctx.quadraticCurveTo(sx - 8.6, sy + 4.0, sx - 8.4, sy + 3.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Deep recessed eye sockets with golden-amber glowing soul pinpoints
+    ctx.fillStyle = '#09040e';
+    ctx.beginPath();
+    ctx.ellipse(sx - 3.6, sy - 0.6, 2.9, 3.1, -0.18, 0, Math.PI * 2);
+    ctx.ellipse(sx + 3.6, sy - 0.6, 2.9, 3.1, 0.18, 0, Math.PI * 2);
+    ctx.fill();
+    if (blink < 0.65) {
+      ctx.fillStyle = hold > 0.25 ? '#fde047' : '#f59e0b';
       ctx.beginPath();
-      ctx.arc(shift * 0.35, ry, 7.5 - i * 1.4, 0.22, Math.PI - 0.22);
+      ctx.arc(sx - 3.6 + lx * 0.22, sy - 0.6 + ly * 0.18, 1.4, 0, Math.PI * 2);
+      ctx.arc(sx + 3.6 + lx * 0.22, sy - 0.6 + ly * 0.18, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Inverted-heart nasal cavity
+    ctx.fillStyle = '#09040e';
+    ctx.beginPath();
+    ctx.moveTo(sx, sy + 1.4);
+    ctx.lineTo(sx - 1.5, sy + 4.2);
+    ctx.lineTo(sx + 1.5, sy + 4.2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp individual skull teeth notches across upper & lower jaw
+    ctx.strokeStyle = '#09040e';
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(sx - 4.8, sy + 6.5);
+    ctx.lineTo(sx + 4.8, sy + 6.5);
+    ctx.stroke();
+    [-3.2, -1.1, 1.1, 3.2].forEach((tx) => {
+      ctx.beginPath();
+      ctx.moveTo(sx + tx, sy + 4.8);
+      ctx.lineTo(sx + tx, sy + 8.6 + jawOffset * 0.5);
       ctx.stroke();
     });
-    // Ruby medallion clasp
-    ctx.fillStyle = '#be123c';
-    ctx.beginPath();
-    ctx.arc(shift * 0.35, 9.5, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#fde68a';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+
     ctx.restore();
     return;
   }
@@ -2100,7 +2551,872 @@ export function drawLandOrAirCreature(
   }
 
   // =========================================================================
-  // 27. PIKACHU VARIANTS (Spark / Cyber / Leaf — iconic lightning tail, nose dot, leaf sprout / visor)
+  // 27. GOTHIC VAMPIRE LORD (Aristocratic pale count, high-collared crimson-lined cape,
+  //     widow's peak hair, ruby eyes, sharp fangs, Victorian cravat & orbiting tiny bats!)
+  // =========================================================================
+  if (k === 'gothic_vampire_lord') {
+    const hover = Math.sin(t * 2.3) * 1.8;
+    const capeSway = Math.sin(t * 2.8) * 2.4;
+    ctx.save();
+    ctx.translate(0, hover);
+
+    // 1. High-collared Dracula cape (crimson inner lining + obsidian outer cloak)
+    ctx.fillStyle = '#09040f';
+    ctx.strokeStyle = '#9f1239';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-14, -18);
+    ctx.lineTo(-22, -6);
+    ctx.bezierCurveTo(-24 - capeSway, 12, -21 - capeSway, 26, -16 - capeSway, 31);
+    ctx.quadraticCurveTo(0, 27, 16 + capeSway, 31);
+    ctx.bezierCurveTo(21 + capeSway, 26, 24 + capeSway, 12, 22, -6);
+    ctx.lineTo(14, -18);
+    ctx.quadraticCurveTo(0, -10, -14, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crimson silk inner collar flare
+    const collarGrad = ctx.createLinearGradient(0, -18, 0, 8);
+    collarGrad.addColorStop(0, '#be123c');
+    collarGrad.addColorStop(0.65, '#881337');
+    collarGrad.addColorStop(1, '#3b0718');
+    ctx.fillStyle = collarGrad;
+    ctx.beginPath();
+    ctx.moveTo(-13, -16.5);
+    ctx.lineTo(-19, -5);
+    ctx.lineTo(-11, 8);
+    ctx.lineTo(11, 8);
+    ctx.lineTo(19, -5);
+    ctx.lineTo(13, -16.5);
+    ctx.quadraticCurveTo(0, -9, -13, -16.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Tailored dark Victorian gothic suit torso + crimson waistcoat & white cravat
+    ctx.fillStyle = '#140c1f';
+    ctx.beginPath();
+    ctx.roundRect(-10.5, -2, 21, 28, 7);
+    ctx.fill();
+    // Deep crimson waistcoat V
+    ctx.fillStyle = '#9f1239';
+    ctx.beginPath();
+    ctx.moveTo(-6, -1);
+    ctx.lineTo(6, -1);
+    ctx.lineTo(4.5, 18);
+    ctx.lineTo(0, 21);
+    ctx.lineTo(-4.5, 18);
+    ctx.closePath();
+    ctx.fill();
+    // Crisp white aristocratic cravat & golden-ruby brooch
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(-3.6, -1.5);
+    ctx.lineTo(3.6, -1.5);
+    ctx.lineTo(2.4, 7.2);
+    ctx.lineTo(0, 9.4);
+    ctx.lineTo(-2.4, 7.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#e11d48';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.arc(0, 2.2, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Dark polished boots stepping subtly
+    nmLegs(ctx, t, g, 2, 9.5, 29.5, 4.6, 3.2, '#09040f', null, false);
+
+    // 3. Pale alabaster vampire head + pointed ears + sculpted widow's peak hair
+    const hx = shift * 0.65;
+    const hy = -13.5;
+    // Pointed vampire ears
+    [-1, 1].forEach((dir) => {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(hx + dir * 8.5, hy - 1);
+      ctx.lineTo(hx + dir * 13.8, hy - 4.2);
+      ctx.lineTo(hx + dir * 9.2, hy + 3.2);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    const faceGrad = ctx.createRadialGradient(hx - 2, hy - 3, 2, hx, hy, 12);
+    faceGrad.addColorStop(0, '#ffffff');
+    faceGrad.addColorStop(0.7, '#f1f5f9');
+    faceGrad.addColorStop(1, '#cbd5e1');
+    ctx.fillStyle = faceGrad;
+    ctx.beginPath();
+    ctx.ellipse(hx, hy, 9.8, 10.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sleek obsidian hair with unmistakable V widow's peak
+    ctx.fillStyle = '#09040f';
+    ctx.beginPath();
+    ctx.arc(hx, hy - 2.2, 10.4, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.quadraticCurveTo(hx + 7.5, hy - 7.5, hx + 4.5, hy - 7.8);
+    ctx.lineTo(hx, hy - 3.6);
+    ctx.lineTo(hx - 4.5, hy - 7.8);
+    ctx.quadraticCurveTo(hx - 7.5, hy - 7.5, hx - 10.0, hy - 4.0);
+    ctx.closePath();
+    ctx.fill();
+    // Silver temple streaks
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(hx - 8.5, hy - 5.5);
+    ctx.lineTo(hx - 5.5, hy - 9.2);
+    ctx.moveTo(hx + 8.5, hy - 5.5);
+    ctx.lineTo(hx + 5.5, hy - 9.2);
+    ctx.stroke();
+
+    // Piercing glowing crimson vampire eyes
+    nmEye(ctx, hx - 4.2, hy - 0.8, 3.6, '#e11d48', lx, ly, blink, false, reaction, hold, 'gothic_strict');
+    nmEye(ctx, hx + 4.2, hy - 0.8, 3.6, '#e11d48', lx, ly, blink, false, reaction, hold, 'gothic_strict');
+
+    // Aristocratic smirk + sharp gleaming white fangs!
+    ctx.strokeStyle = '#3b0718';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(hx - 4.0, hy + 4.8);
+    ctx.quadraticCurveTo(hx, hy + 6.0, hx + 4.2, hy + 4.4);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#09040f';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(hx - 3.0, hy + 5.0);
+    ctx.lineTo(hx - 2.0, hy + 8.4);
+    ctx.lineTo(hx - 1.1, hy + 5.2);
+    ctx.moveTo(hx + 1.1, hy + 5.2);
+    ctx.lineTo(hx + 2.0, hy + 8.4);
+    ctx.lineTo(hx + 3.0, hy + 5.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Two tiny shadow bats orbiting the vampire count
+    [-1, 1].forEach((bSide, idx) => {
+      const bx = bSide * 24 + Math.cos(t * 2.5 + idx * 3) * 3;
+      const by = -18 + Math.sin(t * 3.4 + idx * 2) * 4;
+      const bw = 4.5 + Math.sin(t * 14 + idx) * 1.4;
+      ctx.fillStyle = '#1e1b4b';
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(bx - bw, by - 3.5, bx - bw * 1.3, by + 1);
+      ctx.quadraticCurveTo(bx - bw * 0.5, by + 1, bx, by + 2.2);
+      ctx.quadraticCurveTo(bx + bw * 0.5, by + 1, bx + bw * 1.3, by + 1);
+      ctx.quadraticCurveTo(bx + bw, by - 3.5, bx, by);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // 28. GOTHIC WEREWOLF (Muscular moonlit wolf-beast — bristling charcoal-silver mane,
+  //     pointed tufted wolf ears, elongated snarling snout with fangs, amber eyes, clawed paws & wolf tail!)
+  // =========================================================================
+  if (k === 'gothic_werewolf') {
+    const tailSway = Math.sin(t * (3.2 + hold * 4)) * 0.25;
+    // 1. Bushy silver-charcoal wolf tail
+    ctx.save();
+    ctx.translate(-15 * profile, 16);
+    ctx.rotate(-0.42 + tailSway);
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-12, -4, -18, -14, -13, -22);
+    ctx.bezierCurveTo(-4, -18, 2, -8, 2, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.ellipse(-11.5, -18.5, 4.2, 5.2, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Broad-shouldered lupine werewolf torso + spiky fur ruff mane
+    const wg = ctx.createRadialGradient(-4, -4, 4, 0, 10, 34);
+    wg.addColorStop(0, '#64748b');
+    wg.addColorStop(0.5, '#334155');
+    wg.addColorStop(1, '#0f172a');
+    nmPlushTorso(ctx, -15, 28, 19.5, 19.0, wg);
+
+    // Shaggy moonlit silver chest mane ruff (spiky fur tufts)
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(-12 + shift * 0.3, 4);
+    ctx.lineTo(-16 + shift * 0.3, 12);
+    ctx.lineTo(-8 + shift * 0.3, 10);
+    ctx.lineTo(-10 + shift * 0.3, 19);
+    ctx.lineTo(0 + shift * 0.3, 15);
+    ctx.lineTo(10 + shift * 0.3, 19);
+    ctx.lineTo(8 + shift * 0.3, 10);
+    ctx.lineTo(16 + shift * 0.3, 12);
+    ctx.lineTo(12 + shift * 0.3, 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Strong clawed werewolf paws
+    nmLegs(ctx, t, g, 4, 9.8, 28.5, 5.6, 4.4, '#1e293b', '#cbd5e1', hold > 0.3);
+
+    // Tall pointed tufted wolf ears
+    nmRoundedEar(ctx, -11.5 + shift * 0.3, -11, 7.2, 19.5, -0.28, '#1e293b', '#64748b', '#090d16');
+    nmRoundedEar(ctx, 11.5 + shift * 0.3, -11, 7.2, 19.5, 0.28, '#1e293b', '#64748b', '#090d16');
+
+    // Fierce glowing amber-gold wolf eyes
+    nmEye(ctx, -6.2 + shift, -5.5, 4.6, '#f59e0b', lx, ly, blink, true, reaction, hold, 'gothic_strict');
+    nmEye(ctx, 6.2 + shift, -5.5, 4.6, '#f59e0b', lx, ly, blink, true, reaction, hold, 'gothic_strict');
+
+    // Pronounced lupine snout + dark wolf nose + gleaming white wolf fangs!
+    const snoutX = shift * 1.2 + 2.2 * profile;
+    ctx.fillStyle = '#cbd5e1';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(snoutX, 2.2, 8.8, 6.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wolf nose
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.moveTo(snoutX - 3.6, -1.2);
+    ctx.lineTo(snoutX + 3.6, -1.2);
+    ctx.lineTo(snoutX, 2.0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Snarling/composed wolf jaw line + crisp protruding fangs
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(snoutX - 5.2, 4.4);
+    ctx.quadraticCurveTo(snoutX, 3.2, snoutX + 5.2, 4.4);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(snoutX - 4.4, 4.3);
+    ctx.lineTo(snoutX - 3.2, 8.2);
+    ctx.lineTo(snoutX - 2.0, 4.1);
+    ctx.moveTo(snoutX + 2.0, 4.1);
+    ctx.lineTo(snoutX + 3.2, 8.2);
+    ctx.lineTo(snoutX + 4.4, 4.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    return;
+  }
+
+  // =========================================================================
+  // 29. GOTHIC CATHEDRAL GARGOYLE (Winged carved granite guardian — curved stone horns,
+  //     chiseled brow, glowing molten amber eyes, stone cracks & spaded tail!)
+  // =========================================================================
+  if (k === 'gothic_gargoyle') {
+    const tailWag = Math.sin(t * 2.4) * 3;
+    // Spaded granite tail
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 3.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-12 * profile, 18);
+    ctx.quadraticCurveTo(-24 * profile - 6, 12 + tailWag, -20 * profile - 8, -2 + tailWag);
+    ctx.stroke();
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.moveTo(-20 * profile - 8, -7 + tailWag);
+    ctx.lineTo(-24 * profile - 12, -1 + tailWag);
+    ctx.lineTo(-20 * profile - 8, 2 + tailWag);
+    ctx.lineTo(-16 * profile - 4, -1 + tailWag);
+    ctx.closePath();
+    ctx.fill();
+
+    // Curved carved stone horns atop head
+    [-1, 1].forEach((dir) => {
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(dir * 5 + shift * 0.4, -13);
+      ctx.bezierCurveTo(dir * 13 + shift * 0.4, -18, dir * 16 + shift * 0.4, -27, dir * 10 + shift * 0.4, -30);
+      ctx.bezierCurveTo(dir * 12 + shift * 0.4, -24, dir * 9 + shift * 0.4, -19, dir * 9 + shift * 0.4, -12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // Chiseled cathedral granite body
+    const gg = ctx.createRadialGradient(-5, -6, 3, 0, 10, 32);
+    gg.addColorStop(0, '#94a3b8');
+    gg.addColorStop(0.5, '#475569');
+    gg.addColorStop(1, '#1e293b');
+    nmPlushTorso(ctx, -16, 26, 17.5, 19.5, gg);
+
+    // Subtle weathered stone crack lines on chest
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-6, 10);
+    ctx.lineTo(-2, 15);
+    ctx.lineTo(-5, 20);
+    ctx.moveTo(7, 13);
+    ctx.lineTo(10, 18);
+    ctx.stroke();
+
+    // Perched stone claws
+    nmLegs(ctx, t, g, 2, 13, 27, 5.4, 4.0, '#1e293b', '#94a3b8', false);
+
+    // Glowing molten amber eyes under carved brow
+    nmEye(ctx, -5.8 + shift, -4.5, 4.7, '#f59e0b', lx, ly, blink, true, reaction, hold, 'gothic_strict');
+    nmEye(ctx, 5.8 + shift, -4.5, 4.7, '#f59e0b', lx, ly, blink, true, reaction, hold, 'gothic_strict');
+    nmCuteMouth(ctx, shift, 3.8, '#0f172a', reaction, hold, 'gothic_strict');
+    // Tiny stone lower tusks
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(shift - 3.6, 4.0);
+    ctx.lineTo(shift - 2.6, 1.4);
+    ctx.lineTo(shift - 1.6, 4.0);
+    ctx.moveTo(shift + 1.6, 4.0);
+    ctx.lineTo(shift + 2.6, 1.4);
+    ctx.lineTo(shift + 3.6, 4.0);
+    ctx.closePath();
+    ctx.fill();
+    return;
+  }
+
+  // =========================================================================
+  // 30. BASE RIVER OTTER (Glossy chestnut coat, cream belly, whiskered snout, holding shiny river pebble!)
+  // =========================================================================
+  if (k === 'base_otter') {
+    const tailWag = Math.sin(t * 3.2) * 0.18;
+    // Sleek rudder tail
+    ctx.save();
+    ctx.translate(-15 * profile, 20);
+    ctx.rotate(-0.2 + tailWag);
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.ellipse(-9, 1, 13, 4.6, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    nmRoundedEar(ctx, -11.5, -13, 4.8, 7.5, -0.4, '#78350f', '#fde68a');
+    nmRoundedEar(ctx, 11.5, -13, 4.8, 7.5, 0.4, '#78350f', '#fde68a');
+
+    const og = ctx.createRadialGradient(-4, -5, 4, 0, 10, 32);
+    og.addColorStop(0, '#b45309');
+    og.addColorStop(0.55, '#78350f');
+    og.addColorStop(1, '#451a03');
+    nmPlushTorso(ctx, -16, 28, 17, 20.5, og);
+
+    // Cream chest & belly patch
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.4, 15, 10.5, 10.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Favorite shiny turquoise river pebble cradled by paws on belly!
+    ctx.fillStyle = '#38bdf8';
+    ctx.strokeStyle = '#0369a1';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.4, 14.5, 5.2, 3.8, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.beginPath();
+    ctx.arc(shift * 0.4 - 1.8, 13.4, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    // Little front otter paws clutching pebble
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.4 - 5.8, 14.8, 3.4, 2.5, 0.3, 0, Math.PI * 2);
+    ctx.ellipse(shift * 0.4 + 5.8, 14.8, 3.4, 2.5, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    nmLegs(ctx, t, g, 2, 13, 28.5, 6.0, 3.8, '#451a03', '#78350f', hold > 0.3);
+
+    // Plump cream otter snout + whiskers + button nose
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.ellipse(shift, 1.8, 8.6, 5.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmWhiskers(ctx, shift, 2.4, 5.5, '#f5d0a9');
+    nmEye(ctx, -6.2 + shift, -5.2, 4.7, '#1e293b', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 6.2 + shift, -5.2, 4.7, '#1e293b', lx, ly, blink, false, reaction, hold);
+    nmBlush(ctx, -10.8 + shift, 0.5, 4.0, 2.6, 0.58);
+    nmBlush(ctx, 10.8 + shift, 0.5, 4.0, 2.6, 0.58);
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath();
+    ctx.ellipse(shift, -0.2, 3.2, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmCuteMouth(ctx, shift, 3.8, '#451a03', reaction, hold);
+    return;
+  }
+
+  // =========================================================================
+  // 31. BASE MASKED RACCOON (Distinct bandit eye-mask, white-rimmed ears, bold ringed bushy tail!)
+  // =========================================================================
+  if (k === 'base_raccoon') {
+    const tailWag = Math.sin(t * (3.0 + hold * 4.5)) * 0.25;
+    // Iconic ringed raccoon tail
+    ctx.save();
+    ctx.translate(-15 * profile, 18);
+    ctx.rotate(-0.38 + tailWag);
+    ctx.fillStyle = '#64748b';
+    ctx.beginPath();
+    ctx.ellipse(-10, -4, 15.5, 7.6, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 4.2;
+    [-4, -11, -18].forEach((rx) => {
+      ctx.beginPath();
+      ctx.moveTo(rx, -14);
+      ctx.lineTo(rx - 4, 8);
+      ctx.stroke();
+    });
+    ctx.restore();
+    ctx.restore();
+
+    nmRoundedEar(ctx, -11.5, -13, 6.8, 12.5, -0.32, '#f8fafc', '#1e293b');
+    nmRoundedEar(ctx, 11.5, -13, 6.8, 12.5, 0.32, '#f8fafc', '#1e293b');
+
+    const rg = ctx.createRadialGradient(-4, -5, 4, 0, 10, 32);
+    rg.addColorStop(0, '#cbd5e1');
+    rg.addColorStop(0.55, '#64748b');
+    rg.addColorStop(1, '#334155');
+    nmPlushTorso(ctx, -16, 28, 18.5, 21.5, rg);
+
+    // Pale fluffy chest
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.4, 16, 10.5, 9.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Nimble dark raccoon paws
+    nmLegs(ctx, t, g, 4, 10, 29, 5.2, 4.0, '#0f172a', '#475569', hold > 0.3);
+
+    // Unmistakable white brow trim + dark bandit eye-mask!
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(shift, -1.5, 14.5, 9.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(-6.5 + shift, -4.2, 6.8, 5.2, -0.18, 0, Math.PI * 2);
+    ctx.ellipse(6.5 + shift, -4.2, 6.8, 5.2, 0.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vertical dark forehead stripe
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.roundRect(shift - 1.8, -14.5, 3.6, 8.5, 1.8);
+    ctx.fill();
+
+    nmEye(ctx, -6.2 + shift, -4.2, 4.5, '#d97706', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 6.2 + shift, -4.2, 4.5, '#d97706', lx, ly, blink, false, reaction, hold);
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(shift, 1.5, 2.8, 2.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmCuteMouth(ctx, shift, 4.8, '#0f172a', reaction, hold);
+    return;
+  }
+
+  // =========================================================================
+  // 32. MINIMAL SNOW LEOPARD (Sleek pale-ivory coat, crisp geometric rosette spots, long ringed tail!)
+  // =========================================================================
+  if (k === 'minimal_snow_leopard') {
+    const tailWag = Math.sin(t * 2.2) * 5;
+    // Long balanced snow leopard tail curling upward with minimalist spots
+    ctx.save();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-14 * profile, 19);
+    ctx.bezierCurveTo(-28 * profile - 10, 14, -32 * profile - 8, -10 + tailWag, -18 * profile - 6, -14 + tailWag);
+    ctx.stroke();
+    ctx.fillStyle = '#334155';
+    [[-24 * profile - 8, 6 + tailWag * 0.4], [-26 * profile - 8, -4 + tailWag * 0.8], [-19 * profile - 6, -13 + tailWag]].forEach(([tx, ty]) => {
+      ctx.beginPath();
+      ctx.arc(tx, ty, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+
+    nmRoundedEar(ctx, -11.5, -13.5, 6.2, 10, -0.3, '#f1f5f9', '#cbd5e1', '#334155');
+    nmRoundedEar(ctx, 11.5, -13.5, 6.2, 10, 0.3, '#f1f5f9', '#cbd5e1', '#334155');
+
+    const sg = ctx.createRadialGradient(-4, -6, 4, 0, 10, 32);
+    sg.addColorStop(0, '#ffffff');
+    sg.addColorStop(0.65, '#f1f5f9');
+    sg.addColorStop(1, '#cbd5e1');
+    nmPlushTorso(ctx, -16, 27, 17.5, 20, sg);
+
+    // Clean geometric charcoal rosette rings along flanks
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.6;
+    [[-10, 11, 2.7], [11, 13, 2.5], [-8, 19, 2.3], [9, 20, 2.2]].forEach(([rx, ry, rr]) => {
+      ctx.beginPath();
+      ctx.arc(rx - shift * 0.25, ry, rr, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+
+    nmLegs(ctx, t, g, 4, 10, 28.5, 5.4, 4.0, '#e2e8f0', '#94a3b8', false);
+    nmWhiskers(ctx, shift, 2.5, 7.2, '#94a3b8');
+    nmEye(ctx, -6.0 + shift, -4.8, 4.7, '#38bdf8', lx, ly, blink, true, reaction, hold, 'minimal');
+    nmEye(ctx, 6.0 + shift, -4.8, 4.7, '#38bdf8', lx, ly, blink, true, reaction, hold, 'minimal');
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.moveTo(shift - 2.6, 0.2);
+    ctx.lineTo(shift + 2.6, 0.2);
+    ctx.lineTo(shift, 2.6);
+    ctx.closePath();
+    ctx.fill();
+    nmCuteMouth(ctx, shift, 4.6, '#334155', reaction, hold, 'minimal');
+    return;
+  }
+
+  // =========================================================================
+  // 33. MINIMAL PRISM BIRD (Architectural faceted kingfisher — cobalt, ivory & coral geometric facets!)
+  // =========================================================================
+  if (k === 'minimal_prism_bird') {
+    const fl = flap * 0.72;
+    ctx.save();
+    // Back faceted cobalt wing
+    ctx.fillStyle = '#1d4ed8';
+    ctx.beginPath();
+    ctx.moveTo(-4, -2);
+    ctx.lineTo(-16, -25 - fl * 0.55);
+    ctx.lineTo(12, -8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Geometric forked tail
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(-10, 8);
+    ctx.lineTo(-30, 14);
+    ctx.lineTo(-22, 4);
+    ctx.lineTo(-30, -4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Faceted chest & back polygons (cobalt top + warm coral-amber breast)
+    ctx.fillStyle = '#2563eb';
+    ctx.beginPath();
+    ctx.moveTo(-14, 8);
+    ctx.lineTo(-2, -12);
+    ctx.lineTo(16, -8);
+    ctx.lineTo(12, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.moveTo(-14, 8);
+    ctx.lineTo(12, 8);
+    ctx.lineTo(16, 0);
+    ctx.lineTo(2, 19);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp ivory throat triangle
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(8, -4);
+    ctx.lineTo(17, -6);
+    ctx.lineTo(14, 5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sculpted angular crest + long kingfisher beak
+    ctx.fillStyle = '#1e40af';
+    ctx.beginPath();
+    ctx.moveTo(4, -12);
+    ctx.lineTo(12, -20);
+    ctx.lineTo(19, -10);
+    ctx.lineTo(12, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.moveTo(18, -12);
+    ctx.lineTo(32, -8);
+    ctx.lineTo(17, -6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Front flapping cyan-white geometric wing
+    ctx.fillStyle = '#38bdf8';
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-6, 4);
+    ctx.lineTo(2, -22 + fl * 0.85);
+    ctx.lineTo(14, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp minimal eye
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(14.5, -11.5, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(15.0 + lx * 0.15, -11.5 + ly * 0.15, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // 34. NEO PLUSH HAMSTER (Ultra-squishy caramel hamster with puffed cheeks & sunflower seed!)
+  // =========================================================================
+  if (k === 'neo_hamster') {
+    nmRoundedEar(ctx, -12.5, -14, 5.4, 6.5, -0.35, '#d97706', '#fbcfe8');
+    nmRoundedEar(ctx, 12.5, -14, 5.4, 6.5, 0.35, '#d97706', '#fbcfe8');
+
+    const hg = ctx.createRadialGradient(-4, -5, 4, 0, 10, 32);
+    hg.addColorStop(0, '#fde68a');
+    hg.addColorStop(0.5, '#f59e0b');
+    hg.addColorStop(1, '#b45309');
+    nmPlushTorso(ctx, -16, 28, 20.5, 23, hg);
+
+    // Cream plush belly
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.35, 15.5, 13.5, 11.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Striped sunflower seed held in tiny paws!
+    ctx.save();
+    ctx.translate(shift * 0.4, 15.5);
+    ctx.rotate(Math.sin(t * 5) * 0.08);
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 3.4, 5.6, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(-0.5, -4);
+    ctx.lineTo(0.5, 4);
+    ctx.stroke();
+    ctx.restore();
+    // Little pink paws gripping the seed
+    ctx.fillStyle = '#fbcfe8';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.4 - 4.5, 15.8, 3.2, 2.4, 0.25, 0, Math.PI * 2);
+    ctx.ellipse(shift * 0.4 + 4.5, 15.8, 3.2, 2.4, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    nmLegs(ctx, t, g, 2, 13, 29, 5.2, 3.4, '#f9a8d4', null, hold > 0.3);
+
+    // Iconic puffed rosy cheeks!
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.ellipse(-9.5 + shift, 2.2, 7.2, 5.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(9.5 + shift, 2.2, 7.2, 5.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmBlush(ctx, -10.5 + shift, 2.6, 4.8, 3.4, 0.72);
+    nmBlush(ctx, 10.5 + shift, 2.6, 4.8, 3.4, 0.72);
+    nmEye(ctx, -6.2 + shift, -4.8, 4.8, '#1e293b', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 6.2 + shift, -4.8, 4.8, '#1e293b', lx, ly, blink, false, reaction, hold);
+    ctx.fillStyle = '#f472b6';
+    ctx.beginPath();
+    ctx.ellipse(shift, 0.2, 2.2, 1.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmCuteMouth(ctx, shift, 3.6, '#92400e', reaction, hold);
+    return;
+  }
+
+  // =========================================================================
+  // 35. NEO CLOUD ALPACA (Fluffy wool cloud silhouette, long soft neck, perky ears & pastel scarf!)
+  // =========================================================================
+  if (k === 'neo_alpaca') {
+    // Little fluffy wool tail
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.arc(-16 * profile, 16, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft plush hooves
+    nmLegs(ctx, t, g, 4, 9.2, 29.5, 4.4, 4.6, '#d6d3d1', '#78716c', hold > 0.3);
+
+    // Cloud-fluff scalloped alpaca wool body + neck
+    const ag = ctx.createRadialGradient(-4, -4, 4, 0, 10, 32);
+    ag.addColorStop(0, '#ffffff');
+    ag.addColorStop(0.65, '#fef3c7');
+    ag.addColorStop(1, '#e7e5e4');
+    ctx.fillStyle = ag;
+    [
+      [-11, 16, 10],
+      [11, 16, 10],
+      [0, 18, 12.5],
+      [-7, 9, 9.5],
+      [7, 9, 9.5],
+      [shift * 0.35, -1, 10.5],
+      [shift * 0.5, -10.5, 11.2],
+    ].forEach(([cx, cy, cr]) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Cozy pastel mint-and-peach knitted neck scarf
+    ctx.fillStyle = '#5eead4';
+    ctx.beginPath();
+    ctx.roundRect(-10 + shift * 0.35, 2.5, 20, 5.4, 2.7);
+    ctx.fill();
+    ctx.fillStyle = '#fda4af';
+    ctx.beginPath();
+    ctx.roundRect(4 + shift * 0.35, 6.0, 4.8, 9.2, 2.2);
+    ctx.fill();
+
+    // Tall fuzzy perky alpaca ears + forehead wool tuft
+    nmRoundedEar(ctx, -8.5 + shift * 0.45, -18, 4.8, 13.5, -0.22, '#fef3c7', '#fbcfe8');
+    nmRoundedEar(ctx, 8.5 + shift * 0.45, -18, 4.8, 13.5, 0.22, '#fef3c7', '#fbcfe8');
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(shift * 0.5 - 3, -19.5, 4.2, 0, Math.PI * 2);
+    ctx.arc(shift * 0.5 + 2.5, -19.5, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gentle alpaca face on upper head
+    nmEye(ctx, -4.8 + shift * 0.8, -11.5, 3.9, '#44403c', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 4.8 + shift * 0.8, -11.5, 3.9, '#44403c', lx, ly, blink, false, reaction, hold);
+    nmBlush(ctx, -8.2 + shift * 0.8, -7.8, 3.4, 2.2, 0.62);
+    nmBlush(ctx, 8.2 + shift * 0.8, -7.8, 3.4, 2.2, 0.62);
+    ctx.fillStyle = '#78716c';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.85, -8.0, 2.1, 1.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmCuteMouth(ctx, shift * 0.85, -5.0, '#78716c', reaction, hold);
+    return;
+  }
+
+  // =========================================================================
+  // 36. ORGANIC BUMBLEBEE (Fuzzy golden-amber & espresso stripes, cute antennae, pollen baskets!)
+  // =========================================================================
+  if (k === 'organic_bee') {
+    const buzz = Math.sin(t * 6.5) * 1.4;
+    ctx.save();
+    ctx.translate(0, buzz);
+
+    // Cute tiny curling antennae
+    [-1, 1].forEach((dir) => {
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 1.9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(dir * 4.5 + shift * 0.4, -14);
+      ctx.quadraticCurveTo(dir * 9 + shift * 0.4, -24, dir * 13 + shift * 0.4, -22);
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(dir * 13 + shift * 0.4, -22, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Fuzzy plump golden-honey bee body
+    const bg = ctx.createRadialGradient(-4, -5, 4, 0, 8, 28);
+    bg.addColorStop(0, '#fef08a');
+    bg.addColorStop(0.55, '#facc15');
+    bg.addColorStop(1, '#ca8a04');
+    nmPlushTorso(ctx, -15, 24, 17, 19, bg);
+
+    // Velvet espresso honeybee stripes across torso
+    ctx.fillStyle = '#292524';
+    ctx.beginPath();
+    ctx.roundRect(-16.5, 7.5, 33, 4.6, 2.3);
+    ctx.roundRect(-14.5, 15.5, 29, 4.4, 2.2);
+    ctx.fill();
+
+    // Cute tiny stinger nub + golden pollen baskets on dangling feet
+    ctx.fillStyle = '#292524';
+    ctx.beginPath();
+    ctx.moveTo(-3, 24);
+    ctx.lineTo(0, 29);
+    ctx.lineTo(3, 24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.arc(-8, 25.5, 3.0, 0, Math.PI * 2);
+    ctx.arc(8, 25.5, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    nmBlush(ctx, -10 + shift, 1.2, 4.2, 2.8, 0.65);
+    nmBlush(ctx, 10 + shift, 1.2, 4.2, 2.8, 0.65);
+    nmEye(ctx, -5.6 + shift, -4.5, 4.8, '#451a03', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 5.6 + shift, -4.5, 4.8, '#451a03', lx, ly, blink, false, reaction, hold);
+    nmCuteMouth(ctx, shift, 2.6, '#451a03', reaction, hold);
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // 37. ORGANIC WOODLAND BADGER (Unmistakable black-and-white striped badger face, sturdy paws & clover sprig!)
+  // =========================================================================
+  if (k === 'organic_badger') {
+    nmRoundedEar(ctx, -11.5, -13.5, 5.6, 8.2, -0.35, '#1e293b', '#f8fafc');
+    nmRoundedEar(ctx, 11.5, -13.5, 5.6, 8.2, 0.35, '#1e293b', '#f8fafc');
+
+    const bg = ctx.createRadialGradient(-4, -4, 4, 0, 12, 34);
+    bg.addColorStop(0, '#94a3b8');
+    bg.addColorStop(0.55, '#475569');
+    bg.addColorStop(1, '#1e293b');
+    nmPlushTorso(ctx, -16, 28, 19, 22, bg);
+
+    // Dark forest chest & sturdy digging paws
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.ellipse(shift * 0.35, 17, 12.5, 9.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmLegs(ctx, t, g, 4, 10.5, 29, 5.8, 4.2, '#0f172a', '#64748b', hold > 0.3);
+
+    // Crisp iconic white-and-black vertical badger face mask!
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(shift, -2.5, 14.2, 11.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Twin dark vertical eye-bands running from ears down across eyes
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(-6.4 + shift, -4.0, 4.4, 9.2, -0.14, 0, Math.PI * 2);
+    ctx.ellipse(6.4 + shift, -4.0, 4.4, 9.2, 0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Little lucky green clover tucked behind ear
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.arc(12.5 + shift * 0.3, -15.5, 2.5, 0, Math.PI * 2);
+    ctx.arc(15.5 + shift * 0.3, -13.5, 2.5, 0, Math.PI * 2);
+    ctx.arc(13.0 + shift * 0.3, -12.0, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    nmEye(ctx, -6.2 + shift, -4.2, 4.2, '#78350f', lx, ly, blink, false, reaction, hold);
+    nmEye(ctx, 6.2 + shift, -4.2, 4.2, '#78350f', lx, ly, blink, false, reaction, hold);
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(shift, 1.6, 3.0, 2.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    nmCuteMouth(ctx, shift, 5.2, '#1e293b', reaction, hold);
+    return;
+  }
+
+  // =========================================================================
+  // 38. PIKACHU VARIANTS (Spark / Cyber / Leaf — iconic lightning tail, nose dot, leaf sprout / visor)
   // =========================================================================
   const leaf = k === 'pikachu_leaf';
   const cyber = k === 'pikachu_cyber';

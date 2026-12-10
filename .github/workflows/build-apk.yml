@@ -63,7 +63,7 @@ jobs:
           fi
 
           cd android_shell
-          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0' url_launcher 'local_auth:^2.3.0' 'share_plus:^10.1.4' 'path_provider:^2.1.5'
+          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0' url_launcher 'local_auth:^2.3.0' 'share_plus:^13.0.0' 'path_provider:^2.1.5'
 
           # Bump versionCode monotonically on every CI run so Android updates the APK in place without reinstalling
           BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"

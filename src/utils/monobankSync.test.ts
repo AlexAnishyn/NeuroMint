@@ -176,3 +176,70 @@ test('pickNextAccountForAutoSync respects 62s rate limit and round-robins across
   const disabled = pickNextAccountForAutoSync({ ...cfg, autoSync: false }, baseMs + 500_000);
   assert.equal(disabled.account, null);
 });
+
+test('automatically translates Ukrainian Monobank operations to Russian when lang is ru and preserves Ukrainian when lang is uk', () => {
+  const nowSec = Math.floor(new Date('2026-12-09T12:00:00Z').getTime() / 1000);
+  const items: MonobankStatementItem[] = [
+    {
+      id: 'uk_tx_1',
+      time: nowSec - 600,
+      description: 'Переказ на картку',
+      comment: 'Подарунок на день народження',
+      mcc: 4829,
+      amount: -150000,
+      currencyCode: 980,
+    },
+    {
+      id: 'uk_tx_2',
+      time: nowSec - 1200,
+      description: 'Виведення кешбеку',
+      mcc: 4829,
+      amount: 24500,
+      currencyCode: 980,
+    },
+    {
+      id: 'uk_tx_3',
+      time: nowSec - 1800,
+      description: 'Сільпо',
+      comment: 'Овочі та хліб додому',
+      mcc: 5411,
+      amount: -62000,
+      currencyCode: 980,
+    },
+    {
+      id: 'uk_tx_4',
+      time: nowSec - 2400,
+      description: 'Оплата комунальних послуг',
+      mcc: 4900,
+      amount: -210000,
+      currencyCode: 980,
+    },
+    {
+      id: 'uk_tx_5',
+      time: nowSec - 3000,
+      description: 'Зарахування зарплати',
+      mcc: 4829,
+      amount: 4200000,
+      currencyCode: 980,
+    },
+  ];
+
+  const ruTxs = convertMonobankStatementToTransactions(items, 980, RATES, 'ru');
+  assert.equal(ruTxs[0].title, 'Перевод на карту · Подарок на день рождения');
+  assert.equal(ruTxs[1].title, 'Вывод кэшбэка');
+  assert.equal(ruTxs[1].category, '📈 Инвестиции');
+  assert.equal(ruTxs[2].title, 'Сильпо · Овощи и хлеб домой');
+  assert.equal(ruTxs[2].category, '🛒 Продукты');
+  assert.equal(ruTxs[3].title, 'Оплата коммунальных услуг');
+  assert.equal(ruTxs[3].category, '🏠 Жильё');
+  assert.equal(ruTxs[4].title, 'Зачисление зарплаты');
+  assert.equal(ruTxs[4].category, '💰 Зарплата');
+
+  // Ukrainian UI keeps original Ukrainian strings untouched
+  const ukTxs = convertMonobankStatementToTransactions(items, 980, RATES, 'uk');
+  assert.equal(ukTxs[0].title, 'Переказ на картку · Подарунок на день народження');
+  assert.equal(ukTxs[1].title, 'Виведення кешбеку');
+  assert.equal(ukTxs[2].title, 'Сільпо · Овочі та хліб додому');
+  assert.equal(ukTxs[3].title, 'Оплата комунальних послуг');
+});
+
