@@ -20,6 +20,7 @@ import {
   MONOBANK_CONFIG_EVENT,
   MONOBANK_PORTAL_URL,
   MONOBANK_RATE_LIMIT_MS,
+  MONOBANK_SYNCING_EVENT,
   MonobankApiError,
   convertMonobankStatementWithLocalization,
   fetchMonobankClientInfo,
@@ -98,7 +99,7 @@ const GUIDE_STYLE_THEMES: Record<UiStyle, GuideThemeConfig> = {
     stepCardClass:
       'border-l-2 border-slate-900/70 dark:border-slate-200/75 pl-2.5 py-1 bg-slate-500/[0.04]',
     stepBadgeClass:
-      'font-mono text-[10px] tracking-tight border border-slate-400/50 dark:border-slate-500/60 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 rounded-sm',
+      'font-mono text-[0.72rem] tracking-tight border border-slate-400/50 dark:border-slate-500/60 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 rounded-sm',
     stepMarkers: ['01', '02', '03'],
     stepEmojis: ['◈', '◎', '▸'],
     tipEmoji: '⌘',
@@ -210,15 +211,18 @@ export function MonobankCardSection({
   const [rememberToken, setRememberToken] = useState(true);
   // Collapsed/hidden by default as requested
   const [guideExpanded, setGuideExpanded] = useState(false);
-  const [connectPhase, setConnectPhase] = useState<'idle' | 'checking' | 'loading_ops'>('idle');
+  const [connectPhase, setConnectPhase] = useState<'idle' | 'checking'>('idle');
   const [syncing, setSyncing] = useState(false);
+  const [externalSyncing, setExternalSyncing] = useState(false);
+  const [syncingCardLabel, setSyncingCardLabel] = useState<string | undefined>(undefined);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cooldownSecLeft, setCooldownSecLeft] = useState<number>(0);
 
   const connecting = connectPhase !== 'idle';
+  const isAnySyncing = syncing || externalSyncing;
   const guideTheme = GUIDE_STYLE_THEMES[uiStyle] || GUIDE_STYLE_THEMES.base;
 
-  // Stay synchronized if App.tsx background auto-sync updates config/timestamps
+  // Stay synchronized in real time when App.tsx background auto-sync or local actions update status/config
   useEffect(() => {
     const onExternalUpdate = () => {
       const latest = loadMonobankConfig();
@@ -227,8 +231,19 @@ export function MonobankCardSection({
         setSessionToken((prev) => prev || latest.token || '');
       }
     };
+    const onSyncingChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ syncing?: boolean; cardLabel?: string }>).detail;
+      setExternalSyncing(Boolean(detail?.syncing));
+      setSyncingCardLabel(detail?.syncing ? detail.cardLabel : undefined);
+    };
     window.addEventListener(MONOBANK_CONFIG_EVENT, onExternalUpdate);
-    return () => window.removeEventListener(MONOBANK_CONFIG_EVENT, onExternalUpdate);
+    window.addEventListener(MONOBANK_SYNCING_EVENT, onSyncingChanged);
+    window.addEventListener('storage', onExternalUpdate);
+    return () => {
+      window.removeEventListener(MONOBANK_CONFIG_EVENT, onExternalUpdate);
+      window.removeEventListener(MONOBANK_SYNCING_EVENT, onSyncingChanged);
+      window.removeEventListener('storage', onExternalUpdate);
+    };
   }, []);
 
   // Live 1s countdown synced to shared config.lastApiCallAt so manual & auto-sync share the 60s window
@@ -284,95 +299,13 @@ export function MonobankCardSection({
       setTokenInput('');
       setErrorMsg(null);
 
-      // Immediately pull operations for the first selected real card right after connecting!
-      const primaryAccount =
-        info.accounts.find((a) => a.id === selectedAccountIds[0]) || info.accounts[0];
-      if (primaryAccount) {
-        setConnectPhase('loading_ops');
-        const cardLabel = formatMonobankAccountLabel(primaryAccount, lang);
-        try {
-          const items = await fetchMonobankStatement(clean, primaryAccount.id, nextConfig.syncDays);
-          const nowMs = Date.now();
-          const txs = await convertMonobankStatementWithLocalization(
-            items,
-            primaryAccount.currencyCode,
-            rates,
-            lang
-          );
-          const { addedCount } = onMergeBankTransactions(txs);
-          const syncStatus =
-            addedCount > 0 ? 'loaded' : txs.length > 0 ? 'up_to_date' : 'empty';
-          const syncedConfig: MonobankSavedConfig = {
-            ...nextConfig,
-            lastSyncedAt: new Date(nowMs).toISOString(),
-            lastSyncedAdded: addedCount,
-            lastSyncedTotal: txs.length,
-            lastSyncStatus: syncStatus,
-            lastSyncedCardLabel: cardLabel,
-            lastSyncedPeriodDays: nextConfig.syncDays,
-            lastSyncError: undefined,
-            lastApiCallAt: nowMs,
-            cardLastSynced: { [primaryAccount.id]: nowMs },
-          };
-          setConfig(syncedConfig);
-          saveMonobankConfig(syncedConfig);
-          onToast(
-            addedCount > 0
-              ? pickLang(
-                  lang,
-                  `Monobank connected (${info.name}) · loaded +${addedCount} operations`,
-                  `Monobank подключён (${info.name}) · загружено +${addedCount} опер.`,
-                  `Monobank підключено (${info.name}) · завантажено +${addedCount} опер.`
-                )
-              : txs.length > 0
-                ? pickLang(
-                    lang,
-                    `Monobank connected (${info.name}) · all ${txs.length} operations already imported`,
-                    `Monobank подключён (${info.name}) · все ${txs.length} опер. уже в бюджете`,
-                    `Monobank підключено (${info.name}) · усі ${txs.length} опер. вже в бюджеті`
-                  )
-                : pickLang(
-                    lang,
-                    `Monobank connected (${info.name}) · no operations in the last ${nextConfig.syncDays} days`,
-                    `Monobank подключён (${info.name}) · за ${nextConfig.syncDays} дн. операций пока нет`,
-                    `Monobank підключено (${info.name}) · за ${nextConfig.syncDays} дн. операцій поки немає`
-                  )
-          );
-          return;
-        } catch (syncErr) {
-          // Record exact reason visibly so the user knows cards connected & why statement paused
-          const nowMs = Date.now();
-          const isRateLimited =
-            syncErr instanceof MonobankApiError && syncErr.code === 'RATE_LIMITED';
-          const reason = formatMonobankError(syncErr, lang);
-          const failedSyncConfig: MonobankSavedConfig = {
-            ...nextConfig,
-            lastSyncStatus: 'error',
-            lastSyncedCardLabel: cardLabel,
-            lastSyncedPeriodDays: nextConfig.syncDays,
-            lastSyncError: reason,
-            lastApiCallAt: isRateLimited ? nowMs : undefined,
-          };
-          setConfig(failedSyncConfig);
-          saveMonobankConfig(failedSyncConfig);
-          onToast(
-            pickLang(
-              lang,
-              `Monobank connected (${info.name}) — tap Sync in a moment to pull operations`,
-              `Monobank подключён (${info.name}) — операции не успели загрузиться, см. статус ниже`,
-              `Monobank підключено (${info.name}) — операції не встигли завантажитись, див. статус нижче`
-            )
-          );
-          return;
-        }
-      }
-
+      // Do NOT auto-load operations yet: let the user select cards & period first, then tap Load operations
       onToast(
         pickLang(
           lang,
-          `Monobank connected (${info.name})`,
-          `Monobank подключён (${info.name})`,
-          `Monobank підключено (${info.name})`
+          `Monobank connected (${info.name}) — choose cards & period below`,
+          `Monobank подключён (${info.name}) — выберите карты и период ниже`,
+          `Monobank підключено (${info.name}) — оберіть картки та період нижче`
         )
       );
     } catch (err) {
@@ -447,7 +380,9 @@ export function MonobankCardSection({
       (a, b) => (cardMap[a.id] || 0) - (cardMap[b.id] || 0)
     )[0];
 
+    const targetCardLabel = formatMonobankAccountLabel(targetAccount, lang);
     setSyncing(true);
+    setSyncingCardLabel(targetCardLabel);
     try {
       const items = await fetchMonobankStatement(activeToken, targetAccount.id, config.syncDays);
       const nowMs = Date.now();
@@ -458,26 +393,27 @@ export function MonobankCardSection({
         lang
       );
       const { addedCount, skippedCount } = onMergeBankTransactions(txs);
-      const cardLabel = formatMonobankAccountLabel(targetAccount, lang);
       const syncStatus =
         addedCount > 0 ? 'loaded' : txs.length > 0 ? 'up_to_date' : 'empty';
 
+      const freshBase = loadMonobankConfig() || config;
       const updated: MonobankSavedConfig = {
-        ...config,
+        ...freshBase,
         lastSyncedAt: new Date(nowMs).toISOString(),
         lastSyncedAdded: addedCount,
         lastSyncedTotal: txs.length,
         lastSyncStatus: syncStatus,
-        lastSyncedCardLabel: cardLabel,
-        lastSyncedPeriodDays: config.syncDays,
+        lastSyncedCardLabel: targetCardLabel,
+        lastSyncedPeriodDays: freshBase.syncDays,
         lastSyncError: undefined,
         lastApiCallAt: nowMs,
         cardLastSynced: {
-          ...cardMap,
+          ...(freshBase.cardLastSynced || cardMap),
           [targetAccount.id]: nowMs,
         },
       };
       setConfig(updated);
+      setCooldownSecLeft(Math.ceil(MONOBANK_RATE_LIMIT_MS / 1000));
       saveMonobankConfig(updated);
 
       const remainingCards = selectedAccounts.length - 1;
@@ -485,16 +421,16 @@ export function MonobankCardSection({
         addedCount > 0
           ? pickLang(
               lang,
-              `${cardLabel}: +${addedCount} operations`,
-              `${cardLabel}: +${addedCount} новых опер.`,
-              `${cardLabel}: +${addedCount} нових опер.`
+              `${targetCardLabel}: +${addedCount} operations`,
+              `${targetCardLabel}: +${addedCount} новых опер.`,
+              `${targetCardLabel}: +${addedCount} нових опер.`
             )
-          : remainingCards > 0 && config.autoSync
+          : remainingCards > 0 && freshBase.autoSync
             ? pickLang(
                 lang,
-                `${cardLabel} up to date (${skippedCount} existing) — next card auto-syncs in 60s`,
-                `${cardLabel} актуальна — следующая карта догрузится автоматически через 60 сек`,
-                `${cardLabel} актуальна — наступна картка довантажиться автоматично за 60 сек`
+                `${targetCardLabel} up to date (${skippedCount} existing) — next card auto-syncs in 60s`,
+                `${targetCardLabel} актуальна — следующая карта догрузится автоматически через 60 сек`,
+                `${targetCardLabel} актуальна — наступна картка довантажиться автоматично за 60 сек`
               )
             : pickLang(
                 lang,
@@ -507,16 +443,23 @@ export function MonobankCardSection({
       const errText = formatMonobankError(err, lang);
       setErrorMsg(errText);
       const isRateLimited = err instanceof MonobankApiError && err.code === 'RATE_LIMITED';
+      const freshBase = loadMonobankConfig() || config;
+      const nowMs = Date.now();
       const failedUpdate: MonobankSavedConfig = {
-        ...config,
+        ...freshBase,
         lastSyncStatus: 'error',
+        lastSyncedCardLabel: targetCardLabel,
         lastSyncError: errText,
-        lastApiCallAt: isRateLimited ? Date.now() : config.lastApiCallAt,
+        lastApiCallAt: isRateLimited ? nowMs : freshBase.lastApiCallAt,
       };
       setConfig(failedUpdate);
+      if (isRateLimited) {
+        setCooldownSecLeft(Math.ceil(MONOBANK_RATE_LIMIT_MS / 1000));
+      }
       saveMonobankConfig(failedUpdate);
     } finally {
       setSyncing(false);
+      setSyncingCardLabel(undefined);
     }
   };
 
@@ -548,7 +491,12 @@ export function MonobankCardSection({
     }, 140);
   };
 
-  const syncSummary = config?.connected ? summarizeMonobankSyncResult(config, lang) : null;
+  const syncSummary = config?.connected
+    ? summarizeMonobankSyncResult(config, lang, {
+        isSyncing: isAnySyncing,
+        syncingCardLabel,
+      })
+    : null;
   const cooldownTotalSec = Math.round(MONOBANK_RATE_LIMIT_MS / 1000);
   const cooldownProgressPct =
     cooldownSecLeft > 0 ? Math.min(100, Math.max(2, ((cooldownTotalSec - cooldownSecLeft) / cooldownTotalSec) * 100)) : 100;
@@ -573,12 +521,12 @@ export function MonobankCardSection({
       ),
     },
     {
-      title: pickLang(lang, 'Paste & connect', 'Вставьте и подключите', 'Вставте та підключіть'),
+      title: pickLang(lang, 'Paste & choose cards', 'Вставьте и выберите карты', 'Вставте та оберіть картки'),
       desc: pickLang(
         lang,
-        'Paste the key below — your real cards and recent operations load right away.',
-        'Вставьте ключ в поле ниже — ваши карты и последние операции загрузятся сразу.',
-        'Вставте ключ у поле нижче — ваші картки та останні операції завантажаться одразу.'
+        'Paste the key below, choose your cards & period, then load operations.',
+        'Вставьте ключ ниже, выберите нужные карты и период, затем загрузите операции.',
+        'Вставте ключ нижче, оберіть потрібні картки та період, потім завантажте операції.'
       ),
     },
   ];
@@ -652,7 +600,7 @@ export function MonobankCardSection({
             <div
               data-testid="monobank-guide-box"
               data-guide-style={uiStyle}
-              className={`p-2.5 transition-all ${guideTheme.containerClass}`}
+              className={`p-3 transition-all ${guideTheme.containerClass}`}
               style={{ fontFamily: guideTheme.fontFamily }}
             >
               <button
@@ -660,18 +608,19 @@ export function MonobankCardSection({
                 data-testid="monobank-guide-toggle"
                 aria-expanded={guideExpanded}
                 onClick={() => setGuideExpanded((v) => !v)}
-                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                className="w-full flex items-start justify-between gap-2 text-left cursor-pointer"
               >
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
                   <span
-                    className="text-base leading-none shrink-0 select-none"
+                    className="text-[1.1rem] leading-none shrink-0 select-none mt-0.5"
                     aria-hidden="true"
                   >
                     {guideTheme.toggleBadge}
                   </span>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div
-                      className="text-[11.5px] font-extrabold leading-tight truncate"
+                      data-testid="monobank-guide-heading"
+                      className="text-[0.84rem] font-extrabold leading-snug whitespace-normal break-words"
                       style={{ fontFamily: guideTheme.headingFontFamily }}
                     >
                       {pickLang(
@@ -682,14 +631,14 @@ export function MonobankCardSection({
                       )}
                     </div>
                     <div
-                      className={`text-[9.5px] font-bold leading-tight mt-0.5 ${guideTheme.headerAccentClass}`}
+                      className={`text-[0.72rem] font-bold leading-snug mt-0.5 whitespace-normal break-words ${guideTheme.headerAccentClass}`}
                     >
                       {guideTheme.togglePillText(lang)}
                     </div>
                   </div>
                 </div>
                 <span
-                  className={`inline-flex items-center gap-0.5 text-[10px] font-extrabold shrink-0 ${guideTheme.headerAccentClass}`}
+                  className={`inline-flex items-center gap-0.5 text-[0.75rem] font-extrabold shrink-0 mt-0.5 ${guideTheme.headerAccentClass}`}
                 >
                   <span>
                     {guideExpanded
@@ -697,7 +646,7 @@ export function MonobankCardSection({
                       : pickLang(lang, 'Show', 'Открыть', 'Відкрити')}
                   </span>
                   <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    className={`w-[0.95rem] h-[0.95rem] transition-transform duration-200 ${
                       guideExpanded ? 'rotate-180' : ''
                     }`}
                   />
@@ -707,17 +656,17 @@ export function MonobankCardSection({
               {guideExpanded && (
                 <div
                   data-testid="monobank-guide-content"
-                  className="mt-2.5 pt-2 border-t border-current/10 space-y-2"
+                  className="mt-3 pt-2.5 border-t border-current/10 space-y-2.5"
                 >
                   {guideTheme.dividerOrnament && (
-                    <div className="flex items-center justify-center gap-2 text-[10px] opacity-65 select-none">
+                    <div className="flex items-center justify-center gap-2 text-[0.75rem] opacity-65 select-none">
                       <span className="h-px flex-1 bg-current opacity-30" />
                       <span>{guideTheme.dividerOrnament}</span>
                       <span className="h-px flex-1 bg-current opacity-30" />
                     </div>
                   )}
 
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     {guideSteps.map((step, idx) => (
                       <div
                         key={idx}
@@ -725,24 +674,24 @@ export function MonobankCardSection({
                         className={`flex items-start gap-2.5 ${guideTheme.stepCardClass}`}
                       >
                         <div
-                          className={`w-6 h-6 shrink-0 flex items-center justify-center text-[10.5px] font-black mt-0.5 ${guideTheme.stepBadgeClass}`}
+                          className={`w-[1.65rem] h-[1.65rem] shrink-0 flex items-center justify-center text-[0.75rem] font-black mt-0.5 ${guideTheme.stepBadgeClass}`}
                           style={{ fontFamily: guideTheme.headingFontFamily }}
                         >
                           {guideTheme.stepMarkers[idx]}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div
-                            className="text-[11.5px] font-extrabold leading-snug flex items-center gap-1.5"
+                            className="text-[0.84rem] font-extrabold leading-snug flex items-start gap-1.5"
                             style={{ fontFamily: guideTheme.headingFontFamily }}
                           >
-                            <span aria-hidden="true" className="text-[12.5px] leading-none">
+                            <span aria-hidden="true" className="text-[0.92rem] leading-snug shrink-0">
                               {guideTheme.stepEmojis[idx]}
                             </span>
-                            <span>{step.title}</span>
+                            <span className="min-w-0 flex-1 break-words">{step.title}</span>
                           </div>
                           <p
-                            className={`text-[10.5px] font-medium leading-snug mt-0.5 ${
-                              uiStyle === 'gothic' ? 'text-amber-100/80' : 'text-muted'
+                            className={`text-[0.78rem] font-medium leading-snug mt-0.5 break-words ${
+                              uiStyle === 'gothic' ? 'text-amber-100/85' : 'text-muted'
                             }`}
                           >
                             {step.desc}
@@ -754,12 +703,12 @@ export function MonobankCardSection({
 
                   {/* Compact PC/Phone hint */}
                   <div
-                    className={`px-2.5 py-1.5 text-[10px] font-bold leading-snug flex items-center gap-1.5 ${guideTheme.tipClass}`}
+                    className={`px-3 py-2 text-[0.76rem] font-bold leading-snug flex items-start gap-2 ${guideTheme.tipClass}`}
                   >
-                    <span aria-hidden="true" className="shrink-0">
+                    <span aria-hidden="true" className="shrink-0 text-[0.9rem] leading-snug">
                       {guideTheme.tipEmoji}
                     </span>
-                    <span>
+                    <span className="break-words">
                       {pickLang(
                         lang,
                         'On PC? Simply scan the QR code with the Monobank mobile app.',
@@ -780,7 +729,7 @@ export function MonobankCardSection({
                         e.preventDefault();
                       }
                     }}
-                    className={`w-full py-2 px-3 text-[11px] font-black flex items-center justify-center gap-1.5 transition-all ${guideTheme.ctaClass}`}
+                    className={`w-full py-2.5 px-3 text-[0.82rem] font-black flex items-center justify-center gap-1.5 text-center whitespace-normal leading-snug transition-all ${guideTheme.ctaClass}`}
                     style={{ fontFamily: guideTheme.headingFontFamily }}
                   >
                     <span aria-hidden="true">{guideTheme.ctaEmoji}</span>
@@ -792,7 +741,7 @@ export function MonobankCardSection({
                         'Відкрити api.monobank.ua'
                       )}
                     </span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-85" />
+                    <ExternalLink className="w-[0.95rem] h-[0.95rem] shrink-0 opacity-85" />
                   </a>
                 </div>
               )}
@@ -888,30 +837,25 @@ export function MonobankCardSection({
                       'Проверяем ключ и карты...',
                       'Перевіряємо ключ і картки...'
                     )
-                  : connectPhase === 'loading_ops'
-                    ? pickLang(
-                        lang,
-                        'Loading card operations...',
-                        'Загружаем операции по карте...',
-                        'Завантажуємо операції за карткою...'
-                      )
-                    : pickLang(lang, 'Connect Monobank', 'Подключить Monobank', 'Підключити Monobank')}
+                  : pickLang(lang, 'Connect Monobank', 'Подключить Monobank', 'Підключити Monobank')}
               </span>
             </button>
           </div>
         ) : (
-          /* CONNECTED STATE: Clear sync status banner + Multi-card list + Auto-Sync + Period + Cooldown-aware button */
+          /* CONNECTED STATE: Real-time sync status banner + Multi-card list + Auto-Sync + Period + Controlled Load button */
           <div className="space-y-2.5" data-testid="monobank-connected-panel">
-            {/* Impossible-to-miss sync result status banner so user always knows if data pulled */}
+            {/* Real-time status banner updating live on selection changes, loading & sync completion */}
             {syncSummary && (
               <div
                 data-testid="monobank-sync-status"
                 data-sync-tone={syncSummary.tone}
-                className={`rounded-[var(--radius-input)] border px-2.5 py-2 flex items-start gap-2 ${
+                className={`rounded-[var(--radius-input)] border px-2.5 py-2 flex items-start gap-2 transition-colors ${
                   bannerToneClasses[syncSummary.tone]
                 }`}
               >
-                {syncSummary.tone === 'error' ? (
+                {isAnySyncing ? (
+                  <RefreshCw className="w-4 h-4 shrink-0 mt-0.5 animate-spin" />
+                ) : syncSummary.tone === 'error' ? (
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 ) : syncSummary.tone === 'warning' ? (
                   <Clock className="w-4 h-4 shrink-0 mt-0.5" />
@@ -919,10 +863,10 @@ export function MonobankCardSection({
                   <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-black leading-snug break-words">
+                  <div className="text-[0.76rem] font-black leading-snug break-words">
                     {syncSummary.headline}
                   </div>
-                  <div className="text-[10px] font-bold opacity-85 leading-snug mt-0.5 break-words">
+                  <div className="text-[0.7rem] font-bold opacity-85 leading-snug mt-0.5 break-words">
                     {syncSummary.detail}
                   </div>
                 </div>
@@ -1078,72 +1022,59 @@ export function MonobankCardSection({
               </div>
             )}
 
-            {/* Manual Sync Now Button with explicit post-sync state + live cooldown progress bar */}
-            <div className="space-y-1">
-              <button
-                type="button"
-                data-testid="monobank-sync-btn"
-                disabled={syncing || cooldownSecLeft > 0}
-                onClick={() => void handleSyncNow()}
-                className={`relative overflow-hidden w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white flex items-center justify-center gap-1.5 text-center whitespace-normal leading-snug shadow-sm transition-colors ${
-                  cooldownSecLeft > 0
-                    ? 'bg-emerald-700/85 cursor-not-allowed'
-                    : 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer disabled:opacity-65'
-                }`}
-              >
-                {cooldownSecLeft > 0 ? (
-                  <Clock className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
-                )}
-                <span>
-                  {syncing
-                    ? pickLang(lang, 'Syncing operations...', 'Загрузка операций...', 'Завантаження операцій...')
-                    : cooldownSecLeft > 0
-                      ? config.lastSyncStatus === 'error'
-                        ? pickLang(
-                            lang,
-                            `Retry available in ${cooldownSecLeft}s`,
-                            `Повтор доступен через ${cooldownSecLeft} сек`,
-                            `Повтор доступний за ${cooldownSecLeft} сек`
-                          )
-                        : pickLang(
-                            lang,
-                            `Synced ✓ · next refresh in ${cooldownSecLeft}s`,
-                            `Данные загружены ✓ · след. запрос через ${cooldownSecLeft} сек`,
-                            `Дані завантажено ✓ · наст. запит за ${cooldownSecLeft} сек`
-                          )
-                      : pickLang(
+            {/* Controlled Load / Sync Button — minimal "Данные загружены · N сек" during 60s cooldown */}
+            <button
+              type="button"
+              data-testid="monobank-sync-btn"
+              disabled={isAnySyncing || cooldownSecLeft > 0}
+              onClick={() => void handleSyncNow()}
+              className={`relative overflow-hidden w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white flex items-center justify-center gap-1.5 text-center whitespace-normal leading-snug shadow-sm transition-colors ${
+                cooldownSecLeft > 0
+                  ? 'bg-emerald-700/85 cursor-not-allowed'
+                  : 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer disabled:opacity-65'
+              }`}
+            >
+              {cooldownSecLeft > 0 ? (
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isAnySyncing ? 'animate-spin' : ''}`} />
+              )}
+              <span>
+                {isAnySyncing
+                  ? pickLang(lang, 'Loading operations...', 'Загрузка операций...', 'Завантаження операцій...')
+                  : cooldownSecLeft > 0
+                    ? pickLang(
+                        lang,
+                        `Data loaded · ${cooldownSecLeft}s`,
+                        `Данные загружены · ${cooldownSecLeft} сек`,
+                        `Дані завантажено · ${cooldownSecLeft} сек`
+                      )
+                    : config.lastSyncedAt
+                      ? pickLang(
                           lang,
                           'Sync now',
-                          'Синхронизировать сейчас',
-                          'Синхронізувати зараз'
+                          'Загрузить операции',
+                          'Завантажити операції'
+                        )
+                      : pickLang(
+                          lang,
+                          'Load operations',
+                          'Загрузить операции',
+                          'Завантажити операції'
                         )}
-                </span>
-                {cooldownSecLeft > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute bottom-0.5 inset-x-4 h-[3px] rounded-full bg-black/20 overflow-hidden"
-                  >
-                    <span
-                      className="block h-full rounded-full bg-white/80 transition-all duration-1000 ease-linear"
-                      style={{ width: `${cooldownProgressPct}%` }}
-                    />
-                  </span>
-                )}
-              </button>
-
+              </span>
               {cooldownSecLeft > 0 && (
-                <div className="text-[10px] font-bold text-muted text-center leading-snug">
-                  {pickLang(
-                    lang,
-                    'Monobank allows 1 request per minute — initial data is already pulled',
-                    'Лимит Monobank: 1 запрос в минуту — первичные данные уже загружены выше',
-                    'Ліміт Monobank: 1 запит на хвилину — первинні дані вже завантажено вище'
-                  )}
-                </div>
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0.5 inset-x-4 h-[3px] rounded-full bg-black/20 overflow-hidden"
+                >
+                  <span
+                    className="block h-full rounded-full bg-white/80 transition-all duration-1000 ease-linear"
+                    style={{ width: `${cooldownProgressPct}%` }}
+                  />
+                </span>
               )}
-            </div>
+            </button>
 
             <button
               type="button"

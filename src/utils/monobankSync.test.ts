@@ -299,6 +299,53 @@ test('summarizeMonobankSyncResult clearly reports initial sync loaded, up_to_dat
   );
   assert.equal(failed.tone, 'error');
   assert.ok(failed.detail.includes('60 секунд'));
+
+  // Live syncing state updates banner immediately
+  const syncingLive = summarizeMonobankSyncResult(
+    {
+      lastSyncStatus: undefined,
+      selectedAccountIds: ['acc_black_uah', 'acc_white_uah'],
+      syncDays: 30,
+    },
+    'ru',
+    { isSyncing: true, syncingCardLabel: 'Чёрная карта ₴ •••• 4821' }
+  );
+  assert.equal(syncingLive.tone, 'info');
+  assert.ok(syncingLive.headline.includes('Загрузка операций'));
+  assert.ok(syncingLive.detail.includes('30 дн.'));
+
+  // Pending state reflects selected card count and period dynamically
+  const pendingSelected = summarizeMonobankSyncResult(
+    {
+      lastSyncStatus: undefined,
+      selectedAccountIds: ['acc_black_uah', 'acc_white_uah'],
+      syncDays: 30,
+    },
+    'ru'
+  );
+  assert.equal(pendingSelected.tone, 'info');
+  assert.ok(pendingSelected.detail.includes('карт: 2'));
+  assert.ok(pendingSelected.detail.includes('30 дн.'));
+});
+
+test('pickNextAccountForAutoSync never triggers before the user completes their first controlled manual sync', () => {
+  const nowMs = 1_765_000_000_000;
+  const sorted = filterAndSortMonobankAccounts(SAMPLE_ACCOUNTS);
+  const freshlyConnected: MonobankSavedConfig = {
+    connected: true,
+    clientName: 'User',
+    accounts: sorted,
+    selectedAccountIds: ['acc_black_uah', 'acc_white_uah'],
+    autoSync: true,
+    syncDays: 14,
+    rememberToken: true,
+    token: 'uX9kL2mN8pQ4rS7tV1wY5zA3bC6dE9fG2hJ4kM8n',
+    cardLastSynced: {},
+  };
+
+  const result = pickNextAccountForAutoSync(freshlyConnected, nowMs);
+  assert.equal(result.account, null);
+  assert.equal(result.waitMs, 0);
 });
 
 

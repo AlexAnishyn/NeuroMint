@@ -164,3 +164,95 @@ export function selectCreatureHoldReaction(kind: string, holdCount: number): Hol
   const idx = Math.abs(holdCount) % order.length;
   return order[idx];
 }
+
+export type EyeExpressionStyle =
+  | 'normal'
+  | 'happy_arc'
+  | 'wink_left'
+  | 'star_glint'
+  | 'shy_avert'
+  | 'fierce_glare'
+  | 'smug_raised'
+  | 'coin_glint';
+
+export type MouthExpressionStyle =
+  | 'neutral'
+  | 'happy_open'
+  | 'sweet_smile'
+  | 'shy_wavy'
+  | 'fierce_grin'
+  | 'smirk_side'
+  | 'wow_o'
+  | 'smug_fang';
+
+export type BrowExpressionStyle =
+  | 'none'
+  | 'raised_one'
+  | 'soft_up'
+  | 'worried'
+  | 'fierce_v'
+  | 'arch_proud'
+  | 'surprised_high'
+  | 'focused';
+
+export interface FacialExpressionPreset {
+  eyeStyle: EyeExpressionStyle;
+  mouthStyle: MouthExpressionStyle;
+  browStyle: BrowExpressionStyle;
+  blushBoost: number;
+}
+
+/**
+ * Maps each of the 7 hold reactions + creature mood tone to a visually unmistakable
+ * facial expression (eyes + brows + mouth + blush) so no creature ever repeats a frozen face.
+ */
+export function getCreatureFacialExpression(
+  reaction: HoldReactionStyle | null,
+  hold: number,
+  moodTone: string = 'base'
+): FacialExpressionPreset {
+  if (!reaction || hold <= 0.2) {
+    return {
+      eyeStyle: 'normal',
+      mouthStyle: 'neutral',
+      browStyle: 'none',
+      blushBoost: 0,
+    };
+  }
+
+  if (moodTone === 'gothic_strict') {
+    switch (reaction) {
+      case 'playful':
+        return { eyeStyle: 'smug_raised', mouthStyle: 'smirk_side', browStyle: 'raised_one', blushBoost: 0.05 };
+      case 'affectionate':
+        return { eyeStyle: 'happy_arc', mouthStyle: 'sweet_smile', browStyle: 'soft_up', blushBoost: 0.28 };
+      case 'shy':
+        return { eyeStyle: 'shy_avert', mouthStyle: 'shy_wavy', browStyle: 'worried', blushBoost: 0.42 };
+      case 'acrobatic':
+        return { eyeStyle: 'fierce_glare', mouthStyle: 'fierce_grin', browStyle: 'fierce_v', blushBoost: 0 };
+      case 'sparkle':
+        return { eyeStyle: 'star_glint', mouthStyle: 'smug_fang', browStyle: 'arch_proud', blushBoost: 0.08 };
+      case 'finance_app':
+        return { eyeStyle: 'wink_left', mouthStyle: 'neutral', browStyle: 'focused', blushBoost: 0 };
+      case 'balance_react':
+        return { eyeStyle: 'coin_glint', mouthStyle: 'wow_o', browStyle: 'surprised_high', blushBoost: 0.14 };
+    }
+  }
+
+  switch (reaction) {
+    case 'playful':
+      return { eyeStyle: 'wink_left', mouthStyle: 'happy_open', browStyle: 'raised_one', blushBoost: 0.18 };
+    case 'affectionate':
+      return { eyeStyle: 'happy_arc', mouthStyle: 'sweet_smile', browStyle: 'soft_up', blushBoost: 0.36 };
+    case 'shy':
+      return { eyeStyle: 'shy_avert', mouthStyle: 'shy_wavy', browStyle: 'worried', blushBoost: 0.45 };
+    case 'acrobatic':
+      return { eyeStyle: 'fierce_glare', mouthStyle: 'fierce_grin', browStyle: 'fierce_v', blushBoost: 0.1 };
+    case 'sparkle':
+      return { eyeStyle: 'star_glint', mouthStyle: 'wow_o', browStyle: 'arch_proud', blushBoost: 0.2 };
+    case 'finance_app':
+      return { eyeStyle: 'smug_raised', mouthStyle: 'smirk_side', browStyle: 'focused', blushBoost: 0.08 };
+    case 'balance_react':
+      return { eyeStyle: 'coin_glint', mouthStyle: 'smug_fang', browStyle: 'surprised_high', blushBoost: 0.24 };
+  }
+}

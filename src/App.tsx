@@ -66,6 +66,7 @@ import {
 } from './utils/googleSheetsTemplate';
 import {
   MONOBANK_CONFIG_EVENT,
+  MONOBANK_SYNCING_EVENT,
   convertMonobankStatementWithLocalization,
   fetchMonobankStatement,
   formatMonobankAccountLabel,
@@ -1090,66 +1091,25 @@ export default function App() {
     setCreatedGoogleSheet(null);
     setGoogleSheetsBusy(true);
     try {
-      const templateTitle = pickLang(
-        lang,
-        'NeuroMint — Budget Template',
-        'NeuroMint — Шаблон таблицы операций',
-        'NeuroMint — Шаблон таблиці операцій'
-      );
-
-      // Always authenticate via Google Account Picker so the user confirms which Google account to save to
-      try {
-        let email = googleAuth.email;
-        if (!getCachedSheetsToken()) {
-          const signed = await signInForGoogleSheets();
-          if (signed.redirected) {
-            return;
-          }
-          email = signed.email;
-          setGoogleAuth({ signedIn: true, email, hasToken: true });
-        }
-        const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
-        setCreatedGoogleSheet(created);
-        showToast(
-          pickLang(
-            lang,
-            'Ready on Google Drive — tap Open',
-            'Готовый шаблон с примерами создан на Google Диске — нажмите «Открыть»',
-            'Готовий шаблон із прикладами створено на Google Диску — натисніть «Відкрити»'
-          )
-        );
-      } catch (oauthErr) {
-        const code = (oauthErr as { code?: string })?.code || '';
-        if (
-          code === 'auth/unauthorized-domain' ||
-          code === 'auth/operation-not-supported-in-this-environment'
-        ) {
-          // Last-resort web fallback only if domain is unauthorized: download populated .xlsx + Drive link
-          const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
-          const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
-          handleDownloadBinary(
-            new Uint8Array(buffer),
-            fileName,
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            pickLang(
-              lang,
-              'Ready template downloaded (.xlsx) — upload it to Google Drive',
-              'Готовый шаблон с примерами скачан (.xlsx) — загрузите его на Google Диск',
-              'Готовий шаблон із прикладами завантажено (.xlsx) — додайте його на Google Диск'
-            )
-          );
-          setCreatedGoogleSheet({
-            spreadsheetId: 'local-xlsx-template',
-            spreadsheetUrl: 'https://drive.google.com/drive/my-drive',
-            title: templateTitle,
-            savedToDrive: false,
-            deliveryMode: 'local_xlsx_download',
-            fileName,
-          });
+      let email = googleAuth.email;
+      if (!getCachedSheetsToken()) {
+        const signed = await signInForGoogleSheets();
+        if (signed.redirected) {
           return;
         }
-        throw oauthErr;
+        email = signed.email;
+        setGoogleAuth({ signedIn: true, email, hasToken: true });
       }
+      const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
+      setCreatedGoogleSheet(created);
+      showToast(
+        pickLang(
+          lang,
+          'Saved to Google Drive — tap Open',
+          'Сохранено на Google Диск — нажмите «Открыть»',
+          'Збережено на Google Диск — натисніть «Відкрити»'
+        )
+      );
     } catch (err) {
       const code = (err as { code?: string; message?: string })?.code || '';
       const msg = (err as { message?: string })?.message || '';
@@ -1176,9 +1136,9 @@ export default function App() {
         showToast(
           pickLang(
             lang,
-            'Could not save template to Google Drive — please try again',
-            'Не удалось сохранить таблицу на Google Диск — попробуйте ещё раз',
-            'Не вдалося зберегти таблицю на Google Диск — спробуйте ще раз'
+            'Could not connect Google Drive — allow popups and try again',
+            'Не удалось открыть вход в Google Диск — разрешите всплывающие окна и повторите',
+            'Не вдалося відкрити вхід у Google Диск — дозвольте спливаючі вікна і повторіть'
           )
         );
       }
@@ -1299,6 +1259,12 @@ export default function App() {
       if (!account || !cfg.token) return;
 
       monoAutoSyncBusyRef.current = true;
+      const cardLabel = formatMonobankAccountLabel(account, langRef.current);
+      window.dispatchEvent(
+        new CustomEvent(MONOBANK_SYNCING_EVENT, {
+          detail: { syncing: true, cardLabel },
+        })
+      );
       try {
         const items = await fetchMonobankStatement(cfg.token, account.id, cfg.syncDays);
         if (disposed) return;
@@ -1311,7 +1277,6 @@ export default function App() {
         );
         if (disposed) return;
         const { addedCount } = handleMergeBankTransactions(txs);
-        const cardLabel = formatMonobankAccountLabel(account, langRef.current);
         const syncStatus =
           addedCount > 0 ? 'loaded' : txs.length > 0 ? 'up_to_date' : 'empty';
 
@@ -1348,6 +1313,11 @@ export default function App() {
         // Silent retry on next scheduled tick (e.g. offline or temporary 429)
       } finally {
         monoAutoSyncBusyRef.current = false;
+        window.dispatchEvent(
+          new CustomEvent(MONOBANK_SYNCING_EVENT, {
+            detail: { syncing: false },
+          })
+        );
       }
     };
 

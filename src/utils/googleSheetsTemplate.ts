@@ -118,10 +118,13 @@ function loadGoogleIdentityServices(): Promise<boolean> {
 async function requestTokenViaGis(): Promise<{ email: string | null; accessToken: string } | null> {
   const clientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId;
   if (!clientId) return null;
-  const loaded = await loadGoogleIdentityServices();
-  if (!loaded) return null;
-  const oauth2 = (window as unknown as GisGlobal).google?.accounts?.oauth2;
-  if (!oauth2?.initTokenClient) return null;
+  let oauth2 = (window as unknown as GisGlobal).google?.accounts?.oauth2;
+  if (!oauth2?.initTokenClient) {
+    const loaded = await loadGoogleIdentityServices();
+    if (!loaded) return null;
+    oauth2 = (window as unknown as GisGlobal).google?.accounts?.oauth2;
+    if (!oauth2?.initTokenClient) return null;
+  }
 
   return new Promise<{ email: string | null; accessToken: string } | null>((resolve, reject) => {
     let settled = false;
@@ -142,7 +145,16 @@ async function requestTokenViaGis(): Promise<{ email: string | null; accessToken
           window.clearTimeout(timeoutId);
           if (resp?.access_token) {
             cachedAccessToken = resp.access_token;
-            resolve({ email: null, accessToken: resp.access_token });
+            void fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+              headers: { Authorization: `Bearer ${resp.access_token}` },
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((info: { email?: string } | null) => {
+                resolve({ email: info?.email || null, accessToken: resp.access_token! });
+              })
+              .catch(() => {
+                resolve({ email: null, accessToken: resp.access_token! });
+              });
           } else if (resp?.error === 'access_denied') {
             reject(Object.assign(new Error('POPUP_CLOSED'), { code: 'auth/popup-closed-by-user' }));
           } else {
@@ -174,6 +186,8 @@ async function requestTokenViaGis(): Promise<{ email: string | null; accessToken
 export function initGoogleSheetsAuth(
   onAuthChange: (state: { signedIn: boolean; email: string | null; hasToken: boolean }) => void
 ): () => void {
+  // Preload Google Identity Services script eagerly so OAuth popup preserves user gesture if needed
+  void loadGoogleIdentityServices();
   try {
     const auth = ensureFirebaseAuth();
     return onAuthStateChanged(auth, (user: User | null) => {
@@ -359,8 +373,7 @@ export interface CreatedGoogleSheetResult {
   spreadsheetUrl: string;
   title: string;
   savedToDrive: boolean;
-  /** How the populated template was delivered so UI shows accurate instructions */
-  deliveryMode?: 'drive_direct' | 'local_xlsx_download';
+  deliveryMode?: 'drive_direct';
   fileName?: string;
 }
 

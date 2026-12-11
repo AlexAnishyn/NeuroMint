@@ -1,4 +1,4 @@
-import type { HoldReactionStyle, TurnTransform } from './turnMath';
+import { getCreatureFacialExpression, type HoldReactionStyle, type TurnTransform } from './turnMath';
 
 /**
  * Artistic coral lagoon underwater scene with layered depth, volumetric light rays,
@@ -226,14 +226,15 @@ function drawMarineEye(
   ly: number,
   blink: number,
   reaction: HoldReactionStyle | null,
-  hold: number
+  hold: number,
+  eyeSide?: -1 | 1
 ): void {
+  const side: -1 | 1 = eyeSide ?? (x < 0 ? -1 : 1);
+  const expr = getCreatureFacialExpression(reaction, hold, 'glass');
   ctx.save();
   ctx.translate(x, y);
-  const happy = hold > 0.3 && (reaction === 'affectionate' || reaction === 'playful');
-  const shy = hold > 0.3 && reaction === 'shy';
 
-  if (happy) {
+  if (expr.eyeStyle === 'happy_arc') {
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = Math.max(2, r * 0.36);
     ctx.lineCap = 'round';
@@ -244,7 +245,19 @@ function drawMarineEye(
     return;
   }
 
-  if (blink > 0.62) {
+  if (expr.eyeStyle === 'wink_left' && side < 0) {
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = Math.max(2, r * 0.34);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.76, r * 0.08);
+    ctx.quadraticCurveTo(0, -r * 0.42, r * 0.76, r * 0.08);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (blink > 0.62 && hold <= 0.2) {
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = Math.max(1.8, r * 0.3);
     ctx.lineCap = 'round';
@@ -255,7 +268,15 @@ function drawMarineEye(
     return;
   }
 
-  const eyeScaleY = shy ? 0.8 : 1.08;
+  const eyeScaleY =
+    expr.eyeStyle === 'shy_avert'
+      ? 0.84
+      : expr.eyeStyle === 'coin_glint' || expr.eyeStyle === 'star_glint'
+        ? 1.2
+        : 1.08;
+  const lookX = expr.eyeStyle === 'shy_avert' ? r * 0.34 : lx * 0.28;
+  const lookY = expr.eyeStyle === 'shy_avert' ? r * 0.22 : ly * 0.25;
+
   // Soft shadow ring
   ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
   ctx.beginPath();
@@ -273,36 +294,65 @@ function drawMarineEye(
   ctx.fill();
 
   // Iris
-  const ir = ctx.createRadialGradient(lx * 0.3, ly * 0.3 + r * 0.22, r * 0.1, lx * 0.3, ly * 0.3, r * 0.68);
+  const ir = ctx.createRadialGradient(lookX, lookY + r * 0.22, r * 0.1, lookX, lookY, r * 0.68);
   ir.addColorStop(0, '#ffffff');
   ir.addColorStop(0.28, iris);
   ir.addColorStop(1, '#090d16');
   ctx.fillStyle = ir;
   ctx.beginPath();
-  ctx.arc(lx * 0.28, ly * 0.25, r * 0.65, 0, Math.PI * 2);
+  ctx.arc(lookX, lookY, r * 0.65, 0, Math.PI * 2);
   ctx.fill();
 
   // Pupil
   ctx.fillStyle = '#050811';
   ctx.beginPath();
-  ctx.arc(lx * 0.34, ly * 0.28, r * 0.35, 0, Math.PI * 2);
+  ctx.arc(lookX * 1.08, lookY * 1.05, r * 0.35, 0, Math.PI * 2);
   ctx.fill();
 
-  // Dual Pixar catchlights
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(lx * 0.15 - r * 0.28, ly * 0.12 - r * 0.32, r * 0.24, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(lx * 0.15 + r * 0.24, ly * 0.12 + r * 0.24, r * 0.11, 0, Math.PI * 2);
-  ctx.fill();
+  // Expression-specific catchlights
+  if (expr.eyeStyle === 'star_glint') {
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const sr = i % 2 === 0 ? r * 0.52 : r * 0.18;
+      const sx = lookX + Math.cos(a) * sr;
+      const sy = lookY + Math.sin(a) * sr;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fill();
+  } else if (expr.eyeStyle === 'coin_glint') {
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = Math.max(1.2, r * 0.22);
+    ctx.beginPath();
+    ctx.arc(lookX, lookY, r * 0.44, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(lookX * 0.55 - r * 0.28, lookY * 0.5 - r * 0.32, r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(lookX * 0.55 + r * 0.24, lookY * 0.5 + r * 0.24, r * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // Upper lash curve
+  // Upper lash / expressive brow curve
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = Math.max(1.4, r * 0.24);
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(0, 0, r * 1.02, Math.PI * 1.12, Math.PI * 1.88);
+  if (expr.eyeStyle === 'fierce_glare') {
+    ctx.moveTo(-r * 0.95, side < 0 ? -r * 1.25 : -r * 0.55);
+    ctx.lineTo(r * 0.95, side < 0 ? -r * 0.55 : -r * 1.25);
+  } else if (expr.eyeStyle === 'smug_raised') {
+    ctx.moveTo(-r * 0.95, side < 0 ? -r * 1.38 : -r * 0.82);
+    ctx.quadraticCurveTo(0, side < 0 ? -r * 1.65 : -r * 0.82, r * 0.95, -r * 0.95);
+  } else {
+    ctx.arc(0, 0, r * 1.02, Math.PI * 1.12, Math.PI * 1.88);
+  }
   ctx.stroke();
   ctx.restore();
 }
@@ -1003,20 +1053,44 @@ export function drawArtisticSeaMermaid(
   // Eyes (smoothly transition between 3/4 and front-facing)
   const rightEyeX = headX + 3.8 * profile + 3.4 * front;
   const leftEyeX = headX - 2.4 * profile - 3.4 * front;
-  drawMarineEye(ctx, leftEyeX, headY - 0.4, 2.8 + front * 0.4, '#0891b2', lx, ly, blink, reaction, hold);
-  drawMarineEye(ctx, rightEyeX, headY - 0.4, 3.2, '#0891b2', lx, ly, blink, reaction, hold);
+  drawMarineEye(ctx, leftEyeX, headY - 0.4, 2.8 + front * 0.4, '#0891b2', lx, ly, blink, reaction, hold, -1);
+  drawMarineEye(ctx, rightEyeX, headY - 0.4, 3.2, '#0891b2', lx, ly, blink, reaction, hold, 1);
 
-  // Rosy cheeks & gentle smile
-  drawMarineBlush(ctx, rightEyeX - 0.8, headY + 3.2, 2.6, 1.5, hold > 0.3 && (reaction === 'shy' || reaction === 'affectionate') ? 0.85 : 0.52);
-  drawMarineBlush(ctx, leftEyeX + 0.5, headY + 3.2, 2.2, 1.3, 0.42);
+  // Rosy cheeks & expressive mermaid mouth
+  const merExpr = getCreatureFacialExpression(reaction, hold, 'glass');
+  drawMarineBlush(ctx, rightEyeX - 0.8, headY + 3.2, 2.6, 1.5, Math.min(0.9, 0.5 + merExpr.blushBoost));
+  drawMarineBlush(ctx, leftEyeX + 0.5, headY + 3.2, 2.2, 1.3, Math.min(0.85, 0.42 + merExpr.blushBoost));
   ctx.strokeStyle = '#be123c';
   ctx.lineWidth = 1.4;
   ctx.lineCap = 'round';
-  ctx.beginPath();
   const smX = headX + 1.5 * profile;
-  ctx.moveTo(smX - 2.3, headY + 4.3);
-  ctx.quadraticCurveTo(smX, headY + 6.1, smX + 2.4, headY + 4.1);
-  ctx.stroke();
+  ctx.beginPath();
+  if (merExpr.mouthStyle === 'wow_o') {
+    ctx.fillStyle = '#fb7185';
+    ctx.ellipse(smX, headY + 4.8, 1.7, 2.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (merExpr.mouthStyle === 'happy_open' || merExpr.mouthStyle === 'fierce_grin') {
+    ctx.fillStyle = '#fb7185';
+    ctx.moveTo(smX - 2.6, headY + 4.0);
+    ctx.quadraticCurveTo(smX, headY + 7.2, smX + 2.6, headY + 4.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (merExpr.mouthStyle === 'shy_wavy') {
+    ctx.moveTo(smX - 2.1, headY + 4.8);
+    ctx.quadraticCurveTo(smX - 0.9, headY + 3.8, smX, headY + 4.8);
+    ctx.quadraticCurveTo(smX + 0.9, headY + 5.7, smX + 2.1, headY + 4.5);
+    ctx.stroke();
+  } else if (merExpr.mouthStyle === 'smirk_side') {
+    ctx.moveTo(smX - 2.2, headY + 4.8);
+    ctx.quadraticCurveTo(smX + 0.6, headY + 5.3, smX + 2.7, headY + 3.6);
+    ctx.stroke();
+  } else {
+    ctx.moveTo(smX - 2.3, headY + 4.3);
+    ctx.quadraticCurveTo(smX, headY + 6.1, smX + 2.4, headY + 4.1);
+    ctx.stroke();
+  }
 
   // 6. Sculpted front hair bangs with sheen + pearl starfish accessory
   const frontHair = ctx.createLinearGradient(headX - 8, headY - 12, headX + 10, headY - 2);

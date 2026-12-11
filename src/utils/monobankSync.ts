@@ -16,6 +16,7 @@ export const MONOBANK_RATE_LIMIT_MS = 62_000;
 export const MONOBANK_AUTOSYNC_CARD_INTERVAL_MS = 3 * 60_000;
 export const STORAGE_KEY_MONOBANK = 'my_budget_monobank_v1';
 export const MONOBANK_CONFIG_EVENT = 'neuromint:monobank-config-changed';
+export const MONOBANK_SYNCING_EVENT = 'neuromint:monobank-syncing-changed';
 
 export interface MonobankAccount {
   id: string;
@@ -451,6 +452,12 @@ export function pickNextAccountForAutoSync(
   if (!config || !config.connected || !config.autoSync) {
     return { account: null, waitMs: 0 };
   }
+  const hasCompletedInitialSync =
+    Boolean(config.lastSyncedAt) ||
+    Object.values(config.cardLastSynced || {}).some((ts) => Number(ts) > 0);
+  if (!hasCompletedInitialSync) {
+    return { account: null, waitMs: 0 };
+  }
   const token = sanitizeMonobankToken(config.token || '');
   if (!isValidMonobankTokenFormat(token)) {
     return { account: null, waitMs: 0 };
@@ -746,9 +753,37 @@ export function summarizeMonobankSyncResult(
     | 'lastSyncedPeriodDays'
     | 'lastSyncError'
     | 'syncDays'
-  >,
-  lang: LangCode
+  > & {
+    selectedAccountIds?: string[];
+  },
+  lang: LangCode,
+  options?: {
+    isSyncing?: boolean;
+    syncingCardLabel?: string;
+  }
 ): MonobankSyncSummary {
+  const selectedCount = Array.isArray(config.selectedAccountIds) ? config.selectedAccountIds.length : 0;
+  const activePeriodDays = config.syncDays || config.lastSyncedPeriodDays || 14;
+
+  if (options?.isSyncing) {
+    const syncingCardPrefix = options.syncingCardLabel ? `${options.syncingCardLabel} · ` : '';
+    return {
+      tone: 'info',
+      headline: pickLang(
+        lang,
+        'Loading operations from Monobank...',
+        'Загрузка операций из Monobank...',
+        'Завантаження операцій з Monobank...'
+      ),
+      detail: pickLang(
+        lang,
+        `${syncingCardPrefix}period: ${activePeriodDays}d — updating live`,
+        `${syncingCardPrefix}период: ${activePeriodDays} дн. — обновляется в реальном времени`,
+        `${syncingCardPrefix}період: ${activePeriodDays} дн. — оновлюється в реальному часі`
+      ),
+    };
+  }
+
   const days = config.lastSyncedPeriodDays || config.syncDays || 14;
   const added = typeof config.lastSyncedAdded === 'number' ? config.lastSyncedAdded : 0;
   const total = typeof config.lastSyncedTotal === 'number' ? config.lastSyncedTotal : added;
@@ -775,9 +810,9 @@ export function summarizeMonobankSyncResult(
         config.lastSyncError ||
         pickLang(
           lang,
-          'Tap "Sync now" once the 60s limit clears to pull operations.',
-          'Нажмите «Синхронизировать сейчас», чтобы повторить загрузку выписки.',
-          'Натисніть «Синхронізувати зараз», щоб повторити завантаження виписки.'
+          'Tap "Load operations" once the 60s limit clears to pull operations.',
+          'Нажмите «Загрузить операции», чтобы повторить загрузку выписки.',
+          'Натисніть «Завантажити операції», щоб повторити завантаження виписки.'
         ),
     };
   }
@@ -844,19 +879,29 @@ export function summarizeMonobankSyncResult(
     };
   }
 
+  const selectionSummary =
+    selectedCount > 0
+      ? pickLang(
+          lang,
+          `Selected cards: ${selectedCount} · period: ${activePeriodDays}d. Tap "Load operations" below.`,
+          `Выбрано карт: ${selectedCount} · период: ${activePeriodDays} дн. Нажмите «Загрузить операции» ниже.`,
+          `Обрано карток: ${selectedCount} · період: ${activePeriodDays} дн. Натисніть «Завантажити операції» нижче.`
+        )
+      : pickLang(
+          lang,
+          `Choose cards and period (${activePeriodDays}d), then tap "Load operations" below.`,
+          `Выберите карты и период (${activePeriodDays} дн.), затем нажмите «Загрузить операции» ниже.`,
+          `Оберіть картки та період (${activePeriodDays} дн.), потім натисніть «Завантажити операції» нижче.`
+        );
+
   return {
     tone: 'info',
     headline: pickLang(
       lang,
-      'Cards connected — ready to pull operations',
-      'Карты подключены — готово к загрузке операций',
-      'Картки підключено — готово до завантаження операцій'
+      'Key connected — choose cards and period',
+      'Ключ подключён — выберите карты и период',
+      'Ключ підключено — оберіть картки та період'
     ),
-    detail: pickLang(
-      lang,
-      'Tap "Sync now" below to import your recent card transactions.',
-      'Нажмите «Синхронизировать сейчас», чтобы загрузить операции по выбранным картам.',
-      'Натисніть «Синхронізувати зараз», щоб завантажити операції за обраними картками.'
-    ),
+    detail: selectionSummary,
   };
 }

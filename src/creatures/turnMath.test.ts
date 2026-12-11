@@ -7,6 +7,7 @@ import {
 } from './creaturePersonalities';
 import {
   computeTurnTransform,
+  getCreatureFacialExpression,
   selectCreatureHoldReaction,
   updateSmoothTurnYaw,
   type HoldReactionStyle,
@@ -144,4 +145,37 @@ test('every creature across all 6 styles has individualized non-generic reaction
   assert.equal(getCreatureMoodTone('gothic_moth', 'gothic'), 'gothic_strict');
   assert.equal(getCreatureMoodTone('gothic_black_cat', 'gothic'), 'gothic_strict');
   assert.equal(getCreatureMoodTone('gothic_skeleton_pup', 'gothic'), 'gothic_contrast');
+});
+
+test('getCreatureFacialExpression returns distinct eyes, brows, and mouths across all 7 hold reactions for both gothic_strict and standard creatures', () => {
+  const reactions: HoldReactionStyle[] = [
+    'playful',
+    'affectionate',
+    'shy',
+    'acrobatic',
+    'sparkle',
+    'finance_app',
+    'balance_react',
+  ];
+
+  for (const tone of ['gothic_strict', 'base'] as const) {
+    const eyes = new Set<string>();
+    const brows = new Set<string>();
+    const signatures = new Set<string>();
+
+    for (const reaction of reactions) {
+      const expr = getCreatureFacialExpression(reaction, 1, tone);
+      eyes.add(expr.eyeStyle);
+      brows.add(expr.browStyle);
+      signatures.add(`${expr.eyeStyle}|${expr.mouthStyle}|${expr.browStyle}`);
+    }
+
+    assert.equal(eyes.size, 7, `expected 7 unique eye styles for ${tone}, got ${[...eyes].join(', ')}`);
+    assert.equal(brows.size, 7, `expected 7 unique brow styles for ${tone}, got ${[...brows].join(', ')}`);
+    assert.equal(signatures.size, 7, `expected 7 unique expression signatures for ${tone}`);
+
+    // Resting state (hold = 0) should return neutral/default baseline
+    const rest = getCreatureFacialExpression('playful', 0, tone);
+    assert.equal(rest.mouthStyle, 'neutral');
+  }
 });

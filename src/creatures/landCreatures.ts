@@ -1,9 +1,78 @@
 import type { CreatureMoodTone } from './creaturePersonalities';
-import type { HoldReactionStyle, TurnTransform } from './turnMath';
+import {
+  getCreatureFacialExpression,
+  type BrowExpressionStyle,
+  type HoldReactionStyle,
+  type TurnTransform,
+} from './turnMath';
 
 export interface LandCreatureSpecLike {
   kind: string;
   wingStyle: 'bat' | 'feather' | 'jet' | 'pixie' | 'origami' | 'moth' | null;
+}
+
+function drawFourPointStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, outerR: number, color: string): void {
+  const innerR = outerR * 0.36;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const px = cx + Math.cos(a) * r;
+    const py = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawExpressiveBrow(
+  ctx: CanvasRenderingContext2D,
+  rad: number,
+  side: -1 | 1,
+  browStyle: BrowExpressionStyle,
+  isGothic: boolean
+): void {
+  if (browStyle === 'none') return;
+  ctx.save();
+  ctx.strokeStyle = isGothic ? '#1e1b4b' : '#0f172a';
+  ctx.lineWidth = Math.max(1.5, rad * 0.25);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  if (browStyle === 'raised_one') {
+    if (side < 0) {
+      ctx.moveTo(-rad * 0.9, -rad * 1.48);
+      ctx.quadraticCurveTo(0, -rad * 1.9, rad * 0.9, -rad * 1.38);
+    } else {
+      ctx.moveTo(-rad * 0.85, -rad * 1.05);
+      ctx.lineTo(rad * 0.85, -rad * 1.05);
+    }
+  } else if (browStyle === 'soft_up') {
+    ctx.moveTo(-rad * 0.8, -rad * 1.3);
+    ctx.quadraticCurveTo(0, -rad * 1.62, rad * 0.8, -rad * 1.3);
+  } else if (browStyle === 'worried') {
+    const innerUp = side < 0 ? -rad * 1.55 : -rad * 1.08;
+    const outerDown = side < 0 ? -rad * 1.08 : -rad * 1.55;
+    ctx.moveTo(-rad * 0.85, outerDown);
+    ctx.quadraticCurveTo(0, -rad * 1.38, rad * 0.85, innerUp);
+  } else if (browStyle === 'fierce_v') {
+    const outerY = -rad * 1.48;
+    const innerY = -rad * 0.72;
+    ctx.moveTo(-rad * 0.95, side < 0 ? outerY : innerY);
+    ctx.lineTo(rad * 0.95, side < 0 ? innerY : outerY);
+  } else if (browStyle === 'arch_proud') {
+    ctx.moveTo(-rad * 0.85, -rad * 1.28);
+    ctx.quadraticCurveTo(0, -rad * 1.82, rad * 0.85, -rad * 1.32);
+  } else if (browStyle === 'surprised_high') {
+    ctx.moveTo(-rad * 0.85, -rad * 1.55);
+    ctx.quadraticCurveTo(0, -rad * 2.02, rad * 0.85, -rad * 1.55);
+  } else if (browStyle === 'focused') {
+    ctx.moveTo(-rad * 0.95, -rad * 1.06);
+    ctx.lineTo(rad * 0.95, -rad * 1.06);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 function nmEye(
@@ -18,105 +87,166 @@ function nmEye(
   slit: boolean,
   reaction: HoldReactionStyle | null,
   hold: number,
-  moodTone: CreatureMoodTone = 'base'
+  moodTone: CreatureMoodTone = 'base',
+  eyeSide?: -1 | 1
 ): void {
   const rad = r * 1.18;
+  const side: -1 | 1 = eyeSide ?? (x < 0 ? -1 : 1);
+  const expr = getCreatureFacialExpression(reaction, hold, moodTone);
+  const isStrictGothic = moodTone === 'gothic_strict';
   ctx.save();
   ctx.translate(x, y);
-  const isStrictGothic = moodTone === 'gothic_strict';
-  const isGothicContrast = moodTone === 'gothic_contrast';
-  const isMinimal = moodTone === 'minimal';
-  const happyArc =
-    !isStrictGothic &&
-    !isMinimal &&
-    !(isGothicContrast && (reaction === 'shy' || reaction === 'sparkle' || reaction === 'acrobatic')) &&
-    hold > 0.35 &&
-    (reaction === 'affectionate' || reaction === 'playful');
-  if (happyArc) {
-    ctx.strokeStyle = '#0f172a';
+
+  if (expr.eyeStyle === 'happy_arc') {
+    ctx.strokeStyle = isStrictGothic ? '#4c0519' : '#0f172a';
     ctx.lineWidth = Math.max(2.1, rad * 0.34);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, rad * 0.22, rad * 0.72, Math.PI + 0.22, -0.22);
+    ctx.arc(0, rad * 0.24, rad * 0.74, Math.PI + 0.2, -0.2);
     ctx.stroke();
-  } else if (blink > 0.62) {
+    drawExpressiveBrow(ctx, rad, side, expr.browStyle, isStrictGothic);
+    ctx.restore();
+    return;
+  }
+
+  if (expr.eyeStyle === 'wink_left' && side < 0) {
+    // Crisp playful / sly wink on the left eye while the right eye remains open & sharp!
+    ctx.strokeStyle = isStrictGothic ? '#3b0718' : '#0f172a';
+    ctx.lineWidth = Math.max(2.1, rad * 0.34);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-rad * 0.78, rad * 0.08);
+    ctx.quadraticCurveTo(0, -rad * 0.42, rad * 0.78, rad * 0.08);
+    ctx.stroke();
+    drawExpressiveBrow(ctx, rad, side, expr.browStyle, isStrictGothic);
+    ctx.restore();
+    return;
+  }
+
+  if (blink > 0.62 && hold <= 0.2) {
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = Math.max(2.0, rad * 0.3);
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(0, 0, rad * 0.74, 0.16, Math.PI - 0.16);
     ctx.stroke();
-  } else {
-    const sc = ctx.createRadialGradient(-rad * 0.2, -rad * 0.3, rad * 0.1, 0, 0, rad * 1.15);
-    sc.addColorStop(0, '#ffffff');
-    sc.addColorStop(0.84, '#f8fafc');
-    sc.addColorStop(1, '#cbd5e1');
-    ctx.fillStyle = sc;
+    ctx.restore();
+    return;
+  }
+
+  const eyeScaleY =
+    expr.eyeStyle === 'coin_glint' || expr.eyeStyle === 'star_glint'
+      ? 1.24
+      : expr.eyeStyle === 'shy_avert'
+        ? 0.94
+        : 1.12;
+  const lookX = expr.eyeStyle === 'shy_avert' ? rad * 0.38 : lx * 0.35;
+  const lookY = expr.eyeStyle === 'shy_avert' ? rad * 0.26 : ly * 0.35;
+
+  const sc = ctx.createRadialGradient(-rad * 0.2, -rad * 0.3, rad * 0.1, 0, 0, rad * 1.15);
+  sc.addColorStop(0, '#ffffff');
+  sc.addColorStop(0.84, '#f8fafc');
+  sc.addColorStop(1, '#cbd5e1');
+  ctx.fillStyle = sc;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rad, rad * eyeScaleY, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (slit) {
+    ctx.fillStyle = iris;
     ctx.beginPath();
-    ctx.ellipse(0, 0, rad, rad * 1.12, 0, 0, Math.PI * 2);
+    ctx.ellipse(lookX * 0.85, lookY * 0.85, rad * 0.62, rad * 0.72, 0, 0, Math.PI * 2);
     ctx.fill();
-    if (slit) {
-      ctx.fillStyle = iris;
-      ctx.beginPath();
-      ctx.ellipse(lx * 0.3, ly * 0.3, rad * 0.62, rad * 0.72, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#090d16';
-      ctx.beginPath();
-      ctx.ellipse(lx * 0.34, ly * 0.34, rad * 0.2, rad * 0.56, 0, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      const ig = ctx.createRadialGradient(lx * 0.4, ly * 0.4 + rad * 0.2, rad * 0.08, lx * 0.4, ly * 0.4, rad * 0.66);
-      ig.addColorStop(0, '#ffffff');
-      ig.addColorStop(0.32, iris);
-      ig.addColorStop(1, '#090d16');
-      ctx.fillStyle = ig;
-      ctx.beginPath();
-      ctx.arc(lx * 0.35, ly * 0.35, rad * 0.64, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#050811';
-      ctx.beginPath();
-      ctx.arc(lx * 0.4, ly * 0.38, rad * 0.34, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.ellipse(
+      lookX * 0.9,
+      lookY * 0.9,
+      expr.eyeStyle === 'fierce_glare' ? rad * 0.15 : rad * 0.22,
+      rad * 0.58,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  } else {
+    const irisRadius = expr.eyeStyle === 'coin_glint' || expr.eyeStyle === 'star_glint' ? rad * 0.7 : rad * 0.64;
+    const ig = ctx.createRadialGradient(lookX, lookY + rad * 0.2, rad * 0.08, lookX, lookY, irisRadius);
+    ig.addColorStop(0, '#ffffff');
+    ig.addColorStop(0.32, iris);
+    ig.addColorStop(1, '#090d16');
+    ctx.fillStyle = ig;
+    ctx.beginPath();
+    ctx.arc(lookX, lookY, irisRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#050811';
+    ctx.beginPath();
+    ctx.arc(lookX * 1.05, lookY * 1.05, expr.eyeStyle === 'fierce_glare' ? rad * 0.26 : rad * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Expression-specific eye glints!
+  if (expr.eyeStyle === 'star_glint') {
+    drawFourPointStar(ctx, lookX - rad * 0.08, lookY - rad * 0.08, rad * 0.52, '#fef08a');
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(lx * 0.2 - rad * 0.28, ly * 0.15 - rad * 0.34, rad * 0.24, 0, Math.PI * 2);
+    ctx.arc(lookX + rad * 0.26, lookY + rad * 0.24, rad * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (expr.eyeStyle === 'coin_glint') {
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = Math.max(1.25, rad * 0.2);
+    ctx.beginPath();
+    ctx.arc(lookX, lookY, rad * 0.44, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(lookX - rad * 0.24, lookY - rad * 0.28, rad * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(lookX * 0.6 - rad * 0.28, lookY * 0.5 - rad * 0.34, rad * 0.24, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(lx * 0.2 + rad * 0.22, ly * 0.15 + rad * 0.24, rad * 0.11, 0, Math.PI * 2);
+    ctx.arc(lookX * 0.6 + rad * 0.22, lookY * 0.5 + rad * 0.24, rad * 0.11, 0, Math.PI * 2);
     ctx.fill();
-
-    // Wednesday-style stern / deadpan half-lidded gaze for Gothic (and composed focus for Minimal)
-    if (isStrictGothic && (hold > 0.22 || reaction)) {
-      const lidDrop = hold > 0.3 ? rad * 0.42 : rad * 0.2;
-      const tilt = x < 0 ? 0.16 : -0.16;
-      ctx.save();
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rad * 1.03, rad * 1.15, 0, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.rotate(reaction === 'shy' ? 0 : tilt);
-      ctx.fillStyle = '#120714';
-      ctx.beginPath();
-      ctx.rect(-rad * 1.25, -rad * 1.4, rad * 2.5, rad * 1.05 + lidDrop);
-      ctx.fill();
-      ctx.strokeStyle = '#d4af37';
-      ctx.lineWidth = Math.max(1.05, rad * 0.16);
-      ctx.beginPath();
-      ctx.moveTo(-rad * 1.15, -rad * 0.35 + lidDrop);
-      ctx.lineTo(rad * 1.15, -rad * 0.35 + lidDrop);
-      ctx.stroke();
-      ctx.restore();
-    } else if (isMinimal && hold > 0.3) {
-      // Crisp calm composed brow line
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = Math.max(1.4, rad * 0.22);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-rad * 0.95, -rad * 0.85);
-      ctx.lineTo(rad * 0.95, -rad * 0.85);
-      ctx.stroke();
-    }
   }
+
+  // Expression-specific eyelids (smug half-lid on smug_raised, fierce angled lid on fierce_glare)
+  if (expr.eyeStyle === 'smug_raised') {
+    const lidDrop = side < 0 ? rad * 0.14 : rad * 0.48;
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rad * 1.03, rad * eyeScaleY * 1.03, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = isStrictGothic ? '#1a0918' : '#334155';
+    ctx.fillRect(-rad * 1.3, -rad * 1.45, rad * 2.6, rad * 0.85 + lidDrop);
+    ctx.strokeStyle = isStrictGothic ? '#d4af37' : '#0f172a';
+    ctx.lineWidth = Math.max(1.0, rad * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(-rad * 1.2, -rad * 0.6 + lidDrop);
+    ctx.lineTo(rad * 1.2, -rad * 0.6 + lidDrop);
+    ctx.stroke();
+    ctx.restore();
+  } else if (expr.eyeStyle === 'fierce_glare') {
+    const tilt = side < 0 ? 0.34 : -0.34;
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rad * 1.03, rad * eyeScaleY * 1.03, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.rotate(tilt);
+    ctx.fillStyle = isStrictGothic ? '#1a0612' : '#0f172a';
+    ctx.fillRect(-rad * 1.3, -rad * 1.5, rad * 2.6, rad * 1.02);
+    ctx.strokeStyle = isStrictGothic ? '#fbbf24' : '#0f172a';
+    ctx.lineWidth = Math.max(1.1, rad * 0.18);
+    ctx.beginPath();
+    ctx.moveTo(-rad * 1.2, -rad * 0.48);
+    ctx.lineTo(rad * 1.2, -rad * 0.48);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawExpressiveBrow(ctx, rad, side, expr.browStyle, isStrictGothic);
   ctx.restore();
 }
 
@@ -139,51 +269,78 @@ function nmCuteMouth(
   hold: number,
   moodTone: CreatureMoodTone = 'base'
 ): void {
+  const expr = getCreatureFacialExpression(reaction, hold, moodTone);
   ctx.save();
   ctx.translate(x, y);
   ctx.strokeStyle = col;
   ctx.lineWidth = 1.55;
   ctx.lineCap = 'round';
 
-  if (moodTone === 'gothic_strict') {
-    // Deadpan flat Wednesday mouth (or subtle dry side-smirk on sparkle/acrobatic)
+  if (expr.mouthStyle === 'happy_open' || expr.mouthStyle === 'fierce_grin') {
+    const isFierce = expr.mouthStyle === 'fierce_grin';
+    ctx.fillStyle = isFierce ? '#be123c' : '#fb7185';
     ctx.beginPath();
-    if (hold > 0.3 && (reaction === 'sparkle' || reaction === 'acrobatic')) {
-      ctx.moveTo(-3.4, 0.7);
-      ctx.quadraticCurveTo(0.2, 0.6, 3.6, -0.8);
-    } else if (hold > 0.3 && reaction === 'shy') {
-      ctx.moveTo(-3.2, 0.8);
-      ctx.quadraticCurveTo(0, -0.5, 3.2, 0.8);
-    } else {
-      ctx.moveTo(-3.6, 0.4);
-      ctx.lineTo(3.6, 0.4);
-    }
-    ctx.stroke();
-  } else if (moodTone === 'gothic_contrast') {
-    // Skeleton pup: deadpan straight line usually, cheeky small grin on playful/affectionate contrast
-    if (hold > 0.35 && (reaction === 'playful' || reaction === 'affectionate')) {
-      ctx.beginPath();
-      ctx.moveTo(-3.6, 0);
-      ctx.quadraticCurveTo(0, 3.2, 3.6, -0.4);
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(-3.4, 0.6);
-      ctx.lineTo(3.4, 0.6);
-      ctx.stroke();
-    }
-  } else if (moodTone === 'minimal') {
-    // Clean serene minimal arc
-    ctx.beginPath();
-    ctx.moveTo(-3.0, 0.4);
-    ctx.quadraticCurveTo(0, hold > 0.3 ? 1.8 : 1.1, 3.0, 0.4);
-    ctx.stroke();
-  } else if (hold > 0.35 && (reaction === 'playful' || reaction === 'acrobatic')) {
-    ctx.fillStyle = '#fb7185';
-    ctx.beginPath();
-    ctx.arc(0, 0, 3.3, 0, Math.PI);
+    ctx.moveTo(-4.0, -0.3);
+    ctx.quadraticCurveTo(0, isFierce ? 5.6 : 4.8, 4.0, -0.3);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+    if (isFierce) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(-2.7, -0.2);
+      ctx.lineTo(-1.8, 2.0);
+      ctx.lineTo(-0.9, -0.2);
+      ctx.moveTo(0.9, -0.2);
+      ctx.lineTo(1.8, 2.0);
+      ctx.lineTo(2.7, -0.2);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (expr.mouthStyle === 'sweet_smile') {
+    ctx.beginPath();
+    ctx.moveTo(-3.8, -0.2);
+    ctx.quadraticCurveTo(0, 3.8, 3.8, -0.2);
+    ctx.stroke();
+  } else if (expr.mouthStyle === 'shy_wavy') {
+    ctx.beginPath();
+    ctx.moveTo(-3.4, 0.8);
+    ctx.quadraticCurveTo(-1.7, -0.9, 0, 0.8);
+    ctx.quadraticCurveTo(1.7, 2.2, 3.4, 0.4);
+    ctx.stroke();
+  } else if (expr.mouthStyle === 'smirk_side') {
+    ctx.beginPath();
+    ctx.moveTo(-3.6, 0.9);
+    ctx.quadraticCurveTo(0.8, 1.4, 4.2, -1.2);
+    ctx.stroke();
+  } else if (expr.mouthStyle === 'wow_o') {
+    ctx.fillStyle = '#fb7185';
+    ctx.beginPath();
+    ctx.ellipse(0, 1.1, 2.4, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (expr.mouthStyle === 'smug_fang') {
+    ctx.beginPath();
+    ctx.moveTo(-4.2, 0.2);
+    ctx.quadraticCurveTo(0, 3.1, 4.2, -0.6);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(1.3, 0.8);
+    ctx.lineTo(2.3, 3.4);
+    ctx.lineTo(3.1, 0.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (moodTone === 'gothic_strict') {
+    ctx.beginPath();
+    ctx.moveTo(-3.6, 0.4);
+    ctx.lineTo(3.6, 0.4);
+    ctx.stroke();
+  } else if (moodTone === 'minimal') {
+    ctx.beginPath();
+    ctx.moveTo(-3.0, 0.4);
+    ctx.quadraticCurveTo(0, 1.3, 3.0, 0.4);
     ctx.stroke();
   } else {
     ctx.beginPath();
@@ -1627,19 +1784,64 @@ export function drawLandOrAirCreature(
     ctx.arc(shift - 3, -4, 8, Math.PI * 1.15, Math.PI * 1.55);
     ctx.stroke();
 
+    const botExpr = getCreatureFacialExpression(reaction, hold, 'minimal');
     const visorCol =
-      hold > 0.35 && reaction === 'affectionate'
+      botExpr.eyeStyle === 'happy_arc'
         ? '#34d399'
-        : hold > 0.35 && reaction === 'shy'
-          ? '#64748b'
-          : '#38bdf8';
+        : botExpr.eyeStyle === 'coin_glint' || botExpr.eyeStyle === 'star_glint'
+          ? '#fde047'
+          : botExpr.eyeStyle === 'fierce_glare'
+            ? '#fb7185'
+            : botExpr.eyeStyle === 'shy_avert'
+              ? '#93c5fd'
+              : '#38bdf8';
     ctx.fillStyle = visorCol;
-    if (hold > 0.35 && reaction === 'sparkle') {
-      ctx.fillRect(-8 + shift, -5, 16, 2.2);
-    } else {
+    ctx.strokeStyle = visorCol;
+    ctx.lineWidth = 2.1;
+    ctx.lineCap = 'round';
+    if (botExpr.eyeStyle === 'happy_arc') {
+      [-4.5, 4.5].forEach((ex) => {
+        ctx.beginPath();
+        ctx.arc(ex + shift, -3.2, 2.8, Math.PI + 0.2, -0.2);
+        ctx.stroke();
+      });
+    } else if (botExpr.eyeStyle === 'wink_left') {
       ctx.beginPath();
-      ctx.ellipse(-4.5 + shift, -4, 3.2, hold > 0.35 && reaction === 'shy' ? 1.8 : 4.0, 0, 0, Math.PI * 2);
-      ctx.ellipse(4.5 + shift, -4, 3.2, hold > 0.35 && reaction === 'shy' ? 1.8 : 4.0, 0, 0, Math.PI * 2);
+      ctx.moveTo(-7.2 + shift, -4);
+      ctx.quadraticCurveTo(-4.5 + shift, -6.2, -1.8 + shift, -4);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(4.5 + shift, -4, 3.0, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (botExpr.eyeStyle === 'star_glint') {
+      drawFourPointStar(ctx, -4.5 + shift, -4, 3.5, '#fde047');
+      drawFourPointStar(ctx, 4.5 + shift, -4, 3.5, '#fde047');
+    } else if (botExpr.eyeStyle === 'coin_glint') {
+      ctx.beginPath();
+      ctx.arc(-4.5 + shift, -4, 3.0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(4.5 + shift, -4, 3.0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (botExpr.eyeStyle === 'fierce_glare') {
+      ctx.beginPath();
+      ctx.moveTo(-7.5 + shift, -6.2);
+      ctx.lineTo(-2.2 + shift, -3.6);
+      ctx.lineTo(-7.5 + shift, -1.6);
+      ctx.moveTo(7.5 + shift, -6.2);
+      ctx.lineTo(2.2 + shift, -3.6);
+      ctx.lineTo(7.5 + shift, -1.6);
+      ctx.stroke();
+    } else if (botExpr.eyeStyle === 'smug_raised') {
+      ctx.fillRect(-7.5 + shift, -5.2, 5.4, 2.4);
+      ctx.beginPath();
+      ctx.ellipse(4.5 + shift, -4, 3.0, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const shyOffset = botExpr.eyeStyle === 'shy_avert' ? 1.8 : 0;
+      ctx.beginPath();
+      ctx.ellipse(-4.5 + shift + shyOffset, -4 + shyOffset * 0.5, 3.0, botExpr.eyeStyle === 'shy_avert' ? 2.0 : 4.0, 0, 0, Math.PI * 2);
+      ctx.ellipse(4.5 + shift + shyOffset, -4 + shyOffset * 0.5, 3.0, botExpr.eyeStyle === 'shy_avert' ? 2.0 : 4.0, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.fillStyle = '#22d3ee';
@@ -1857,8 +2059,16 @@ export function drawLandOrAirCreature(
       ctx.restore();
     });
 
-    // Articulated lower mandible jaw bone (opens slightly on playful/affectionate hold)
-    const jawDrop = hold > 0.3 && (reaction === 'playful' || reaction === 'affectionate') ? 3.2 : 1.0;
+    // Articulated lower mandible jaw bone (varies clearly across all 7 hold expressions!)
+    const pupExpr = getCreatureFacialExpression(reaction, hold, 'gothic_contrast');
+    const jawDrop =
+      pupExpr.mouthStyle === 'happy_open' || pupExpr.mouthStyle === 'fierce_grin'
+        ? 4.2
+        : pupExpr.mouthStyle === 'wow_o' || pupExpr.mouthStyle === 'smug_fang'
+          ? 2.8
+          : pupExpr.mouthStyle === 'shy_wavy'
+            ? 0.2
+            : 1.0;
     ctx.fillStyle = '#e2e8f0';
     ctx.strokeStyle = '#090d16';
     ctx.lineWidth = 1.2;
@@ -1910,26 +2120,52 @@ export function drawLandOrAirCreature(
     ctx.ellipse(hx + 12.8 * p + 2.2, hy + 0.6, 2.2, 2.6, 0.25, 0, Math.PI * 2);
     ctx.fill();
 
-    // Deep obsidian eye sockets + glowing spectral ice-cyan eyes
-    const drawPupSocket = (sx: number, sy: number, rx: number) => {
+    // Deep obsidian eye sockets + expressive spectral soul eyes matching all 7 reactions
+    const drawPupSocket = (sx: number, sy: number, rx: number, side: -1 | 1) => {
       ctx.fillStyle = '#090d16';
       ctx.beginPath();
       ctx.ellipse(sx, sy, rx, 3.6, -0.1, 0, Math.PI * 2);
       ctx.fill();
-      if (blink < 0.65) {
-        ctx.fillStyle = '#38bdf8';
+      if (blink >= 0.65 && hold <= 0.2) return;
+      if (pupExpr.eyeStyle === 'happy_arc' || (pupExpr.eyeStyle === 'wink_left' && side < 0)) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(sx + lx * 0.22, sy + ly * 0.18, Math.min(1.8, rx * 0.48), 0, Math.PI * 2);
+        ctx.arc(sx, sy + 0.8, rx * 0.58, Math.PI + 0.25, -0.25);
+        ctx.stroke();
+      } else if (pupExpr.eyeStyle === 'star_glint') {
+        drawFourPointStar(ctx, sx, sy, rx * 0.72, '#fde047');
+      } else if (pupExpr.eyeStyle === 'coin_glint') {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(sx, sy, rx * 0.55, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (pupExpr.eyeStyle === 'fierce_glare') {
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.moveTo(sx - rx * 0.6, sy - 1.4);
+        ctx.lineTo(sx + rx * 0.6, sy + 0.4);
+        ctx.lineTo(sx - rx * 0.4, sy + 1.8);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        const ax = pupExpr.eyeStyle === 'shy_avert' ? 1.4 : lx * 0.22;
+        const ay = pupExpr.eyeStyle === 'shy_avert' ? 1.1 : ly * 0.18;
+        ctx.fillStyle = pupExpr.eyeStyle === 'smug_raised' ? '#a5f3fc' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(sx + ax, sy + ay, Math.min(1.9, rx * 0.5), 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#e0f2fe';
         ctx.beginPath();
-        ctx.arc(sx + lx * 0.22 - 0.5, sy + ly * 0.18 - 0.5, 0.65, 0, Math.PI * 2);
+        ctx.arc(sx + ax - 0.5, sy + ay - 0.5, 0.65, 0, Math.PI * 2);
         ctx.fill();
       }
     };
-    drawPupSocket(hx + 2.6 * p - 4.2 * (1 - p), hy - 2.4, 3.6);
+    drawPupSocket(hx + 2.6 * p - 4.2 * (1 - p), hy - 2.4, 3.6, -1);
     if (turn.frontFactor > 0.45) {
-      drawPupSocket(hx + 5.2 * (1 - p) + 4.0 * turn.frontFactor, hy - 2.4, 3.0 * turn.frontFactor);
+      drawPupSocket(hx + 5.2 * (1 - p) + 4.0 * turn.frontFactor, hy - 2.4, 3.0 * turn.frontFactor, 1);
     }
     return;
   }
@@ -2160,15 +2396,28 @@ export function drawLandOrAirCreature(
     skullGrad.addColorStop(0.68, '#f1f5f9');
     skullGrad.addColorStop(1, '#94a3b8');
 
-    // Articulated lower mandible jaw
-    const jawOffset = hold > 0.3 && reaction === 'acrobatic' ? 1.8 : 0.4;
+    // Articulated lower mandible jaw (expressive jaw drop / crooked grin across reactions)
+    const skExpr = getCreatureFacialExpression(reaction, hold, 'gothic_strict');
+    const jawOffset =
+      skExpr.mouthStyle === 'fierce_grin'
+        ? 3.2
+        : skExpr.mouthStyle === 'wow_o'
+          ? 2.5
+          : skExpr.mouthStyle === 'sweet_smile' || skExpr.mouthStyle === 'smug_fang'
+            ? 1.4
+            : 0.4;
+    const jawSkew = skExpr.mouthStyle === 'smirk_side' ? 0.12 : 0;
+    ctx.save();
+    ctx.translate(sx, sy + 7.2 + jawOffset);
+    ctx.rotate(jawSkew);
     ctx.fillStyle = '#e2e8f0';
     ctx.strokeStyle = '#09040e';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.roundRect(sx - 5.4, sy + 5.0 + jawOffset, 10.8, 5.2, 2.6);
+    ctx.roundRect(-5.4, -2.2, 10.8, 5.2, 2.6);
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
 
     // Cranial vault + cheekbones + upper maxilla
     ctx.fillStyle = skullGrad;
@@ -2182,19 +2431,55 @@ export function drawLandOrAirCreature(
     ctx.fill();
     ctx.stroke();
 
-    // Deep recessed eye sockets with golden-amber glowing soul pinpoints
-    ctx.fillStyle = '#09040e';
-    ctx.beginPath();
-    ctx.ellipse(sx - 3.6, sy - 0.6, 2.9, 3.1, -0.18, 0, Math.PI * 2);
-    ctx.ellipse(sx + 3.6, sy - 0.6, 2.9, 3.1, 0.18, 0, Math.PI * 2);
-    ctx.fill();
-    if (blink < 0.65) {
-      ctx.fillStyle = hold > 0.25 ? '#fde047' : '#f59e0b';
+    // Deep recessed eye sockets with 7 distinct soul-flame expressions!
+    [-1, 1].forEach((side) => {
+      const ex = sx + side * 3.6;
+      const ey = sy - 0.6;
+      ctx.fillStyle = '#09040e';
       ctx.beginPath();
-      ctx.arc(sx - 3.6 + lx * 0.22, sy - 0.6 + ly * 0.18, 1.4, 0, Math.PI * 2);
-      ctx.arc(sx + 3.6 + lx * 0.22, sy - 0.6 + ly * 0.18, 1.4, 0, Math.PI * 2);
+      ctx.ellipse(ex, ey, 2.9, 3.1, side * 0.18, 0, Math.PI * 2);
       ctx.fill();
-    }
+      if (blink >= 0.65 && hold <= 0.2) return;
+
+      if (skExpr.eyeStyle === 'happy_arc' || (skExpr.eyeStyle === 'wink_left' && side < 0)) {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.65;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(ex, ey + 0.7, 1.8, Math.PI + 0.25, -0.25);
+        ctx.stroke();
+      } else if (skExpr.eyeStyle === 'star_glint') {
+        drawFourPointStar(ctx, ex, ey, 2.3, '#fde047');
+      } else if (skExpr.eyeStyle === 'coin_glint') {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(ex, ey, 1.7, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (skExpr.eyeStyle === 'fierce_glare') {
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.moveTo(ex - side * 2.1, ey - 1.6);
+        ctx.lineTo(ex + side * 1.9, ey + 0.3);
+        ctx.lineTo(ex - side * 1.4, ey + 1.5);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        const ax = skExpr.eyeStyle === 'shy_avert' ? 1.1 : lx * 0.22;
+        const ay = skExpr.eyeStyle === 'shy_avert' ? 0.9 : ly * 0.18;
+        ctx.fillStyle = skExpr.eyeStyle === 'smug_raised' && side > 0 ? '#38bdf8' : hold > 0.25 ? '#fde047' : '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(ex + ax, ey + ay, skExpr.eyeStyle === 'smug_raised' && side < 0 ? 1.7 : 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Expressive skeletal brow ridge
+      if (skExpr.browStyle !== 'none') {
+        ctx.save();
+        ctx.translate(ex, ey);
+        drawExpressiveBrow(ctx, 2.6, side as -1 | 1, skExpr.browStyle, true);
+        ctx.restore();
+      }
+    });
 
     // Inverted-heart nasal cavity
     ctx.fillStyle = '#09040e';
@@ -2250,19 +2535,60 @@ export function drawLandOrAirCreature(
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Pale glowing eyes (deadpan gothic gaze)
-    if (blink < 0.65) {
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.ellipse(-5.5 + shift, -6.5, 3.1, 3.6, 0, 0, Math.PI * 2);
-      ctx.ellipse(5.5 + shift, -6.5, 3.1, 3.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(-5.5 + shift + lx * 0.2, -6.8 + ly * 0.2, 1.35, 0, Math.PI * 2);
-      ctx.arc(5.5 + shift + lx * 0.2, -6.8 + ly * 0.2, 1.35, 0, Math.PI * 2);
-      ctx.fill();
+    // Expressive glowing phantom eyes across all 7 hold reactions
+    const ghostExpr = getCreatureFacialExpression(reaction, hold, 'gothic_strict');
+    if (ghostExpr.blushBoost > 0.15) {
+      nmBlush(ctx, -9.2 + shift, -2.2, 3.2, 2.0, ghostExpr.blushBoost);
+      nmBlush(ctx, 9.2 + shift, -2.2, 3.2, 2.0, ghostExpr.blushBoost);
     }
+    [-1, 1].forEach((side) => {
+      const gx = side * 5.5 + shift;
+      const gy = -6.5;
+      if (blink >= 0.65 && hold <= 0.2) return;
+      if (ghostExpr.eyeStyle === 'happy_arc' || (ghostExpr.eyeStyle === 'wink_left' && side < 0)) {
+        ctx.strokeStyle = '#1e1b4b';
+        ctx.lineWidth = 2.0;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(gx, gy + 0.8, 2.5, Math.PI + 0.2, -0.2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.ellipse(gx, gy, 3.1, ghostExpr.eyeStyle === 'coin_glint' ? 4.2 : 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (ghostExpr.eyeStyle === 'star_glint') {
+          drawFourPointStar(ctx, gx, gy, 2.4, '#fef08a');
+        } else if (ghostExpr.eyeStyle === 'coin_glint') {
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(gx, gy, 1.9, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (ghostExpr.eyeStyle === 'fierce_glare') {
+          ctx.fillStyle = '#fb7185';
+          ctx.beginPath();
+          ctx.moveTo(gx - side * 2.2, gy - 1.6);
+          ctx.lineTo(gx + side * 2.0, gy + 0.5);
+          ctx.lineTo(gx - side * 1.4, gy + 1.8);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          const ax = ghostExpr.eyeStyle === 'shy_avert' ? 1.2 : lx * 0.2;
+          const ay = ghostExpr.eyeStyle === 'shy_avert' ? 1.1 : ly * 0.2;
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(gx + ax, gy - 0.2 + ay, 1.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      if (ghostExpr.browStyle !== 'none') {
+        ctx.save();
+        ctx.translate(gx, gy);
+        drawExpressiveBrow(ctx, 2.9, side as -1 | 1, ghostExpr.browStyle, true);
+        ctx.restore();
+      }
+    });
     nmCuteMouth(ctx, shift, 0.6, '#312e81', reaction, hold, 'gothic_strict');
 
     // Swinging iron lantern held at the right side
@@ -2416,17 +2742,59 @@ export function drawLandOrAirCreature(
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Minimalist glass visor + calm glowing cyan eyes
+    // Minimalist glass visor + 7 expressive glowing cyan/gold LED eyes
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
     ctx.roundRect(-10.5 + shift * 0.7, -10.5, 21, 9.5, 4.6);
     ctx.fill();
-    if (blink < 0.65) {
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(-4.5 + shift * 0.7 + lx * 0.25, -5.8 + ly * 0.18, 2.2, 0, Math.PI * 2);
-      ctx.arc(4.5 + shift * 0.7 + lx * 0.25, -5.8 + ly * 0.18, 2.2, 0, Math.PI * 2);
-      ctx.fill();
+    const golemExpr = getCreatureFacialExpression(reaction, hold, 'minimal');
+    if (blink < 0.65 || hold > 0.2) {
+      const gxL = -4.5 + shift * 0.7;
+      const gxR = 4.5 + shift * 0.7;
+      const gy = -5.8;
+      ctx.fillStyle = golemExpr.eyeStyle === 'fierce_glare' ? '#fb7185' : golemExpr.eyeStyle === 'coin_glint' ? '#fde047' : '#38bdf8';
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      if (golemExpr.eyeStyle === 'happy_arc') {
+        [gxL, gxR].forEach((ex) => {
+          ctx.beginPath();
+          ctx.arc(ex, gy + 0.6, 2.2, Math.PI + 0.2, -0.2);
+          ctx.stroke();
+        });
+      } else if (golemExpr.eyeStyle === 'wink_left') {
+        ctx.beginPath();
+        ctx.moveTo(gxL - 2.3, gy);
+        ctx.quadraticCurveTo(gxL, gy - 1.8, gxL + 2.3, gy);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(gxR + lx * 0.2, gy + ly * 0.15, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (golemExpr.eyeStyle === 'star_glint') {
+        drawFourPointStar(ctx, gxL, gy, 2.8, '#fde047');
+        drawFourPointStar(ctx, gxR, gy, 2.8, '#fde047');
+      } else if (golemExpr.eyeStyle === 'coin_glint') {
+        ctx.beginPath();
+        ctx.arc(gxL, gy, 2.4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(gxR, gy, 2.4, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (golemExpr.eyeStyle === 'fierce_glare') {
+        ctx.beginPath();
+        ctx.moveTo(gxL - 2.2, gy - 1.6);
+        ctx.lineTo(gxL + 2.2, gy + 0.8);
+        ctx.moveTo(gxR + 2.2, gy - 1.6);
+        ctx.lineTo(gxR - 2.2, gy + 0.8);
+        ctx.stroke();
+      } else {
+        const ax = golemExpr.eyeStyle === 'shy_avert' ? 1.5 : lx * 0.25;
+        const ay = golemExpr.eyeStyle === 'shy_avert' ? 1.0 : ly * 0.18;
+        ctx.beginPath();
+        ctx.arc(gxL + ax, gy + ay, golemExpr.eyeStyle === 'smug_raised' ? 1.5 : 2.2, 0, Math.PI * 2);
+        ctx.arc(gxR + ax, gy + ay, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     // Glowing floating diamond core
     ctx.fillStyle = '#38bdf8';
@@ -2672,30 +3040,126 @@ export function drawLandOrAirCreature(
     ctx.lineTo(hx + 5.5, hy - 9.2);
     ctx.stroke();
 
-    // Piercing glowing crimson vampire eyes
-    nmEye(ctx, hx - 4.2, hy - 0.8, 3.6, '#e11d48', lx, ly, blink, false, reaction, hold, 'gothic_strict');
-    nmEye(ctx, hx + 4.2, hy - 0.8, 3.6, '#e11d48', lx, ly, blink, false, reaction, hold, 'gothic_strict');
+    // Piercing glowing crimson vampire eyes with 7 distinct aristocratic expressions!
+    const vampExpr = getCreatureFacialExpression(reaction, hold, 'gothic_strict');
+    if (vampExpr.blushBoost > 0.1) {
+      nmBlush(ctx, hx - 6.6, hy + 2.4, 3.0, 1.9, vampExpr.blushBoost);
+      nmBlush(ctx, hx + 6.6, hy + 2.4, 3.0, 1.9, vampExpr.blushBoost);
+    }
+    nmEye(ctx, hx - 4.2, hy - 0.8, 3.6, '#e11d48', lx, ly, blink, false, reaction, hold, 'gothic_strict', -1);
+    nmEye(ctx, hx + 4.2, hy - 0.8, 3.6, '#e11d48', lx, ly, blink, false, reaction, hold, 'gothic_strict', 1);
 
-    // Aristocratic smirk + sharp gleaming white fangs!
+    // 7 distinct Vampire Lord mouths & fangs matching every hold reaction!
     ctx.strokeStyle = '#3b0718';
     ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(hx - 4.0, hy + 4.8);
-    ctx.quadraticCurveTo(hx, hy + 6.0, hx + 4.2, hy + 4.4);
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#09040f';
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    ctx.moveTo(hx - 3.0, hy + 5.0);
-    ctx.lineTo(hx - 2.0, hy + 8.4);
-    ctx.lineTo(hx - 1.1, hy + 5.2);
-    ctx.moveTo(hx + 1.1, hy + 5.2);
-    ctx.lineTo(hx + 2.0, hy + 8.4);
-    ctx.lineTo(hx + 3.0, hy + 5.0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    ctx.lineCap = 'round';
+    if (vampExpr.mouthStyle === 'fierce_grin') {
+      // Dramatic open vampire laugh/hiss with crimson mouth & 4 gleaming fangs!
+      ctx.fillStyle = '#881337';
+      ctx.beginPath();
+      ctx.moveTo(hx - 4.8, hy + 4.2);
+      ctx.quadraticCurveTo(hx, hy + 10.2, hx + 4.8, hy + 4.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#09040f';
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(hx - 3.6, hy + 4.4);
+      ctx.lineTo(hx - 2.4, hy + 8.6);
+      ctx.lineTo(hx - 1.3, hy + 4.6);
+      ctx.moveTo(hx + 1.3, hy + 4.6);
+      ctx.lineTo(hx + 2.4, hy + 8.6);
+      ctx.lineTo(hx + 3.6, hy + 4.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (vampExpr.mouthStyle === 'wow_o') {
+      // Impressed surprised "O" gasp with twin peeking fangs!
+      ctx.fillStyle = '#881337';
+      ctx.beginPath();
+      ctx.ellipse(hx, hy + 5.8, 2.7, 3.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(hx - 1.8, hy + 3.6);
+      ctx.lineTo(hx - 1.1, hy + 5.6);
+      ctx.lineTo(hx - 0.4, hy + 3.6);
+      ctx.moveTo(hx + 0.4, hy + 3.6);
+      ctx.lineTo(hx + 1.1, hy + 5.6);
+      ctx.lineTo(hx + 1.8, hy + 3.6);
+      ctx.closePath();
+      ctx.fill();
+    } else if (vampExpr.mouthStyle === 'shy_wavy') {
+      // Embarrassed wavy mouth — fangs bashfully tucked away
+      ctx.beginPath();
+      ctx.moveTo(hx - 3.2, hy + 5.5);
+      ctx.quadraticCurveTo(hx - 1.4, hy + 4.0, hx, hy + 5.4);
+      ctx.quadraticCurveTo(hx + 1.4, hy + 6.8, hx + 3.2, hy + 5.1);
+      ctx.stroke();
+    } else if (vampExpr.mouthStyle === 'sweet_smile') {
+      // Warm gentle aristocratic smile
+      ctx.beginPath();
+      ctx.moveTo(hx - 4.0, hy + 4.5);
+      ctx.quadraticCurveTo(hx, hy + 7.4, hx + 4.0, hy + 4.5);
+      ctx.stroke();
+    } else if (vampExpr.mouthStyle === 'smirk_side') {
+      // Roguish asymmetrical smirk with a single gleaming side fang
+      ctx.beginPath();
+      ctx.moveTo(hx - 3.8, hy + 5.4);
+      ctx.quadraticCurveTo(hx + 0.8, hy + 6.0, hx + 4.6, hy + 3.6);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#09040f';
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(hx + 1.6, hy + 4.9);
+      ctx.lineTo(hx + 2.8, hy + 8.2);
+      ctx.lineTo(hx + 3.6, hy + 4.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (vampExpr.mouthStyle === 'smug_fang') {
+      // Proud gleaming aristocratic grin with bright twin fangs
+      ctx.beginPath();
+      ctx.moveTo(hx - 4.6, hy + 4.4);
+      ctx.quadraticCurveTo(hx, hy + 7.2, hx + 4.6, hy + 4.0);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#09040f';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(hx - 3.3, hy + 4.9);
+      ctx.lineTo(hx - 2.2, hy + 8.7);
+      ctx.lineTo(hx - 1.2, hy + 5.3);
+      ctx.moveTo(hx + 1.2, hy + 5.3);
+      ctx.lineTo(hx + 2.2, hy + 8.7);
+      ctx.lineTo(hx + 3.3, hy + 4.9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Idle or focused calculating closed-lip expression with subtle twin fang tips
+      ctx.beginPath();
+      ctx.moveTo(hx - 4.0, hy + 4.8);
+      ctx.quadraticCurveTo(hx, hy + 5.6, hx + 4.2, hy + 4.5);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#09040f';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(hx - 3.0, hy + 5.0);
+      ctx.lineTo(hx - 2.0, hy + 8.0);
+      ctx.lineTo(hx - 1.1, hy + 5.2);
+      ctx.moveTo(hx + 1.1, hy + 5.2);
+      ctx.lineTo(hx + 2.0, hy + 8.0);
+      ctx.lineTo(hx + 3.0, hy + 5.0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // Two tiny shadow bats orbiting the vampire count
     [-1, 1].forEach((bSide, idx) => {
@@ -2769,11 +3233,12 @@ export function drawLandOrAirCreature(
     nmRoundedEar(ctx, -11.5 + shift * 0.3, -11, 7.2, 19.5, -0.28, '#1e293b', '#64748b', '#090d16');
     nmRoundedEar(ctx, 11.5 + shift * 0.3, -11, 7.2, 19.5, 0.28, '#1e293b', '#64748b', '#090d16');
 
-    // Fierce glowing amber-gold wolf eyes
-    nmEye(ctx, -6.2 + shift, -5.5, 4.6, '#f59e0b', lx, ly, blink, true, reaction, hold, 'gothic_strict');
-    nmEye(ctx, 6.2 + shift, -5.5, 4.6, '#f59e0b', lx, ly, blink, true, reaction, hold, 'gothic_strict');
+    // Fierce glowing amber-gold wolf eyes with 7 distinct reactions
+    const wolfExpr = getCreatureFacialExpression(reaction, hold, 'gothic_strict');
+    nmEye(ctx, -6.2 + shift, -5.5, 4.6, '#f59e0b', lx, ly, blink, true, reaction, hold, 'gothic_strict', -1);
+    nmEye(ctx, 6.2 + shift, -5.5, 4.6, '#f59e0b', lx, ly, blink, true, reaction, hold, 'gothic_strict', 1);
 
-    // Pronounced lupine snout + dark wolf nose + gleaming white wolf fangs!
+    // Pronounced lupine snout + dark wolf nose + expressive wolf jaw across all 7 reactions!
     const snoutX = shift * 1.2 + 2.2 * profile;
     ctx.fillStyle = '#cbd5e1';
     ctx.strokeStyle = '#0f172a';
@@ -2792,24 +3257,68 @@ export function drawLandOrAirCreature(
     ctx.closePath();
     ctx.fill();
 
-    // Snarling/composed wolf jaw line + crisp protruding fangs
+    // Expressive wolf jaw + fangs matching every hold reaction
     ctx.strokeStyle = '#090d16';
     ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(snoutX - 5.2, 4.4);
-    ctx.quadraticCurveTo(snoutX, 3.2, snoutX + 5.2, 4.4);
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(snoutX - 4.4, 4.3);
-    ctx.lineTo(snoutX - 3.2, 8.2);
-    ctx.lineTo(snoutX - 2.0, 4.1);
-    ctx.moveTo(snoutX + 2.0, 4.1);
-    ctx.lineTo(snoutX + 3.2, 8.2);
-    ctx.lineTo(snoutX + 4.4, 4.3);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    if (wolfExpr.mouthStyle === 'fierce_grin' || wolfExpr.mouthStyle === 'wow_o') {
+      // Dramatic howling / amazed open wolf maw with crimson interior & fangs
+      ctx.fillStyle = '#881337';
+      ctx.beginPath();
+      ctx.ellipse(snoutX, 5.8, wolfExpr.mouthStyle === 'wow_o' ? 3.5 : 5.4, 3.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(snoutX - 3.6, 3.6);
+      ctx.lineTo(snoutX - 2.6, 6.8);
+      ctx.lineTo(snoutX - 1.6, 3.6);
+      ctx.moveTo(snoutX + 1.6, 3.6);
+      ctx.lineTo(snoutX + 2.6, 6.8);
+      ctx.lineTo(snoutX + 3.6, 3.6);
+      ctx.closePath();
+      ctx.fill();
+    } else if (wolfExpr.mouthStyle === 'sweet_smile') {
+      // Warm friendly wolf smile
+      ctx.beginPath();
+      ctx.moveTo(snoutX - 5.0, 4.0);
+      ctx.quadraticCurveTo(snoutX, 7.2, snoutX + 5.0, 4.0);
+      ctx.stroke();
+    } else if (wolfExpr.mouthStyle === 'shy_wavy') {
+      ctx.beginPath();
+      ctx.moveTo(snoutX - 4.0, 4.8);
+      ctx.quadraticCurveTo(snoutX - 1.6, 3.4, snoutX, 4.8);
+      ctx.quadraticCurveTo(snoutX + 1.6, 6.2, snoutX + 4.0, 4.6);
+      ctx.stroke();
+    } else if (wolfExpr.mouthStyle === 'smirk_side') {
+      ctx.beginPath();
+      ctx.moveTo(snoutX - 4.6, 4.8);
+      ctx.quadraticCurveTo(snoutX + 1.0, 5.4, snoutX + 5.2, 3.1);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(snoutX + 2.0, 4.3);
+      ctx.lineTo(snoutX + 3.2, 7.8);
+      ctx.lineTo(snoutX + 4.2, 3.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(snoutX - 5.2, 4.4);
+      ctx.quadraticCurveTo(snoutX, 3.4, snoutX + 5.2, 4.4);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(snoutX - 4.4, 4.3);
+      ctx.lineTo(snoutX - 3.2, 8.2);
+      ctx.lineTo(snoutX - 2.0, 4.1);
+      ctx.moveTo(snoutX + 2.0, 4.1);
+      ctx.lineTo(snoutX + 3.2, 8.2);
+      ctx.lineTo(snoutX + 4.4, 4.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
     return;
   }
 
@@ -3479,11 +3988,49 @@ export function drawLandOrAirCreature(
     ctx.beginPath();
     ctx.roundRect(-12 + shift, -8, 24, 8.2, 4);
     ctx.fill();
-    ctx.fillStyle = '#22d3ee';
-    ctx.beginPath();
-    ctx.arc(-5 + shift, -4, 2.5, 0, Math.PI * 2);
-    ctx.arc(5 + shift, -4, 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    const cybExpr = getCreatureFacialExpression(reaction, hold, 'minimal');
+    ctx.fillStyle = cybExpr.eyeStyle === 'fierce_glare' ? '#fb7185' : cybExpr.eyeStyle === 'coin_glint' ? '#fde047' : '#22d3ee';
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    if (cybExpr.eyeStyle === 'happy_arc') {
+      [-5, 5].forEach((ex) => {
+        ctx.beginPath();
+        ctx.arc(ex + shift, -3.2, 2.4, Math.PI + 0.2, -0.2);
+        ctx.stroke();
+      });
+    } else if (cybExpr.eyeStyle === 'wink_left') {
+      ctx.beginPath();
+      ctx.moveTo(-7.2 + shift, -4);
+      ctx.quadraticCurveTo(-5 + shift, -6, -2.8 + shift, -4);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(5 + shift, -4, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (cybExpr.eyeStyle === 'star_glint') {
+      drawFourPointStar(ctx, -5 + shift, -4, 3.0, '#fde047');
+      drawFourPointStar(ctx, 5 + shift, -4, 3.0, '#fde047');
+    } else if (cybExpr.eyeStyle === 'coin_glint') {
+      ctx.beginPath();
+      ctx.arc(-5 + shift, -4, 2.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(5 + shift, -4, 2.6, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (cybExpr.eyeStyle === 'fierce_glare') {
+      ctx.beginPath();
+      ctx.moveTo(-7.5 + shift, -6);
+      ctx.lineTo(-2.5 + shift, -3.2);
+      ctx.moveTo(7.5 + shift, -6);
+      ctx.lineTo(2.5 + shift, -3.2);
+      ctx.stroke();
+    } else {
+      const shyOff = cybExpr.eyeStyle === 'shy_avert' ? 1.5 : 0;
+      ctx.beginPath();
+      ctx.arc(-5 + shift + shyOff, -4 + shyOff * 0.4, cybExpr.eyeStyle === 'smug_raised' ? 1.7 : 2.5, 0, Math.PI * 2);
+      ctx.arc(5 + shift + shyOff, -4 + shyOff * 0.4, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   nmBlush(ctx, -11.5 + shift, 3, 5.0, 4.0, hold > 0.3 ? 0.92 : 0.78);
   nmBlush(ctx, 11.5 + shift, 3, 5.0, 4.0, hold > 0.3 ? 0.92 : 0.78);
