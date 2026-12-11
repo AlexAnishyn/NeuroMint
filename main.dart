@@ -372,7 +372,16 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           final String raw = msg.message.trim();
           final Uri? uri = Uri.tryParse(raw);
           if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
+            try {
+              final bool launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+              if (!launched) {
+                await launchUrl(uri, mode: LaunchMode.platformDefault);
+              }
+            } catch (_) {
+              try {
+                await launchUrl(uri, mode: LaunchMode.platformDefault);
+              } catch (_) {}
+            }
           }
         },
       )
@@ -394,7 +403,13 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
                   host.endsWith('.firebaseapp.com') ||
                   host.endsWith('.web.app');
               if (!isLocal && !isGoogleAuthFlow) {
-                launchUrl(uri, mode: LaunchMode.externalApplication);
+                launchUrl(uri, mode: LaunchMode.externalApplication).then((ok) {
+                  if (!ok) {
+                    launchUrl(uri, mode: LaunchMode.platformDefault);
+                  }
+                }).catchError((_) {
+                  launchUrl(uri, mode: LaunchMode.platformDefault);
+                });
                 return NavigationDecision.prevent;
               }
             }

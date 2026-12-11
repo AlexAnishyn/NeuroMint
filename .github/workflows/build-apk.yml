@@ -309,6 +309,35 @@ jobs:
                   '<activity android:windowSoftInputMode="adjustNothing"',
                   1,
               )
+          url_queries = (
+              '    <queries>\n'
+              '        <intent>\n'
+              '            <action android:name="android.intent.action.VIEW" />\n'
+              '            <data android:scheme="https" />\n'
+              '        </intent>\n'
+              '        <intent>\n'
+              '            <action android:name="android.intent.action.VIEW" />\n'
+              '            <data android:scheme="http" />\n'
+              '        </intent>\n'
+              '    </queries>\n'
+          )
+          if 'android:scheme="https"' not in xml:
+              if '<queries>' in xml:
+                  xml = xml.replace(
+                      '<queries>',
+                      '<queries>\n'
+                      '        <intent>\n'
+                      '            <action android:name="android.intent.action.VIEW" />\n'
+                      '            <data android:scheme="https" />\n'
+                      '        </intent>\n'
+                      '        <intent>\n'
+                      '            <action android:name="android.intent.action.VIEW" />\n'
+                      '            <data android:scheme="http" />\n'
+                      '        </intent>',
+                      1,
+                  )
+              else:
+                  xml = xml.replace('</manifest>', f'{url_queries}</manifest>', 1)
           with open(manifest_path, "w", encoding="utf-8") as f:
               f.write(xml)
           PY

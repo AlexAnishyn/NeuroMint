@@ -104,5 +104,43 @@ export function formatOriginalTxAmount(tx: Transaction, lang: LangCode, defaultC
 }
 
 export function txAmountUAH(tx: Transaction, rates: ExchangeRates): number {
-  return Number(tx.amountUAH) || toUAH(tx.amount, tx.currency, rates);
+  const amt = Number(tx.amount);
+  if (Number.isFinite(amt) && amt > 0 && tx.currency) {
+    return toUAH(amt, tx.currency, rates);
+  }
+  return Number(tx.amountUAH) || 0;
+}
+
+/**
+ * Returns a transaction's exact amount in `targetCurr`.
+ * If the transaction was originally recorded in `targetCurr`, returns its exact native `amount`
+ * with zero conversion or floating-point drift; otherwise converts using current `rates`.
+ */
+export function txAmountInCurrency(
+  tx: Transaction,
+  targetCurr: CurrencyCode,
+  rates: ExchangeRates
+): number {
+  const amt = Number(tx.amount);
+  const srcCurr: CurrencyCode = tx.currency || 'UAH';
+  if (Number.isFinite(amt) && amt > 0) {
+    if (srcCurr === targetCurr) return amt;
+    return convertCurrency(amt, srcCurr, targetCurr, rates);
+  }
+  return fromUAH(Number(tx.amountUAH) || 0, targetCurr, rates);
+}
+
+export function sumTransactionsInCurrency(
+  txs: Transaction[],
+  targetCurr: CurrencyCode,
+  rates: ExchangeRates
+): { income: number; expense: number; net: number } {
+  let income = 0;
+  let expense = 0;
+  txs.forEach((tx) => {
+    const val = txAmountInCurrency(tx, targetCurr, rates);
+    if (tx.type === 'income') income += val;
+    else expense += val;
+  });
+  return { income, expense, net: income - expense };
 }

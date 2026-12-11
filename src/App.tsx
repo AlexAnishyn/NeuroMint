@@ -314,11 +314,9 @@ export default function App() {
     null
   );
   const [gdriveHandoffOpen, setGdriveHandoffOpen] = useState<boolean>(gdriveTemplate);
-  const googleAuthInitRef = useRef(false);
 
   useEffect(() => {
-    if ((!settingsOpen && !gdriveHandoffOpen) || googleAuthInitRef.current) return;
-    googleAuthInitRef.current = true;
+    if (!settingsOpen && !gdriveHandoffOpen) return;
     const unsubscribe = initGoogleSheetsAuth((state) => {
       setGoogleAuth(state);
     });
@@ -1167,6 +1165,25 @@ export default function App() {
             'Google session expired — tap again to reconnect',
             'Сессия Google истекла — нажмите ещё раз для входа',
             'Сесія Google закінчилася — натисніть ще раз для входу'
+          )
+        );
+      } else if (msg.startsWith('API_FORBIDDEN')) {
+        setGoogleAuth((prev) => ({ ...prev, hasToken: false }));
+        showToast(
+          pickLang(
+            lang,
+            'Google Drive access was denied — confirm Drive permission when signing in',
+            'Нет доступа к Google Диску — подтвердите доступ к Диску при выборе аккаунта',
+            'Немає доступу до Google Диску — підтвердіть доступ до Диску при виборі акаунта'
+          )
+        );
+      } else if (msg.startsWith('DRIVE_API_ERROR')) {
+        showToast(
+          pickLang(
+            lang,
+            'Google Drive upload failed — check internet connection and retry',
+            'Не удалось загрузить файл на Google Диск — проверьте интернет и повторите',
+            'Не вдалося завантажити файл на Google Диск — перевірте інтернет і повторіть'
           )
         );
       } else {

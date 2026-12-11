@@ -90,6 +90,23 @@ test('resolveGoogleSheetOpenUrl prefers Google Sheets webViewLink and falls back
     resolveGoogleSheetOpenUrl('abc123'),
     'https://docs.google.com/spreadsheets/d/abc123/edit'
   );
+  assert.equal(
+    resolveGoogleSheetOpenUrl('abc123', 'https://drive.google.com/file/d/abc123/view', true),
+    'https://drive.google.com/file/d/abc123/view'
+  );
+  assert.equal(
+    resolveGoogleSheetOpenUrl('abc123', undefined, true),
+    'https://drive.google.com/file/d/abc123/view'
+  );
+});
+
+test('buildDriveMultipartSheetUploadBody supports raw .xlsx Drive fallback when Sheets conversion is unavailable', () => {
+  const { buffer, fileName } = buildExcelTemplateBuffer('ru', 'UAH', new Date('2026-12-09T00:00:00Z'));
+  const xlsxBytes = new Uint8Array(buffer);
+  const { body } = buildDriveMultipartSheetUploadBody(fileName, xlsxBytes, 'raw_boundary', XLSX_MIME);
+  const headText = new TextDecoder().decode(body.subarray(0, 420));
+  assert.ok(headText.includes(`"mimeType":"${XLSX_MIME}"`));
+  assert.ok(headText.includes(`"name":"${fileName}"`));
 });
 
 test('buildGoogleDriveHandoffUrl builds authorized HTTPS handoff URL with autostart, gdrive_template, lang, and currency', () => {

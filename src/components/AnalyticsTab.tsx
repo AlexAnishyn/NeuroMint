@@ -342,7 +342,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
-              <div className="font-black text-sm sm:text-base truncate">
+              <div className="font-black text-sm sm:text-base whitespace-normal break-words leading-snug">
                 {drillEmoji} {drillTitle}
               </div>
             </div>
@@ -365,25 +365,25 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
               onClick={onOpenCalendar}
               className="app-subsurface p-2.5 text-left hover:border-indigo-400/60 transition-colors min-w-0"
             >
-              <div className="text-[11px] font-extrabold text-indigo-600 dark:text-indigo-300 flex items-center gap-1 truncate">
-                <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{periodLabel}</span>
+              <div className="text-[11px] font-extrabold text-indigo-600 dark:text-indigo-300 flex items-start gap-1">
+                <CalendarIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span className="whitespace-normal break-words leading-snug">{periodLabel}</span>
               </div>
               <div
                 data-testid="drill-period-total"
-                className="font-black text-sm sm:text-base tabular-nums mt-1 truncate"
+                className="font-black text-sm sm:text-base tabular-nums mt-1 break-words leading-tight"
               >
                 {formatMoney(drillData.periodTotalUAH * anim.ease, lang, displayCurrency, rates, false)}
               </div>
             </button>
 
             <div className="app-subsurface p-2.5 min-w-0">
-              <div className="text-[11px] font-extrabold text-muted truncate">
+              <div className="text-[11px] font-extrabold text-muted whitespace-normal break-words leading-snug">
                 {pickLang(lang, 'In selected period', 'За выбранный период', 'За обраний період')}
               </div>
               <div
                 data-testid="drill-period-meta"
-                className="font-black text-sm sm:text-base tabular-nums mt-1 truncate"
+                className="font-black text-sm sm:text-base tabular-nums mt-1 break-words leading-tight"
               >
                 {(() => {
                   const n = drillData.entryCount;
@@ -828,10 +828,10 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
           ) : (
             categoryRows.map((row) => (
               <div key={row.catId} className="app-subsurface p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-base shrink-0">{row.emoji}</span>
-                    <span className="font-extrabold text-xs sm:text-sm truncate">{row.label}</span>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span className="text-base shrink-0 leading-snug">{row.emoji}</span>
+                    <span className="font-extrabold text-xs sm:text-sm whitespace-normal break-words leading-snug">{row.label}</span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-[11px] font-extrabold text-muted tabular-nums">

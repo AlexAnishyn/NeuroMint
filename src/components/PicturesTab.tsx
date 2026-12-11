@@ -175,7 +175,8 @@ async function renderFramelessArtToPngBytes(scene: ArtSceneModel): Promise<Uint8
       ctx.fillStyle = spot.inkColor;
       ctx.fillText(labelStr, cx, cy - 23);
 
-      ctx.font = `900 42px ${fontStack}`;
+      const flowFontPx = spot.formattedAmount.length >= 11 ? 34 : 42;
+      ctx.font = `900 ${flowFontPx}px ${fontStack}`;
       ctx.lineWidth = 6.8;
       ctx.strokeText(spot.formattedAmount, cx, cy + 18);
       ctx.fillStyle = spot.inkColor;
@@ -393,7 +394,9 @@ function ArtworkStage({
                 isBalance
                   ? 'art-balance-standard art-frameless-balance text-[32px] sm:text-[37px] tracking-tight'
                   : isFlow
-                    ? 'art-frameless-flow text-[22px] sm:text-[26px] tracking-tight'
+                    ? spot.formattedAmount.length >= 11
+                      ? 'art-frameless-flow text-[18px] sm:text-[22px] tracking-tight'
+                      : 'art-frameless-flow text-[22px] sm:text-[26px] tracking-tight'
                     : 'text-[17.5px] sm:text-[19.5px] tracking-tight'
               }`}
             >
@@ -862,9 +865,9 @@ export const PicturesTab = React.memo(function PicturesTab({
                 {selectedSpot.transactions.slice(0, 8).map((tx) => (
                   <div
                     key={tx.id}
-                    className="flex items-center justify-between gap-2 text-[11px] py-1 border-t border-slate-500/12"
+                    className="flex items-start justify-between gap-2 text-[11px] py-1 border-t border-slate-500/12"
                   >
-                    <div className="min-w-0 flex-1 truncate">
+                    <div className="min-w-0 flex-1 whitespace-normal break-words [overflow-wrap:anywhere] leading-snug">
                       <span className="font-mono text-[10px] text-muted mr-1.5">{tx.date}</span>
                       <span className="font-extrabold">{tx.title}</span>
                     </div>

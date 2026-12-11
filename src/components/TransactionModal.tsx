@@ -9,7 +9,7 @@ import {
 } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, TxType } from '../types';
 import { pad2 } from '../utils/analyticsMath';
-import { toUAH } from '../utils/currency';
+import { convertCurrency, formatDisplayNumber, getCurrencySymbol, toUAH } from '../utils/currency';
 import { analyzeCommentForTransaction, parseVoiceTransactions } from '../utils/voiceParser';
 import { formatIsoDateFriendly } from './UnifiedDatePickerModal';
 
@@ -298,13 +298,30 @@ export function TransactionModal({
           </button>
         </div>
 
-        {/* Amount & Currency */}
-        <div className="grid grid-cols-3 gap-2">
-          <div className="col-span-2">
-            <label className="block text-xs font-extrabold text-muted mb-1">{dict.amount}</label>
+        {/* Amount & 1-Tap Currency Picker */}
+        <div className="space-y-2">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-xs font-extrabold text-muted">{dict.amount}</label>
+              {currency !== defaultCurrency && (parseFloat(amount.replace(',', '.')) || 0) > 0 && (
+                <span
+                  data-testid="tx-currency-preview"
+                  className="text-[11px] font-extrabold text-indigo-600 dark:text-indigo-300 tabular-nums"
+                >
+                  ≈{' '}
+                  {formatDisplayNumber(
+                    convertCurrency(parseFloat(amount.replace(',', '.')) || 0, currency, defaultCurrency, rates),
+                    lang,
+                    defaultCurrency,
+                    false
+                  )}
+                </span>
+              )}
+            </div>
             <input
               type="number"
               inputMode="decimal"
+              data-testid="tx-amount-input"
               required
               min="0.01"
               step="any"
@@ -316,17 +333,28 @@ export function TransactionModal({
           </div>
           <div>
             <label className="block text-xs font-extrabold text-muted mb-1">{dict.currency}</label>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-              className="app-input w-full px-2.5 py-2.5 text-xs font-black cursor-pointer"
-            >
-              {availableCurrencies.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={dict.currency}>
+              {availableCurrencies.map((c) => {
+                const active = currency === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`tx-currency-btn-${c}`}
+                    onClick={() => setCurrency(c)}
+                    className={`flex-1 min-w-[68px] px-2.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                        : 'app-subsurface text-muted border-transparent hover:border-indigo-400/40'
+                    }`}
+                  >
+                    {getCurrencySymbol(c)} {c}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 

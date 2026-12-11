@@ -1016,8 +1016,8 @@ export const PLATE_ANCHORS: Record<ArtPlateKey, PlateAnchors> = {
 };
 
 const DEFAULT_SLOTS: Record<SlotKey, string> = {
-  salary: '#6effa8',
-  incomeExtra: '#6effa8',
+  salary: '#ffe066',
+  incomeExtra: '#ffd94a',
   housing: '#ffffff',
   cafe: '#ffffff',
   groceries: '#ffffff',
@@ -1030,7 +1030,7 @@ const PALETTES_GOLDEN_SKY: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#1cff6b',
-    incomeCategoryInk: '#6effa8',
+    incomeCategoryInk: '#ffe066',
     expenseInk: '#ff2e4c',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,
@@ -1038,7 +1038,7 @@ const PALETTES_GOLDEN_SKY: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#00f57a',
-    incomeCategoryInk: '#6effa8',
+    incomeCategoryInk: '#ffd94a',
     expenseInk: '#ff2442',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,
@@ -1046,7 +1046,7 @@ const PALETTES_GOLDEN_SKY: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#22ff66',
-    incomeCategoryInk: '#78ffb0',
+    incomeCategoryInk: '#ffe473',
     expenseInk: '#ff3355',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,
@@ -1057,7 +1057,7 @@ const PALETTES_NOCTURNE: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#1cff6b',
-    incomeCategoryInk: '#6effa8',
+    incomeCategoryInk: '#ffe066',
     expenseInk: '#ff2e4c',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,
@@ -1065,7 +1065,7 @@ const PALETTES_NOCTURNE: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#22ff77',
-    incomeCategoryInk: '#78ffb0',
+    incomeCategoryInk: '#ffd94a',
     expenseInk: '#ff3355',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,
@@ -2540,14 +2540,16 @@ export function estimateHotspotBoxPct(
     return { wPct, hPct: 13.6 };
   }
   if (spot.kind === 'income' || spot.kind === 'expense') {
-    const labelPx = (spot.label.length + 2) * 10.4 + 18;
-    const amountPx = spot.formattedAmount.length * 14.6 + 18;
-    const wPct = Math.min(54, Math.max(24, (Math.max(labelPx, amountPx) / refW) * 100));
-    return { wPct, hPct: 11.2 };
+    const labelPx = (spot.label.length + 2) * 10.2 + 16;
+    // Long "All Time" totals (>= 11 chars) render in a compact flow font so Income & Expenses always fit side-by-side
+    const charW = spot.formattedAmount.length >= 11 ? 11.4 : 14.2;
+    const amountPx = spot.formattedAmount.length * charW + 16;
+    const wPct = Math.min(44.0, Math.max(24, (Math.max(labelPx, amountPx) / refW) * 100));
+    return { wPct, hPct: 11.0 };
   }
   const labelPx = spot.label.length * 9.8 + 16;
   const amountPx = spot.formattedAmount.length * 11.8 + 16;
-  const wPct = Math.min(48, Math.max(20, (Math.max(labelPx, amountPx) / refW) * 100));
+  const wPct = Math.min(46, Math.max(20, (Math.max(labelPx, amountPx) / refW) * 100));
   return { wPct, hPct: 9.6 };
 }
 
@@ -2829,12 +2831,13 @@ export function resolveHotspotCollisions(
     if (!movedAny) break;
   }
 
-  // Phase 3: Guaranteed zero-overlap shelf fallback for extreme high-density scenes (e.g. 11 giant 7-digit labels)
+  // Phase 3: Guaranteed zero-overlap shelf fallback for extreme high-density scenes (e.g. All Time with 10 giant 7-digit labels)
   const hasRealOverlap = (): boolean => {
     for (let i = 0; i < nodes.length; i += 1) {
       for (let j = i + 1; j < nodes.length; j += 1) {
         const a = nodes[i];
         const b = nodes[j];
+        if (a.weight === 0 && b.weight === 0) continue; // Top triad is already symmetrically locked
         if (
           Math.abs(a.x - b.x) < (a.box.wPct + b.box.wPct) / 2 + 0.3 &&
           Math.abs(a.y - b.y) < (a.box.hPct + b.box.hPct) / 2 + 0.3
@@ -2856,77 +2859,99 @@ export function resolveHotspotCollisions(
     const leftCats = catNodes.filter((n) => n.origX < 50);
     const rightCats = catNodes.filter((n) => n.origX >= 50);
 
-    const rows: Array<{ left?: (typeof nodes)[number]; right?: (typeof nodes)[number]; center?: (typeof nodes)[number] }> = [];
-    if (balanceNode) rows.push({ center: balanceNode });
-    if (incomeSummary || expenseSummary) {
-      if (
-        incomeSummary &&
-        expenseSummary &&
-        incomeSummary.box.wPct + expenseSummary.box.wPct + 2.2 <= 95.5
-      ) {
-        rows.push({ left: incomeSummary, right: expenseSummary });
-      } else {
-        if (incomeSummary) rows.push({ left: incomeSummary });
-        if (expenseSummary) rows.push({ right: expenseSummary });
-      }
+    // ALWAYS keep Top Triad pinned: Balance centered-high, Income (left) & Expenses (right) on the EXACT SAME horizontal row directly below Balance
+    if (balanceNode) {
+      balanceNode.x = 50;
+      balanceNode.y = Math.max(balanceNode.box.hPct / 2 + 5.0, Math.min(13.2, balanceNode.origY));
+    }
+    let categoryTopStart = 32.5;
+    if (incomeSummary && expenseSummary) {
+      const flowH = Math.max(incomeSummary.box.hPct, expenseSummary.box.hPct);
+      const minFlowY = balanceNode
+        ? balanceNode.y + (balanceNode.box.hPct + flowH) / 2 + SAFE_GAP_Y_PCT
+        : 25.0;
+      const flowY = Math.max(24.6, Math.min(27.5, minFlowY));
+      const maxHalfW = Math.max(incomeSummary.box.wPct / 2, expenseSummary.box.wPct / 2);
+      const symX = Math.max(maxHalfW + 2.0, Math.min(23.5, 50 - maxHalfW - 1.8));
+      incomeSummary.x = symX;
+      expenseSummary.x = 100 - symX;
+      incomeSummary.y = flowY;
+      expenseSummary.y = flowY;
+      categoryTopStart = flowY + flowH / 2 + SAFE_GAP_Y_PCT + 0.5;
+    } else if (incomeSummary || expenseSummary) {
+      const only = (incomeSummary || expenseSummary)!;
+      const flowY = balanceNode
+        ? Math.min(27.5, balanceNode.y + (balanceNode.box.hPct + only.box.hPct) / 2 + SAFE_GAP_Y_PCT)
+        : 25.0;
+      only.x = incomeSummary ? Math.max(only.box.wPct / 2 + 2.2, 22) : Math.min(97.8 - only.box.wPct / 2, 78);
+      only.y = flowY;
+      categoryTopStart = flowY + only.box.hPct / 2 + SAFE_GAP_Y_PCT + 0.5;
     }
 
+    const catRows: Array<{ left?: (typeof nodes)[number]; right?: (typeof nodes)[number] }> = [];
     let lIdx = 0;
     let rIdx = 0;
     while (lIdx < leftCats.length || rIdx < rightCats.length) {
       const lNode = leftCats[lIdx];
       const rNode = rightCats[rIdx];
-      if (lNode && rNode && lNode.box.wPct + rNode.box.wPct + 2.2 <= 95.5) {
-        rows.push({ left: lNode, right: rNode });
+      if (lNode && rNode && lNode.box.wPct + rNode.box.wPct + 2.0 <= 96.0) {
+        catRows.push({ left: lNode, right: rNode });
         lIdx += 1;
         rIdx += 1;
-      } else if (lNode && !rNode && lIdx + 1 < leftCats.length && lNode.box.wPct + leftCats[lIdx + 1].box.wPct + 2.2 <= 95.5) {
-        rows.push({ left: lNode, right: leftCats[lIdx + 1] });
+      } else if (
+        lNode &&
+        !rNode &&
+        lIdx + 1 < leftCats.length &&
+        lNode.box.wPct + leftCats[lIdx + 1].box.wPct + 2.0 <= 96.0
+      ) {
+        catRows.push({ left: lNode, right: leftCats[lIdx + 1] });
         lIdx += 2;
-      } else if (rNode && !lNode && rIdx + 1 < rightCats.length && rNode.box.wPct + rightCats[rIdx + 1].box.wPct + 2.2 <= 95.5) {
-        rows.push({ left: rNode, right: rightCats[rIdx + 1] });
+      } else if (
+        rNode &&
+        !lNode &&
+        rIdx + 1 < rightCats.length &&
+        rNode.box.wPct + rightCats[rIdx + 1].box.wPct + 2.0 <= 96.0
+      ) {
+        catRows.push({ left: rNode, right: rightCats[rIdx + 1] });
         rIdx += 2;
       } else if (lNode) {
-        rows.push({ left: lNode });
+        catRows.push({ left: lNode });
         lIdx += 1;
       } else if (rNode) {
-        rows.push({ right: rNode });
+        catRows.push({ right: rNode });
         rIdx += 1;
       }
     }
 
-    const rowHeights = rows.map((row) =>
-      Math.max(row.center?.box.hPct ?? 0, row.left?.box.hPct ?? 0, row.right?.box.hPct ?? 0)
-    );
-    const totalH = rowHeights.reduce((s, h) => s + h, 0);
-    const topStart = 7.8;
-    const availH = Math.max(totalH, 92.5 - topStart);
-    const gapY = rows.length > 1 ? Math.max(0.6, (availH - totalH) / (rows.length - 1)) : 0;
+    if (catRows.length > 0) {
+      const rowHeights = catRows.map((row) =>
+        Math.max(row.left?.box.hPct ?? 0, row.right?.box.hPct ?? 0)
+      );
+      const totalH = rowHeights.reduce((s, h) => s + h, 0);
+      const availH = Math.max(totalH, 92.0 - categoryTopStart);
+      const gapY = catRows.length > 1 ? Math.max(0.6, (availH - totalH) / (catRows.length - 1)) : 0;
 
-    let cursorY = topStart;
-    rows.forEach((row, rIdx) => {
-      const rh = rowHeights[rIdx];
-      const cy = Math.min(95.5 - rh / 2, cursorY + rh / 2);
-      if (row.center) {
-        const [cx] = clampToStage(50, cy, row.center.box);
-        row.center.x = cx;
-        row.center.y = cy;
-      } else if (row.left && row.right) {
-        const freeW = Math.max(0.6, 96.0 - row.left.box.wPct - row.right.box.wPct);
-        const sidePad = Math.min(2.0, freeW * 0.25);
-        row.left.x = 2.0 + sidePad + row.left.box.wPct / 2;
-        row.right.x = 98.0 - sidePad - row.right.box.wPct / 2;
-        row.left.y = cy;
-        row.right.y = cy;
-      } else if (row.left) {
-        row.left.x = Math.max(2.0 + row.left.box.wPct / 2, Math.min(34, row.left.origX));
-        row.left.y = cy;
-      } else if (row.right) {
-        row.right.x = Math.min(98.0 - row.right.box.wPct / 2, Math.max(66, row.right.origX));
-        row.right.y = cy;
-      }
-      cursorY += rh + gapY;
-    });
+      let cursorY = categoryTopStart;
+      catRows.forEach((row, idx) => {
+        const rh = rowHeights[idx];
+        const cy = Math.min(94.5 - rh / 2, cursorY + rh / 2);
+        if (row.left && row.right) {
+          const freeW = Math.max(0.6, 96.0 - row.left.box.wPct - row.right.box.wPct);
+          const sidePad = Math.min(2.0, freeW * 0.25);
+          row.left.x = 2.0 + sidePad + row.left.box.wPct / 2;
+          row.right.x = 98.0 - sidePad - row.right.box.wPct / 2;
+          row.left.y = cy;
+          row.right.y = cy;
+        } else if (row.left) {
+          row.left.x = Math.max(2.0 + row.left.box.wPct / 2, Math.min(34, row.left.origX));
+          row.left.y = cy;
+        } else if (row.right) {
+          row.right.x = Math.min(98.0 - row.right.box.wPct / 2, Math.max(66, row.right.origX));
+          row.right.y = cy;
+        }
+        cursorY += rh + gapY;
+      });
+    }
   }
 
   return nodes.map((n) => ({

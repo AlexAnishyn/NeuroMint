@@ -234,6 +234,11 @@ test('all 45 plates keep Balance centered-high, Income left, Expense right, zero
       assert.ok(salarySpot, `Style ${style.id} must show Зарплата`);
       assert.equal(salarySpot.txType, 'income');
       assert.ok(salarySpot.formattedAmount.startsWith('+'));
+      const [sr, sg, sb] = hexToRgb(salarySpot.inkColor);
+      assert.ok(
+        sr >= 240 && sg >= 200 && sb <= 130 && sr - ir >= 160,
+        `Salary ink (${salarySpot.inkColor}) must be a luminous warm gold clearly distinct from green Income (${inc.inkColor})`
+      );
 
       for (let i = 0; i < m.hotspots.length; i += 1) {
         for (let j = i + 1; j < m.hotspots.length; j += 1) {
@@ -300,7 +305,20 @@ test('hotspot collision solver keeps large 7-digit amounts and 8 categories stri
   ];
 
   BASE_THEMATIC_STYLES.forEach((style) => {
-    const m = buildArtSceneModel(style.id, stressTxs, 'Декабрь 2026', 'ru', 'UAH', RATES, 0, 'base');
+    const m = buildArtSceneModel(style.id, stressTxs, 'Всё время', 'ru', 'UAH', RATES, 0, 'base');
+    const bal = m.hotspots.find((h) => h.id === 'balance')!;
+    const inc = m.hotspots.find((h) => h.id === 'income')!;
+    const exp = m.hotspots.find((h) => h.id === 'expense')!;
+    assert.ok(
+      Math.abs(inc.yPct - exp.yPct) <= 0.2,
+      `All-Time stress scene ${m.plateKey}: Income (y=${inc.yPct}) and Expenses (y=${exp.yPct}) MUST stay on the exact same horizontal row`
+    );
+    assert.ok(
+      inc.yPct > bal.yPct + 8 && inc.yPct <= 28.5,
+      `All-Time stress scene ${m.plateKey}: Income/Expense row (y=${inc.yPct}) must stay directly underneath Balance (y=${bal.yPct})`
+    );
+    assert.ok(inc.xPct < 32 && exp.xPct > 68, `All-Time Income (x=${inc.xPct}) left and Expenses (x=${exp.xPct}) right`);
+
     for (let i = 0; i < m.hotspots.length; i += 1) {
       for (let j = i + 1; j < m.hotspots.length; j += 1) {
         const a = m.hotspots[i];

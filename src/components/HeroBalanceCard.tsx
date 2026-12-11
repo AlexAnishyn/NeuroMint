@@ -271,11 +271,11 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
             <div className="rounded-2xl p-2.5 sm:p-3.5 bg-emerald-500/20 border border-emerald-400/40 backdrop-blur-sm min-w-0">
               <div className="text-[10px] sm:text-xs font-bold uppercase tracking-wide text-emerald-200 flex items-center gap-1">
                 <span>↑</span>
-                <span className="truncate">{dict.incomes}</span>
+                <span className="whitespace-normal break-words leading-tight">{dict.incomes}</span>
               </div>
               <div
                 data-testid="hero-income-amount"
-                className="text-sm sm:text-base font-black tabular-nums text-emerald-300 mt-0.5 truncate"
+                className="text-sm sm:text-base font-black tabular-nums text-emerald-300 mt-0.5 break-words leading-tight"
               >
                 {totalIncomeUAH > 0
                   ? `+${formatMoney(totalIncomeUAH, lang, displayCurrency, rates, false)}`
@@ -285,11 +285,11 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
             <div className="rounded-2xl p-2.5 sm:p-3.5 bg-rose-500/20 border border-rose-400/40 backdrop-blur-sm min-w-0">
               <div className="text-[10px] sm:text-xs font-bold uppercase tracking-wide text-rose-200 flex items-center gap-1">
                 <span>↓</span>
-                <span className="truncate">{dict.expenses}</span>
+                <span className="whitespace-normal break-words leading-tight">{dict.expenses}</span>
               </div>
               <div
                 data-testid="hero-expense-amount"
-                className="text-sm sm:text-base font-black tabular-nums text-rose-300 mt-0.5 truncate"
+                className="text-sm sm:text-base font-black tabular-nums text-rose-300 mt-0.5 break-words leading-tight"
               >
                 {totalExpenseUAH > 0
                   ? `−${formatMoney(totalExpenseUAH, lang, displayCurrency, rates, false)}`

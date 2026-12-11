@@ -20,11 +20,59 @@ export const SHEETS_SCOPES = [
 ] as const;
 
 export const GOOGLE_DRIVE_PENDING_REDIRECT_KEY = 'neuromint_google_drive_redirect_pending';
+const PENDING_REDIRECT_TTL_MS = 5 * 60 * 1000;
 
 export const GOOGLE_DRIVE_UPLOAD_URL =
   'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink';
 export const GOOGLE_SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function setPendingRedirectFlag(): void {
+  const stamp = String(Date.now());
+  try {
+    localStorage.setItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY, stamp);
+  } catch {
+    // ignore
+  }
+  try {
+    sessionStorage.setItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY, stamp);
+  } catch {
+    // ignore
+  }
+}
+
+function consumePendingRedirectFlag(): boolean {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY);
+  } catch {
+    // ignore
+  }
+  if (!raw) {
+    try {
+      raw = sessionStorage.getItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY);
+    } catch {
+      // ignore
+    }
+  }
+  if (!raw) return false;
+  if (raw === '1') return true;
+  const ts = Number(raw);
+  return Number.isFinite(ts) && Date.now() - ts <= PENDING_REDIRECT_TTL_MS;
+}
+
+function clearPendingRedirectFlag(): void {
+  try {
+    localStorage.removeItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY);
+  } catch {
+    // ignore
+  }
+  try {
+    sessionStorage.removeItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
@@ -172,7 +220,7 @@ async function requestTokenViaGis(): Promise<{ email: string | null; accessToken
           }
         },
       });
-      client.requestAccessToken({ prompt: 'select_account consent' });
+      client.requestAccessToken({ prompt: 'select_account' });
     } catch {
       if (!settled) {
         settled = true;
@@ -249,6 +297,29 @@ export async function signInForGoogleSheets(options?: {
     }
   }
 
+  // Primary path on Web & Mobile Chrome: invoke GIS OAuth2 token client directly inside the user click
+  // gesture using the app's configured oAuthClientId so the native Google Account Picker opens reliably
+  // without popup-blocker interference or Firebase authDomain mismatches.
+  const clientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId;
+  if (clientId) {
+    try {
+      isSigningIn = true;
+      const gisRes = await requestTokenViaGis();
+      if (gisRes?.accessToken) {
+        return gisRes;
+      }
+    } catch (gisErr) {
+      const gisCode = (gisErr as { code?: string })?.code || '';
+      if (gisCode === 'auth/popup-closed-by-user' || gisCode === 'auth/cancelled-popup-request') {
+        throw gisErr;
+      }
+      // Non-cancel GIS failure -> fall through to Firebase Auth popup/redirect
+    } finally {
+      isSigningIn = false;
+    }
+  }
+
+  // Secondary path: Firebase GoogleAuthProvider popup -> redirect fallback
   const auth = ensureFirebaseAuth();
   const provider = buildGoogleSheetsAuthProvider();
 
@@ -263,27 +334,20 @@ export async function signInForGoogleSheets(options?: {
     return { email: result.user.email, accessToken: cachedAccessToken };
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw err;
+    }
+    // Mobile browser popup blocked or internal popup failure -> redirect to Google Account Picker
+    const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
     if (
-      code === 'auth/unauthorized-domain' ||
-      code === 'auth/operation-not-supported-in-this-environment' ||
-      code === 'auth/popup-blocked' ||
-      code === 'auth/internal-error'
+      !isInIframe &&
+      (code === 'auth/popup-blocked' ||
+        code === 'auth/internal-error' ||
+        code === 'auth/operation-not-supported-in-this-environment')
     ) {
-      // Try Google Identity Services OAuth2 account picker token client
-      const gisRes = await requestTokenViaGis();
-      if (gisRes?.accessToken) {
-        return gisRes;
-      }
-      // If popup was blocked on mobile browser, fall back cleanly to Google redirect account picker
-      if (code === 'auth/popup-blocked' || code === 'auth/internal-error') {
-        try {
-          sessionStorage.setItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY, '1');
-        } catch {
-          // ignore
-        }
-        await signInWithRedirect(auth, provider);
-        return { email: null, accessToken: '', redirected: true };
-      }
+      setPendingRedirectFlag();
+      await signInWithRedirect(auth, provider);
+      return { email: null, accessToken: '', redirected: true };
     }
     throw err;
   } finally {
@@ -292,20 +356,15 @@ export async function signInForGoogleSheets(options?: {
 }
 
 /**
- * Completes a pending Google OAuth redirect sign-in (used on Android APK WebView or mobile browsers
- * where popups are blocked). Returns the fresh OAuth access token if a redirect just finished.
+ * Completes a pending Google OAuth redirect sign-in (used on mobile browsers where popups are blocked).
+ * Returns the fresh OAuth access token if a redirect just finished.
  */
 export async function completeGoogleSheetsRedirectSignIn(): Promise<{
   email: string | null;
   accessToken: string;
   shouldAutoCreateTemplate: boolean;
 } | null> {
-  let pendingFlag = false;
-  try {
-    pendingFlag = sessionStorage.getItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY) === '1';
-  } catch {
-    pendingFlag = false;
-  }
+  const pendingFlag = consumePendingRedirectFlag();
 
   // Avoid initializing Firebase Auth eagerly unless a redirect was actually initiated
   if (!pendingFlag && !isEmbeddedAndroidWebView()) {
@@ -315,11 +374,7 @@ export async function completeGoogleSheetsRedirectSignIn(): Promise<{
   try {
     const auth = ensureFirebaseAuth();
     const result = await getRedirectResult(auth);
-    try {
-      sessionStorage.removeItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY);
-    } catch {
-      // ignore
-    }
+    clearPendingRedirectFlag();
     if (!result) return null;
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) return null;
@@ -330,11 +385,7 @@ export async function completeGoogleSheetsRedirectSignIn(): Promise<{
       shouldAutoCreateTemplate: pendingFlag,
     };
   } catch {
-    try {
-      sessionStorage.removeItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY);
-    } catch {
-      // ignore
-    }
+    clearPendingRedirectFlag();
     return null;
   }
 }
@@ -402,12 +453,13 @@ export interface CreatedGoogleSheetResult {
 export function buildDriveMultipartSheetUploadBody(
   title: string,
   xlsxBytes: Uint8Array,
-  boundary = 'neuromint_drive_sheet_boundary'
+  boundary = 'neuromint_drive_sheet_boundary',
+  targetMimeType: string = GOOGLE_SHEET_MIME
 ): { contentType: string; body: Uint8Array } {
   const encoder = new TextEncoder();
   const metadataJson = JSON.stringify({
     name: title,
-    mimeType: GOOGLE_SHEET_MIME,
+    mimeType: targetMimeType,
   });
 
   const headPart = encoder.encode(
@@ -430,7 +482,17 @@ export function buildDriveMultipartSheetUploadBody(
   };
 }
 
-export function resolveGoogleSheetOpenUrl(spreadsheetId: string, webViewLink?: string): string {
+export function resolveGoogleSheetOpenUrl(
+  spreadsheetId: string,
+  webViewLink?: string,
+  isRawExcel = false
+): string {
+  if (isRawExcel) {
+    if (webViewLink && /^https:\/\/(drive|docs)\.google\.com\//i.test(webViewLink)) {
+      return webViewLink;
+    }
+    return `https://drive.google.com/file/d/${encodeURIComponent(spreadsheetId)}/view`;
+  }
   if (webViewLink && /^https:\/\/docs\.google\.com\/spreadsheets\//i.test(webViewLink)) {
     return webViewLink;
   }
@@ -862,52 +924,84 @@ export async function createGoogleSheetsTemplate(
   }
 
   // 2. Secondary path: Upload the .xlsx template to Google Drive & convert to Google Sheet
-  const { buffer } = buildExcelTemplateBuffer(lang, defaultCurrency, now);
-  const multipart = buildDriveMultipartSheetUploadBody(title, new Uint8Array(buffer));
-  const uploadBlob = new Blob(
-    [
-      multipart.body.buffer.slice(
-        multipart.body.byteOffset,
-        multipart.body.byteOffset + multipart.body.byteLength
-      ) as ArrayBuffer,
-    ],
-    { type: multipart.contentType }
-  );
+  const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, now);
+  const xlsxBytes = new Uint8Array(buffer);
 
-  const driveRes = await fetch(GOOGLE_DRIVE_UPLOAD_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': multipart.contentType,
-    },
-    body: uploadBlob,
-  });
+  const uploadToDrive = async (
+    uploadTitle: string,
+    targetMime: string
+  ): Promise<{ id: string; name?: string; webViewLink?: string }> => {
+    const multipart = buildDriveMultipartSheetUploadBody(
+      uploadTitle,
+      xlsxBytes,
+      'neuromint_drive_sheet_boundary',
+      targetMime
+    );
+    const uploadBlob = new Blob(
+      [
+        multipart.body.buffer.slice(
+          multipart.body.byteOffset,
+          multipart.body.byteOffset + multipart.body.byteLength
+        ) as ArrayBuffer,
+      ],
+      { type: multipart.contentType }
+    );
+    const driveRes = await fetch(GOOGLE_DRIVE_UPLOAD_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': multipart.contentType,
+      },
+      body: uploadBlob,
+    });
 
-  if (driveRes.status === 401 || driveRes.status === 403) {
-    cachedAccessToken = null;
-    throw new Error('AUTH_EXPIRED');
-  }
-  if (!driveRes.ok) {
-    const errText = await driveRes.text().catch(() => '');
-    throw new Error(`DRIVE_API_ERROR:${driveRes.status}:${errText}`);
-  }
+    if (driveRes.status === 401) {
+      cachedAccessToken = null;
+      throw new Error('AUTH_EXPIRED');
+    }
+    if (driveRes.status === 403) {
+      const errText = await driveRes.text().catch(() => '');
+      throw new Error(`API_FORBIDDEN:${errText}`);
+    }
+    if (!driveRes.ok) {
+      const errText = await driveRes.text().catch(() => '');
+      throw new Error(`DRIVE_API_ERROR:${driveRes.status}:${errText}`);
+    }
 
-  const fileData = (await driveRes.json()) as {
-    id?: string;
-    name?: string;
-    webViewLink?: string;
+    const fileData = (await driveRes.json()) as {
+      id?: string;
+      name?: string;
+      webViewLink?: string;
+    };
+    if (!fileData.id) {
+      throw new Error('INVALID_DRIVE_RESPONSE');
+    }
+    return { id: fileData.id, name: fileData.name, webViewLink: fileData.webViewLink };
   };
-  if (!fileData.id) {
-    throw new Error('INVALID_DRIVE_RESPONSE');
+
+  try {
+    const fileData = await uploadToDrive(title, GOOGLE_SHEET_MIME);
+    await applyTemplatePolishBestEffort(fileData.id, token, lang, defaultCurrency);
+    return {
+      spreadsheetId: fileData.id,
+      spreadsheetUrl: resolveGoogleSheetOpenUrl(fileData.id, fileData.webViewLink, false),
+      title: fileData.name || title,
+      savedToDrive: true,
+      deliveryMode: 'drive_direct',
+    };
+  } catch (err) {
+    if ((err as { message?: string })?.message === 'AUTH_EXPIRED') {
+      throw err;
+    }
+    // 3. Tertiary path: Save raw .xlsx file directly to Google Drive (works even if Sheets conversion is unavailable)
+    const rawFile = await uploadToDrive(fileName, XLSX_MIME);
+    return {
+      spreadsheetId: rawFile.id,
+      spreadsheetUrl: resolveGoogleSheetOpenUrl(rawFile.id, rawFile.webViewLink, true),
+      title: rawFile.name || fileName,
+      fileName,
+      savedToDrive: true,
+      deliveryMode: 'drive_direct',
+    };
   }
-
-  await applyTemplatePolishBestEffort(fileData.id, token, lang, defaultCurrency);
-
-  return {
-    spreadsheetId: fileData.id,
-    spreadsheetUrl: resolveGoogleSheetOpenUrl(fileData.id, fileData.webViewLink),
-    title: fileData.name || title,
-    savedToDrive: true,
-    deliveryMode: 'drive_direct',
-  };
 }
