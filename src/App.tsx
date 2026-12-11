@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Mic, Moon, Sun } from 'lucide-react';
+import { ExternalLink, FileSpreadsheet, Mic, Moon, Sun, X } from 'lucide-react';
 import { AnalyticsTab } from './components/AnalyticsTab';
 import { AppLockScreen } from './components/AppLockScreen';
 import { CalendarModal } from './components/CalendarModal';
@@ -62,6 +62,7 @@ import {
   initGoogleSheetsAuth,
   signInForGoogleSheets,
   signOutGoogleSheets,
+  tryOpenNativeExternalUrl,
   type CreatedGoogleSheetResult,
 } from './utils/googleSheetsTemplate';
 import {
@@ -149,34 +150,54 @@ export default function App() {
   const initialPlanLoad = useMemo(() => loadInitialPlan(), []);
   const now = useMemo(() => new Date(), []);
 
-  const { autostart, forceSplash } = useMemo(() => {
+  const { autostart, forceSplash, gdriveTemplate, urlLang, urlCurrency } = useMemo(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
+      const rawLang = sp.get('lang');
+      const rawCurr = sp.get('currency');
+      const urlLang: LangCode | null =
+        rawLang === 'en' || rawLang === 'uk' || rawLang === 'ru' ? rawLang : null;
+      const urlCurrency: CurrencyCode | null =
+        rawCurr === 'UAH' || rawCurr === 'USD' || rawCurr === 'EUR' || rawCurr === 'RUB'
+          ? rawCurr
+          : null;
       return {
         autostart: sp.get('autostart') === '1',
         forceSplash: sp.get('splash') === '1',
+        gdriveTemplate: sp.get('gdrive_template') === '1',
+        urlLang,
+        urlCurrency,
       };
     } catch {
-      return { autostart: false, forceSplash: false };
+      return {
+        autostart: false,
+        forceSplash: false,
+        gdriveTemplate: false,
+        urlLang: null as LangCode | null,
+        urlCurrency: null as CurrencyCode | null,
+      };
     }
   }, []);
 
   // Settings & preferences
   const [onboarded, setOnboarded] = useState<boolean>(() => {
-    if (autostart || forceSplash) return true;
+    if (autostart || forceSplash || gdriveTemplate) return true;
     return safeStorageGet(STORAGE_KEY_ONBOARDED) === '1';
   });
   const [countryId, setCountryId] = useState<string>(() => safeStorageGet(STORAGE_KEY_COUNTRY) || 'UA');
   const [lang, setLang] = useState<LangCode>(() => {
+    if (urlLang) return urlLang;
     const stored = safeStorageGet(STORAGE_KEY_LANG);
     return stored === 'en' || stored === 'uk' || stored === 'ru' ? stored : 'ru';
   });
   const [defaultCurrency, setDefaultCurrency] = useState<CurrencyCode>(() => {
+    if (urlCurrency) return urlCurrency;
     const stored = safeStorageGet(STORAGE_KEY_DEFCURR);
     if (stored === 'UAH' || stored === 'USD' || stored === 'EUR' || stored === 'RUB') return stored;
     return 'UAH';
   });
   const [displayCurrency, setDisplayCurrency] = useState<CurrencyCode>(() => {
+    if (urlCurrency) return urlCurrency;
     const stored = safeStorageGet(STORAGE_KEY_DEFCURR);
     if (stored === 'UAH' || stored === 'USD' || stored === 'EUR' || stored === 'RUB') return stored;
     return 'UAH';
@@ -292,10 +313,11 @@ export default function App() {
   const [createdGoogleSheet, setCreatedGoogleSheet] = useState<CreatedGoogleSheetResult | null>(
     null
   );
+  const [gdriveHandoffOpen, setGdriveHandoffOpen] = useState<boolean>(gdriveTemplate);
   const googleAuthInitRef = useRef(false);
 
   useEffect(() => {
-    if (!settingsOpen || googleAuthInitRef.current) return;
+    if ((!settingsOpen && !gdriveHandoffOpen) || googleAuthInitRef.current) return;
     googleAuthInitRef.current = true;
     const unsubscribe = initGoogleSheetsAuth((state) => {
       setGoogleAuth(state);
@@ -303,11 +325,11 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [settingsOpen]);
+  }, [settingsOpen, gdriveHandoffOpen]);
 
   // Brief launch splash for returning users (tap anywhere to skip)
   const [launchSplashVisible, setLaunchSplashVisible] = useState<boolean>(() =>
-    forceSplash ? true : !autostart && onboarded
+    forceSplash ? true : !autostart && !gdriveTemplate && onboarded
   );
   const [launchSplashFading, setLaunchSplashFading] = useState<boolean>(false);
 
@@ -365,7 +387,11 @@ export default function App() {
       if (!redirectRes) return;
       setGoogleAuth({ signedIn: true, email: redirectRes.email, hasToken: true });
       if (redirectRes.shouldAutoCreateTemplate) {
-        setSettingsOpen(true);
+        if (!gdriveTemplate) {
+          setSettingsOpen(true);
+        } else {
+          setGdriveHandoffOpen(true);
+        }
         setGoogleSheetsBusy(true);
         try {
           const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
@@ -1093,7 +1119,18 @@ export default function App() {
     try {
       let email = googleAuth.email;
       if (!getCachedSheetsToken()) {
-        const signed = await signInForGoogleSheets();
+        const signed = await signInForGoogleSheets({ lang, defaultCurrency });
+        if (signed.openedExternalHandoff) {
+          showToast(
+            pickLang(
+              lang,
+              'Opening Google Drive sign-in in your browser...',
+              'Открываем вход в Google Диск в браузере...',
+              'Відкриваємо вхід у Google Диск у браузері...'
+            )
+          );
+          return;
+        }
         if (signed.redirected) {
           return;
         }
@@ -1811,6 +1848,155 @@ export default function App() {
         }}
         onClose={() => setDatePickerReq(null)}
       />
+
+      {/* Focused Google Drive Template Handoff Modal (opened via ?gdrive_template=1 from Android APK into Chrome) */}
+      {gdriveHandoffOpen && (
+        <div
+          data-testid="gdrive-handoff-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={pickLang(
+            lang,
+            'Save template to Google Drive',
+            'Сохранить образец на Google Диск',
+            'Зберегти зразок на Google Диск'
+          )}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setGdriveHandoffOpen(false);
+          }}
+          className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-slate-950/76 backdrop-blur-sm"
+        >
+          <div className="app-surface w-full max-w-sm p-4 space-y-3.5 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-black leading-snug">
+                    {pickLang(
+                      lang,
+                      'Google Drive Template',
+                      'Образец на Google Диск',
+                      'Зразок на Google Диск'
+                    )}
+                  </h2>
+                  <p className="text-[11px] font-bold text-muted leading-snug">
+                    {pickLang(
+                      lang,
+                      'Choose your Google account to save the NeuroMint template',
+                      'Выберите Google-аккаунт для сохранения таблицы NeuroMint',
+                      'Оберіть Google-акаунт для збереження таблиці NeuroMint'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="gdrive-handoff-close"
+                onClick={() => setGdriveHandoffOpen(false)}
+                aria-label={pickLang(lang, 'Close', 'Закрыть', 'Закрити')}
+                className="w-8 h-8 rounded-full app-subsurface flex items-center justify-center text-muted shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!googleSheetsBusy && !createdGoogleSheet && (
+              <button
+                type="button"
+                data-testid="gdrive-handoff-save-btn"
+                onClick={() => void handleOpenGoogleSheetsTemplate()}
+                className="gsi-material-button w-full"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 48 48"
+                  aria-hidden="true"
+                  className="shrink-0"
+                >
+                  <path
+                    fill="#EA4335"
+                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                  />
+                </svg>
+                <span className="whitespace-normal text-center leading-snug">
+                  {pickLang(
+                    lang,
+                    'Sign in with Google & Save to Drive',
+                    'Войти в Google и сохранить на Диск',
+                    'Увійти в Google і зберегти на Диск'
+                  )}
+                </span>
+              </button>
+            )}
+
+            {googleSheetsBusy && (
+              <div
+                data-testid="gdrive-handoff-preparing"
+                className="app-subsurface p-3 space-y-2 border border-indigo-500/35"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="w-4 h-4 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="text-xs font-black leading-snug">
+                    {pickLang(
+                      lang,
+                      'Preparing spreadsheet on Google Drive...',
+                      'Подготовка Google Таблицы на вашем Диске...',
+                      'Підготовка Google Таблиці на вашому Диску...'
+                    )}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-indigo-500/15 overflow-hidden">
+                  <div className="h-full w-2/3 rounded-full bg-indigo-500 animate-pulse" />
+                </div>
+              </div>
+            )}
+
+            {!googleSheetsBusy && createdGoogleSheet && (
+              <div
+                data-testid="gdrive-handoff-ready"
+                className="app-subsurface p-3 space-y-2.5 border border-emerald-500/45"
+              >
+                <div className="text-xs font-black text-emerald-700 dark:text-emerald-300 leading-snug">
+                  ✅ {pickLang(lang, 'Saved to Google Drive', 'Сохранено на Google Диск', 'Збережено на Google Диск')}
+                </div>
+                <a
+                  href={createdGoogleSheet.spreadsheetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="gdrive-handoff-open-link"
+                  onClick={(e) => {
+                    if (tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
+                      e.preventDefault();
+                    }
+                  }}
+                  className="w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 text-center shadow-sm transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>{pickLang(lang, 'Open', 'Открыть', 'Відкрити')}</span>
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Toast Notification — responsive wrapping so warnings never overflow screen width at 125% scale */}
       {toastMsg && (

@@ -212,10 +212,22 @@ test('all 45 plates keep Balance centered-high, Income left, Expense right, zero
 
       assert.equal(bal.label, 'Баланс');
       assert.equal(bal.inkColor, '#ffffff');
-      assert.ok(bal.xPct >= 44 && bal.xPct <= 56, `Balance on ${m.plateKey} should stay centered (got x=${bal.xPct})`);
-      assert.ok(bal.yPct <= 22, `Balance on ${m.plateKey} should stay high (got y=${bal.yPct})`);
-      assert.ok(inc.xPct <= 36, `Income on ${m.plateKey} should align left (got x=${inc.xPct})`);
-      assert.ok(exp.xPct >= 64, `Expense on ${m.plateKey} should align right (got x=${exp.xPct})`);
+      assert.ok(bal.xPct >= 48 && bal.xPct <= 52, `Balance on ${m.plateKey} should stay centered (got x=${bal.xPct})`);
+      assert.ok(bal.yPct <= 15, `Balance on ${m.plateKey} should stay high (got y=${bal.yPct})`);
+      assert.ok(inc.xPct <= 30, `Income on ${m.plateKey} should align left (got x=${inc.xPct})`);
+      assert.ok(exp.xPct >= 70, `Expense on ${m.plateKey} should align right (got x=${exp.xPct})`);
+      assert.ok(
+        Math.abs(inc.yPct - exp.yPct) <= 0.2,
+        `Income (y=${inc.yPct}) and Expense (y=${exp.yPct}) on ${m.plateKey} must be aligned on the exact same row under Balance`
+      );
+      assert.ok(
+        inc.yPct > bal.yPct + 8 && inc.yPct <= 28.5,
+        `Income/Expense row (y=${inc.yPct}) on ${m.plateKey} must sit cleanly directly underneath Balance (y=${bal.yPct})`
+      );
+      assert.ok(
+        Math.abs(inc.xPct + exp.xPct - 100) <= 1.5,
+        `Income (x=${inc.xPct}) and Expense (x=${exp.xPct}) on ${m.plateKey} must be symmetrically aligned left/right`
+      );
       assert.ok(ig > ir && ig > ib);
       assert.ok(er > eg + 80 && er > eb + 60);
 

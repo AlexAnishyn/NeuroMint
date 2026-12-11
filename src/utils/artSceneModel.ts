@@ -333,8 +333,8 @@ export const PLATE_ANCHORS: Record<ArtPlateKey, PlateAnchors> = {
     expense: [80, 17],
     salary: [81, 52], // Open silver-and-gold toy-brick Bank Vault overflowing with gold brick ingots & coin studs
     incomeExtra: [53, 33],
-    housing: [21, 25], // Red-and-white modular plastic-brick townhouse
-    cafe: [26, 44], // Teal-and-yellow striped toy-brick espresso kiosk roof cleanly above smiling barista
+    housing: [22, 36], // Red-and-white modular plastic-brick townhouse facade
+    cafe: [28, 52], // Teal-and-yellow striped toy-brick Espresso kiosk
     groceries: [79, 80], // Rainbow-awning brick market stall with apples, carrots, croissants & banana
     transport: [26, 80], // Sleek blue-and-yellow toy-brick convertible car
     extraCenter: [52, 74],
@@ -423,8 +423,8 @@ export const PLATE_ANCHORS: Record<ArtPlateKey, PlateAnchors> = {
     expense: [81, 18],
     salary: [81, 41], // Open brass-bound Polar Expedition Treasure Chest with gold bars & ice sapphires
     incomeExtra: [52, 30],
-    housing: [21, 21], // Bright vermilion-red wooden Scandinavian polar expedition lodges
-    cafe: [21, 43], // Glowing snow-block igloo hot-chocolate & cinnamon-bun cafe
+    housing: [22, 35], // Bright vermilion-red wooden Scandinavian polar expedition lodges
+    cafe: [21, 50], // Glowing snow-block igloo hot-chocolate & cinnamon-bun cafe
     groceries: [78, 80], // Snowy harbor stall with fresh salmon, arctic berries, sourdough & cheese
     transport: [25, 79], // Bright-orange steel Arctic Icebreaker Research Ship
     extraCenter: [50, 73],
@@ -438,8 +438,8 @@ export const PLATE_ANCHORS: Record<ArtPlateKey, PlateAnchors> = {
     expense: [79, 22],
     salary: [81, 56], // Open iron Gold-Rush Frontier Bank Vault overflowing with stacked gold bars & gold sacks
     incomeExtra: [54, 33],
-    housing: [35, 24], // Two-story weathered timber Western frontier hotel & sheriff building
-    cafe: [19, 44], // Wooden Wild West saloon veranda & lanterns cleanly above seated patrons
+    housing: [35, 35], // Two-story weathered timber Western frontier hotel & sheriff building
+    cafe: [19, 49], // Wooden Wild West saloon veranda & lanterns cleanly above seated patrons
     groceries: [78, 80], // Frontier wooden general-store counter with apples, loaves, honey jars & bean sacks
     transport: [24, 83], // Gleaming black-and-crimson 1880s American Steam Locomotive
     extraCenter: [49, 73],
@@ -498,8 +498,8 @@ export const PLATE_ANCHORS: Record<ArtPlateKey, PlateAnchors> = {
     expense: [80, 19],
     salary: [81, 53], // Massive lantern-lit Pirate Treasure Cave overflowing with gold doubloons, bars & emeralds
     incomeExtra: [51, 35],
-    housing: [28, 20], // Cliffside weathered wooden pirate lookout fortress
-    cafe: [19, 46], // Palm-thatch beachside pirate tavern pier with steaming mugs
+    housing: [28, 35], // Cliffside weathered wooden pirate lookout fortress
+    cafe: [19, 51], // Palm-thatch beachside pirate tavern pier with steaming mugs
     groceries: [79, 80], // Dockside tropical cart with golden pineapples, green coconuts, mangoes & loaves
     transport: [25, 78], // Grand classic wooden Pirate Galleon sailing ship in emerald cove
     extraCenter: [49, 84],
@@ -2350,17 +2350,13 @@ export function buildArtSceneModel(
 
   const netUAH = incomeUAH - expenseUAH;
 
-  // Top triad: Balance centered-high, Income on the left, Expenses on the right.
-  const [rawBalX, rawBalY] = resolveAnchorCoord(plateAnchors.balance, flipX);
-  const balX = Math.max(47.5, Math.min(52.5, rawBalX));
-  const balY = Math.max(11.8, Math.min(13.8, rawBalY));
-  const triadRowY = Math.max(
-    25.4,
-    Math.min(28.4, Math.round(((plateAnchors.income[1] + plateAnchors.expense[1]) / 2 + 3.5) * 10) / 10)
-  );
-  const incX = 22.5;
+  // Top triad: Balance centered-high, with Income (left) and Expenses (right) locked directly underneath on one horizontal row.
+  const balX = 50;
+  const balY = 12.2;
+  const triadRowY = 25.2;
+  const incX = 21.5;
   const incY = triadRowY;
-  const expX = 77.5;
+  const expX = 78.5;
   const expY = triadRowY;
 
   const hotspots: ArtSceneHotspot[] = [
@@ -2641,8 +2637,8 @@ export function resolveHotspotCollisions(
   const nodes = hotspots.map((spot) => {
     const box = estimateHotspotBoxPct(spot);
     const [cx, cy] = clampToStage(spot.xPct, spot.yPct, box);
-    const priorityWeight =
-      spot.kind === 'balance' ? 0.04 : spot.kind === 'income' || spot.kind === 'expense' ? 0.06 : 1.0;
+    // Keep top triad (Balance, Income, Expenses) pinned in clean symmetric alignment; categories yield cleanly around them.
+    const isTriad = spot.kind === 'balance' || spot.kind === 'income' || spot.kind === 'expense';
     return {
       spot,
       box,
@@ -2650,17 +2646,45 @@ export function resolveHotspotCollisions(
       origY: cy,
       x: cx,
       y: cy,
-      weight: priorityWeight,
+      weight: isTriad ? 0 : 1.0,
     };
   });
 
-  // Phase 1: Iterative minimum-displacement relaxation
+  // Pre-align Income (left) and Expenses (right) symmetrically on the exact same row right beneath Balance
+  const balNode = nodes.find((n) => n.spot.kind === 'balance');
+  const incNode = nodes.find((n) => n.spot.kind === 'income');
+  const expNode = nodes.find((n) => n.spot.kind === 'expense');
+  if (balNode) {
+    balNode.x = 50;
+    balNode.y = Math.max(balNode.box.hPct / 2 + 5.2, Math.min(13.8, balNode.origY));
+  }
+  if (incNode && expNode) {
+    const minRowY = balNode
+      ? balNode.y + (balNode.box.hPct + Math.max(incNode.box.hPct, expNode.box.hPct)) / 2 + SAFE_GAP_Y_PCT
+      : 25.2;
+    const rowY = Math.max(24.8, Math.min(28.0, minRowY));
+    const maxHalfW = Math.max(incNode.box.wPct / 2, expNode.box.wPct / 2);
+    // Symmetric left/right alignment with comfortable edge margin & guaranteed center separation
+    const minFromEdge = maxHalfW + 2.4;
+    const symX = Math.max(minFromEdge, Math.min(23.5, 50 - maxHalfW - SAFE_GAP_X_PCT / 2 - 1.2));
+    incNode.x = symX;
+    expNode.x = 100 - symX;
+    incNode.y = rowY;
+    expNode.y = rowY;
+    incNode.origX = incNode.x;
+    incNode.origY = rowY;
+    expNode.origX = expNode.x;
+    expNode.origY = rowY;
+  }
+
+  // Phase 1: Iterative minimum-displacement relaxation (category nodes yield cleanly around pinned top triad)
   for (let iter = 0; iter < 65; iter += 1) {
     let maxViolation = 0;
 
     // 1a. Keep clear of reserved corner zones (date badge & bottom-right controls)
     for (let i = 0; i < nodes.length; i += 1) {
       const n = nodes[i];
+      if (n.weight === 0) continue;
       const halfW = n.box.wPct / 2;
       const halfH = n.box.hPct / 2;
       for (const ex of exclusions) {
@@ -2673,10 +2697,8 @@ export function resolveHotspotCollisions(
         if (overlapX > 0 && overlapY > 0) {
           maxViolation = Math.max(maxViolation, Math.min(overlapX, overlapY));
           if (exTop === 0) {
-            // Top date corner: always nudge downward to preserve horizontal centering of Balance
             n.y += overlapY + 0.6;
           } else {
-            // Bottom corner exclusion: push up or inward
             if (overlapY <= overlapX * 1.3) {
               n.y -= overlapY + 0.6;
             } else if (exRight === 100) {
@@ -2705,8 +2727,9 @@ export function resolveHotspotCollisions(
         const overlapY = reqY - Math.abs(dy);
 
         if (overlapX > 0 && overlapY > 0) {
-          maxViolation = Math.max(maxViolation, Math.min(overlapX, overlapY));
           const wSum = a.weight + b.weight;
+          if (wSum === 0) continue; // Triad nodes are already symmetrically aligned
+          maxViolation = Math.max(maxViolation, Math.min(overlapX, overlapY));
           const shareA = a.weight / wSum;
           const shareB = b.weight / wSum;
 
@@ -2722,7 +2745,6 @@ export function resolveHotspotCollisions(
             const push = overlapY + 0.45;
             a.y -= dirY * push * shareA;
             b.y += dirY * push * shareB;
-            // Small horizontal nudge if nearly vertically stacked
             if (Math.abs(dx) < 6 && canFitSideBySide) {
               const dirX = dx === 0 ? (a.origX <= b.origX ? 1 : -1) : Math.sign(dx);
               a.x -= dirX * 0.4 * shareA;
@@ -2735,12 +2757,16 @@ export function resolveHotspotCollisions(
             b.x += dirX * push * shareB;
           }
 
-          const [ax, ay] = clampToStage(a.x, a.y, a.box);
-          a.x = ax;
-          a.y = ay;
-          const [bx, by] = clampToStage(b.x, b.y, b.box);
-          b.x = bx;
-          b.y = by;
+          if (a.weight > 0) {
+            const [ax, ay] = clampToStage(a.x, a.y, a.box);
+            a.x = ax;
+            a.y = ay;
+          }
+          if (b.weight > 0) {
+            const [bx, by] = clampToStage(b.x, b.y, b.box);
+            b.x = bx;
+            b.y = by;
+          }
         }
       }
     }
@@ -2748,11 +2774,12 @@ export function resolveHotspotCollisions(
     if (maxViolation <= 0.02) break;
   }
 
-  // Phase 2: Deterministic nearest-clear-slot sweep for any stubborn crowded case (e.g. 9+ huge labels)
+  // Phase 2: Deterministic nearest-clear-slot sweep for any stubborn crowded category labels (triad stays pinned!)
   for (let pass = 0; pass < 2; pass += 1) {
     let movedAny = false;
     for (let i = nodes.length - 1; i >= 0; i -= 1) {
       const n = nodes[i];
+      if (n.weight === 0) continue;
       const others = nodes
         .filter((_, idx) => idx !== i)
         .map((o) => ({ x: o.x, y: o.y, box: o.box }));
@@ -2780,9 +2807,6 @@ export function resolveHotspotCollisions(
       ]) {
         for (let gy = minY; gy <= maxY; gy += 1.8) {
           for (let gx = minX; gx <= maxX; gx += 2.2) {
-            if (n.spot.kind === 'balance' && (gx < 45 || gx > 55 || gy > 21)) continue;
-            if (n.spot.kind === 'income' && gx > 35) continue;
-            if (n.spot.kind === 'expense' && gx < 65) continue;
             if (!overlapsAnyBox(gx, gy, n.box, others, exclusions, gxGap, gyGap)) {
               const dist = Math.hypot(gx - n.origX, gy - n.origY);
               if (dist < bestDist) {

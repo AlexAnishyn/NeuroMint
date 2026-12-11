@@ -14,6 +14,16 @@ import {
   type ArtDeckSessionState,
 } from '../utils/artDeckSession';
 import { formatMoney, txAmountUAH } from '../utils/currency';
+import {
+  IDENTITY_ZOOM,
+  clampPanOffset,
+  computePinchTransform,
+  computeZoomAroundPoint,
+  getTouchDistance,
+  getTouchMidpoint,
+  type Point2D,
+  type ZoomTransform,
+} from '../utils/pinchZoom';
 
 export interface PicturesTabProps {
   lang: LangCode;
@@ -451,6 +461,25 @@ export const PicturesTab = React.memo(function PicturesTab({
   const [spinning, setSpinning] = useState(false);
   const [savingPng, setSavingPng] = useState(false);
 
+  // Fullscreen pinch-to-zoom & pan state
+  const [fsZoom, setFsZoom] = useState<ZoomTransform>(IDENTITY_ZOOM);
+  const [isFsGesturing, setIsFsGesturing] = useState(false);
+  const fsZoomViewportRef = useRef<HTMLDivElement | null>(null);
+  const fsZoomRef = useRef<ZoomTransform>(IDENTITY_ZOOM);
+  fsZoomRef.current = fsZoom;
+  const pinchGestureRef = useRef<{
+    startScale: number;
+    startPan: Point2D;
+    startDistance: number;
+    startMidpoint: Point2D;
+  } | null>(null);
+  const panGestureRef = useRef<{
+    startX: number;
+    startY: number;
+    startPan: Point2D;
+  } | null>(null);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+
   // Sync deck session whenever UI style changes or user returns to Pictures from another tab
   useEffect(() => {
     setSelectedSpotId(null);
@@ -535,8 +564,18 @@ export const PicturesTab = React.memo(function PicturesTab({
     }
   }, [deckState.remainingQueue, scene.imageUrl]);
 
-  // Close fullscreen modal on Escape key
+  const commitFsZoom = (next: ZoomTransform) => {
+    fsZoomRef.current = next;
+    setFsZoom(next);
+  };
+
+  // Close fullscreen modal on Escape key & reset zoom state whenever fullscreen toggles
   useEffect(() => {
+    fsZoomRef.current = IDENTITY_ZOOM;
+    setFsZoom(IDENTITY_ZOOM);
+    setIsFsGesturing(false);
+    pinchGestureRef.current = null;
+    panGestureRef.current = null;
     if (!fullscreenOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setFullscreenOpen(false);
@@ -544,6 +583,157 @@ export const PicturesTab = React.memo(function PicturesTab({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [fullscreenOpen]);
+
+  // Native non-passive touch listeners so two-finger pinch-to-zoom & zoomed pan work smoothly on Android WebView & mobile browsers
+  useEffect(() => {
+    if (!fullscreenOpen) return;
+    const vp = fsZoomViewportRef.current;
+    if (!vp) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      const touches = e.touches;
+      if (touches.length === 2) {
+        if (e.cancelable) e.preventDefault();
+        const p1 = { x: touches[0].clientX, y: touches[0].clientY };
+        const p2 = { x: touches[1].clientX, y: touches[1].clientY };
+        panGestureRef.current = null;
+        pinchGestureRef.current = {
+          startScale: fsZoomRef.current.scale,
+          startPan: { x: fsZoomRef.current.x, y: fsZoomRef.current.y },
+          startDistance: Math.max(8, getTouchDistance(p1, p2)),
+          startMidpoint: getTouchMidpoint(p1, p2),
+        };
+        setIsFsGesturing(true);
+        return;
+      }
+
+      if (touches.length === 1) {
+        const t = touches[0];
+        const now = Date.now();
+        const prevTap = lastTapRef.current;
+        if (
+          prevTap &&
+          now - prevTap.time < 300 &&
+          Math.hypot(t.clientX - prevTap.x, t.clientY - prevTap.y) < 34
+        ) {
+          lastTapRef.current = null;
+          const rect = vp.getBoundingClientRect();
+          const targetScale = fsZoomRef.current.scale > 1.15 ? 1 : 2.2;
+          commitFsZoom(
+            computeZoomAroundPoint(
+              fsZoomRef.current,
+              targetScale,
+              { x: t.clientX, y: t.clientY },
+              { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+            )
+          );
+          return;
+        }
+        lastTapRef.current = { time: now, x: t.clientX, y: t.clientY };
+
+        if (fsZoomRef.current.scale > 1.02) {
+          panGestureRef.current = {
+            startX: t.clientX,
+            startY: t.clientY,
+            startPan: { x: fsZoomRef.current.x, y: fsZoomRef.current.y },
+          };
+          setIsFsGesturing(true);
+        }
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const rect = vp.getBoundingClientRect();
+      const touches = e.touches;
+
+      if (touches.length === 2) {
+        if (e.cancelable) e.preventDefault();
+        const p1 = { x: touches[0].clientX, y: touches[0].clientY };
+        const p2 = { x: touches[1].clientX, y: touches[1].clientY };
+        const dist = getTouchDistance(p1, p2);
+        const mid = getTouchMidpoint(p1, p2);
+
+        if (!pinchGestureRef.current) {
+          pinchGestureRef.current = {
+            startScale: fsZoomRef.current.scale,
+            startPan: { x: fsZoomRef.current.x, y: fsZoomRef.current.y },
+            startDistance: Math.max(8, dist),
+            startMidpoint: mid,
+          };
+        }
+
+        const next = computePinchTransform({
+          startScale: pinchGestureRef.current.startScale,
+          startPan: pinchGestureRef.current.startPan,
+          startDistance: pinchGestureRef.current.startDistance,
+          currentDistance: dist,
+          startMidpoint: pinchGestureRef.current.startMidpoint,
+          currentMidpoint: mid,
+          viewport: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        });
+        commitFsZoom(next);
+        return;
+      }
+
+      if (touches.length === 1 && panGestureRef.current && fsZoomRef.current.scale > 1.02) {
+        if (e.cancelable) e.preventDefault();
+        const dx = touches[0].clientX - panGestureRef.current.startX;
+        const dy = touches[0].clientY - panGestureRef.current.startY;
+        const clamped = clampPanOffset(
+          panGestureRef.current.startPan.x + dx,
+          panGestureRef.current.startPan.y + dy,
+          fsZoomRef.current.scale,
+          rect.width,
+          rect.height
+        );
+        commitFsZoom({ scale: fsZoomRef.current.scale, x: clamped.x, y: clamped.y });
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 1 && fsZoomRef.current.scale > 1.02) {
+        pinchGestureRef.current = null;
+        panGestureRef.current = {
+          startX: e.touches[0].clientX,
+          startY: e.touches[0].clientY,
+          startPan: { x: fsZoomRef.current.x, y: fsZoomRef.current.y },
+        };
+        return;
+      }
+      if (e.touches.length === 0) {
+        pinchGestureRef.current = null;
+        panGestureRef.current = null;
+        setIsFsGesturing(false);
+        if (fsZoomRef.current.scale <= 1.03) {
+          commitFsZoom(IDENTITY_ZOOM);
+        }
+      }
+    };
+
+    vp.addEventListener('touchstart', onTouchStart, { passive: false });
+    vp.addEventListener('touchmove', onTouchMove, { passive: false });
+    vp.addEventListener('touchend', onTouchEnd, { passive: true });
+    vp.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      vp.removeEventListener('touchstart', onTouchStart);
+      vp.removeEventListener('touchmove', onTouchMove);
+      vp.removeEventListener('touchend', onTouchEnd);
+      vp.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [fullscreenOpen]);
+
+  const handleFsWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const rect = fsZoomViewportRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const factor = e.deltaY < 0 ? 1.16 : 1 / 1.16;
+    const next = computeZoomAroundPoint(
+      fsZoomRef.current,
+      fsZoomRef.current.scale * factor,
+      { x: e.clientX, y: e.clientY },
+      { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+    );
+    commitFsZoom(next);
+  };
 
   const selectedSpot: ArtSceneHotspot | null = useMemo(() => {
     if (!selectedSpotId) return null;
@@ -557,6 +747,7 @@ export const PicturesTab = React.memo(function PicturesTab({
 
   const handleRegenerate = () => {
     setSelectedSpotId(null);
+    commitFsZoom(IDENTITY_ZOOM);
     triggerSpin();
     setDeckState(stepArtDeckSession(uiStyle, tabVisitCount));
   };
@@ -729,6 +920,17 @@ export const PicturesTab = React.memo(function PicturesTab({
                 {scene.periodLabel}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {fsZoom.scale > 1.02 && (
+                  <button
+                    type="button"
+                    data-testid="art-fs-zoom-reset"
+                    onClick={() => commitFsZoom(IDENTITY_ZOOM)}
+                    aria-label={pickLang(lang, 'Reset zoom', 'Сбросить масштаб', 'Скинути масштаб')}
+                    className="art-corner-btn px-2.5 h-8 rounded-full text-[11px] font-black tabular-nums flex items-center justify-center cursor-pointer"
+                  >
+                    {fsZoom.scale.toFixed(1)}×
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="art-fs-regen-btn"
@@ -750,17 +952,37 @@ export const PicturesTab = React.memo(function PicturesTab({
               </div>
             </div>
 
-            <ArtworkStage
-              scene={scene}
-              displayedUrl={displayedUrl}
-              isTransitioning={isTransitioning}
-              selectedSpotId={selectedSpotId}
-              fullscreen
-              savingPng={savingPng}
-              lang={lang}
-              onSelectSpot={(id) => setSelectedSpotId((prev) => (prev === id ? null : id))}
-              onDownload={() => void handleSaveArtwork()}
-            />
+            <div
+              ref={fsZoomViewportRef}
+              data-testid="art-fullscreen-zoom-viewport"
+              data-zoom-scale={fsZoom.scale.toFixed(2)}
+              onWheel={handleFsWheel}
+              style={{ touchAction: 'none' }}
+              className="w-full overflow-hidden rounded-[22px] flex items-center justify-center"
+            >
+              <div
+                data-testid="art-fullscreen-zoom-content"
+                style={{
+                  transform: `translate3d(${fsZoom.x}px, ${fsZoom.y}px, 0) scale(${fsZoom.scale})`,
+                  transformOrigin: 'center center',
+                }}
+                className={`w-full will-change-transform ${
+                  isFsGesturing ? '' : 'transition-transform duration-150 ease-out'
+                }`}
+              >
+                <ArtworkStage
+                  scene={scene}
+                  displayedUrl={displayedUrl}
+                  isTransitioning={isTransitioning}
+                  selectedSpotId={selectedSpotId}
+                  fullscreen
+                  savingPng={savingPng}
+                  lang={lang}
+                  onSelectSpot={(id) => setSelectedSpotId((prev) => (prev === id ? null : id))}
+                  onDownload={() => void handleSaveArtwork()}
+                />
+              </div>
+            </div>
           </div>
         </div>
       )}

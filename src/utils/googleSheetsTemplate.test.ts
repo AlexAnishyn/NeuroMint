@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { buildExcelTemplateBuffer } from './excelTemplate';
 import {
   GOOGLE_SHEET_MIME,
+  HOSTED_GOOGLE_DRIVE_HANDOFF_URL,
   SHEETS_SCOPES,
   XLSX_MIME,
   buildDriveMultipartSheetUploadBody,
+  buildGoogleDriveHandoffUrl,
   buildGoogleSheetsAuthProvider,
   buildGoogleSheetsTemplatePayload,
   buildTemplateFormattingAndValidationRequests,
@@ -89,3 +91,14 @@ test('resolveGoogleSheetOpenUrl prefers Google Sheets webViewLink and falls back
     'https://docs.google.com/spreadsheets/d/abc123/edit'
   );
 });
+
+test('buildGoogleDriveHandoffUrl builds authorized HTTPS handoff URL with autostart, gdrive_template, lang, and currency', () => {
+  const urlStr = buildGoogleDriveHandoffUrl('ru', 'UAH');
+  const parsed = new URL(urlStr);
+  assert.equal(parsed.origin, new URL(HOSTED_GOOGLE_DRIVE_HANDOFF_URL).origin);
+  assert.equal(parsed.searchParams.get('autostart'), '1');
+  assert.equal(parsed.searchParams.get('gdrive_template'), '1');
+  assert.equal(parsed.searchParams.get('lang'), 'ru');
+  assert.equal(parsed.searchParams.get('currency'), 'UAH');
+});
+

@@ -798,67 +798,72 @@ export const SettingsModal = React.memo(function SettingsModal({
             </span>
           </button>
 
-          {/* Google Ads-Style Export to Google Drive -> Preparing -> Ready [Open] */}
-          <div className="space-y-1.5 pt-0.5">
-            {!googleHasToken ? (
-              <button
-                type="button"
-                data-testid="settings-open-google-sheets"
-                disabled={googleSheetsBusy}
-                onClick={onOpenGoogleSheetsTemplate}
-                className="gsi-material-button w-full"
-              >
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 48 48"
-                  aria-hidden="true"
-                  className="shrink-0"
-                >
-                  <path
-                    fill="#EA4335"
-                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                  />
-                </svg>
-                <span className="whitespace-normal text-center leading-snug">
-                  {googleSheetsBusy
-                    ? pickLang(
-                        lang,
-                        'Preparing spreadsheet for Google Drive...',
-                        'Подготовка таблицы для Google Диска...',
-                        'Підготовка таблиці для Google Диска...'
-                      )
-                    : pickLang(
-                        lang,
-                        'Save template to Google Drive',
-                        'Сохранить образец на Google Диск',
-                        'Зберегти зразок на Google Диск'
-                      )}
-                </span>
-              </button>
-            ) : (
-              <div className="space-y-1.5">
+          {/* Dedicated Styled Frame for Import Templates (clearly separated from Export / Import / Upload) */}
+          <div
+            data-testid="settings-templates-frame"
+            className="mt-2.5 rounded-[var(--radius-sub)] p-3 space-y-2.5 border-2 border-indigo-500/30 bg-indigo-500/[0.045] dark:bg-indigo-400/[0.06] shadow-sm"
+          >
+            <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-indigo-500/18">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-black leading-snug break-words">
+                    {pickLang(
+                      lang,
+                      'Import template',
+                      'Образец таблицы для заполнения',
+                      'Зразок таблиці для заповнення'
+                    )}
+                  </div>
+                  <div className="text-[10px] font-bold text-muted leading-snug break-words">
+                    {pickLang(
+                      lang,
+                      'Save to Google Drive or download as Excel (.xlsx)',
+                      'Сохраните на Google Диск или скачайте файлом Excel',
+                      'Збережіть на Google Диск або завантажте файлом Excel'
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Option 1: Save template directly to Google Drive */}
+            <div className="space-y-1.5">
+              {!googleHasToken ? (
                 <button
                   type="button"
                   data-testid="settings-open-google-sheets"
                   disabled={googleSheetsBusy}
                   onClick={onOpenGoogleSheetsTemplate}
-                  className="w-full py-2.5 px-3 rounded-[var(--radius-sub)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm flex items-center justify-center gap-2 text-center whitespace-normal leading-snug cursor-pointer disabled:opacity-60 transition-colors"
+                  className="gsi-material-button w-full"
                 >
-                  <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                  <span>
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 48 48"
+                    aria-hidden="true"
+                    className="shrink-0"
+                  >
+                    <path
+                      fill="#EA4335"
+                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                    />
+                  </svg>
+                  <span className="whitespace-normal text-center leading-snug">
                     {googleSheetsBusy
                       ? pickLang(
                           lang,
@@ -874,95 +879,123 @@ export const SettingsModal = React.memo(function SettingsModal({
                         )}
                   </span>
                 </button>
-                {googleEmail && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] font-bold text-muted">
-                    <span className="break-all">Google: {googleEmail}</span>
-                    <button
-                      type="button"
-                      data-testid="settings-google-signout"
-                      onClick={onSignOutGoogleSheets}
-                      className="inline-flex items-center gap-1 text-rose-500 hover:opacity-80 shrink-0 cursor-pointer"
-                    >
-                      <LogOut className="w-3 h-3" />
-                      <span>{pickLang(lang, 'Sign out', 'Выйти', 'Вийти')}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Google Ads-style live status bar while preparing */}
-            {googleSheetsBusy && (
-              <div
-                ref={googleCardRef}
-                data-testid="google-sheets-preparing-card"
-                className="app-subsurface p-3 space-y-2 border border-indigo-500/35"
-              >
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="w-4 h-4 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span className="text-xs font-black leading-snug">
-                    {pickLang(
-                      lang,
-                      'Preparing spreadsheet on Google Drive...',
-                      'Подготовка Google Таблицы на вашем Диске...',
-                      'Підготовка Google Таблиці на вашому Диску...'
-                    )}
-                  </span>
+              ) : (
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    data-testid="settings-open-google-sheets"
+                    disabled={googleSheetsBusy}
+                    onClick={onOpenGoogleSheetsTemplate}
+                    className="w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm flex items-center justify-center gap-2 text-center whitespace-normal leading-snug cursor-pointer disabled:opacity-60 transition-colors"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                    <span>
+                      {googleSheetsBusy
+                        ? pickLang(
+                            lang,
+                            'Preparing spreadsheet for Google Drive...',
+                            'Подготовка таблицы для Google Диска...',
+                            'Підготовка таблиці для Google Диска...'
+                          )
+                        : pickLang(
+                            lang,
+                            'Save template to Google Drive',
+                            'Сохранить образец на Google Диск',
+                            'Зберегти зразок на Google Диск'
+                          )}
+                    </span>
+                  </button>
+                  {googleEmail && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] font-bold text-muted">
+                      <span className="break-all">Google: {googleEmail}</span>
+                      <button
+                        type="button"
+                        data-testid="settings-google-signout"
+                        onClick={onSignOutGoogleSheets}
+                        className="inline-flex items-center gap-1 text-rose-500 hover:opacity-80 shrink-0 cursor-pointer"
+                      >
+                        <LogOut className="w-3 h-3" />
+                        <span>{pickLang(lang, 'Sign out', 'Выйти', 'Вийти')}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-indigo-500/15 overflow-hidden">
-                  <div className="h-full w-2/3 rounded-full bg-indigo-500 animate-pulse" />
-                </div>
-              </div>
-            )}
-
-            {/* Minimal ready card — just clean title & direct Open button, zero commentary */}
-            {!googleSheetsBusy && createdGoogleSheet && (
-              <div
-                ref={googleCardRef}
-                data-testid="google-sheets-created-card"
-                className="app-subsurface p-3 space-y-2 border border-emerald-500/45"
-              >
-                <div className="text-xs font-black text-emerald-700 dark:text-emerald-300 leading-snug break-words">
-                  ✅ {pickLang(lang, 'Saved to Google Drive', 'Сохранено на Google Диск', 'Збережено на Google Диск')}
-                </div>
-                <a
-                  href={createdGoogleSheet.spreadsheetUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="google-sheets-open-link"
-                  onClick={(e) => {
-                    if (tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
-                      e.preventDefault();
-                    }
-                  }}
-                  className="w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 text-center whitespace-normal leading-tight shadow-sm transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                  <span>{pickLang(lang, 'Open', 'Открыть', 'Відкрити')}</span>
-                </a>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            data-testid="settings-download-excel-template"
-            onClick={onDownloadExcelTemplate}
-            className="w-full app-subsurface py-2.5 px-3 text-xs font-extrabold flex items-center justify-center gap-2 text-center whitespace-normal leading-snug hover:opacity-90 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-teal-500 shrink-0" />
-            <span>
-              {pickLang(
-                lang,
-                'Download Excel file (.xlsx)',
-                'Скачать файлом Excel (.xlsx)',
-                'Завантажити файлом Excel (.xlsx)'
               )}
-            </span>
-          </button>
+
+              {/* Google Ads-style live status bar while preparing */}
+              {googleSheetsBusy && (
+                <div
+                  ref={googleCardRef}
+                  data-testid="google-sheets-preparing-card"
+                  className="app-surface p-3 space-y-2 border border-indigo-500/35 rounded-[var(--radius-input)]"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="w-4 h-4 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="text-xs font-black leading-snug">
+                      {pickLang(
+                        lang,
+                        'Preparing spreadsheet on Google Drive...',
+                        'Подготовка Google Таблицы на вашем Диске...',
+                        'Підготовка Google Таблиці на вашому Диску...'
+                      )}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-indigo-500/15 overflow-hidden">
+                    <div className="h-full w-2/3 rounded-full bg-indigo-500 animate-pulse" />
+                  </div>
+                </div>
+              )}
+
+              {/* Minimal ready card — just clean title & direct Open button, zero commentary */}
+              {!googleSheetsBusy && createdGoogleSheet && (
+                <div
+                  ref={googleCardRef}
+                  data-testid="google-sheets-created-card"
+                  className="app-surface p-3 space-y-2 border border-emerald-500/45 rounded-[var(--radius-input)]"
+                >
+                  <div className="text-xs font-black text-emerald-700 dark:text-emerald-300 leading-snug break-words">
+                    ✅ {pickLang(lang, 'Saved to Google Drive', 'Сохранено на Google Диск', 'Збережено на Google Диск')}
+                  </div>
+                  <a
+                    href={createdGoogleSheet.spreadsheetUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="google-sheets-open-link"
+                    onClick={(e) => {
+                      if (tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    className="w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-1.5 text-center whitespace-normal leading-tight shadow-sm transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>{pickLang(lang, 'Open', 'Открыть', 'Відкрити')}</span>
+                  </a>
+                </div>
+              )}
+            </div>
+
+            {/* Option 2: Download local Excel (.xlsx) file */}
+            <button
+              type="button"
+              data-testid="settings-download-excel-template"
+              onClick={onDownloadExcelTemplate}
+              className="w-full app-surface py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black border border-teal-500/40 hover:border-teal-500/70 flex items-center justify-center gap-2 text-center whitespace-normal leading-snug shadow-xs hover:opacity-95 cursor-pointer transition-colors"
+            >
+              <Download className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>
+                {pickLang(
+                  lang,
+                  'Download Excel file (.xlsx)',
+                  'Скачать файлом Excel (.xlsx)',
+                  'Завантажити файлом Excel (.xlsx)'
+                )}
+              </span>
+            </button>
+          </div>
 
           {/* Smart Excel Preview Confirmation Card */}
           {pendingImport && previewStats && (

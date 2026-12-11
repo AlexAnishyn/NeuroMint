@@ -209,27 +209,48 @@ export function initGoogleSheetsAuth(
   }
 }
 
+export const HOSTED_GOOGLE_DRIVE_HANDOFF_URL =
+  'https://ais-pre-umvezuqtr5x7tfcalr6xcz-207426376303.europe-west3.run.app';
+
+export function buildGoogleDriveHandoffUrl(
+  lang: LangCode,
+  defaultCurrency: CurrencyCode,
+  baseUrl = HOSTED_GOOGLE_DRIVE_HANDOFF_URL
+): string {
+  const url = new URL(baseUrl);
+  url.searchParams.set('autostart', '1');
+  url.searchParams.set('gdrive_template', '1');
+  url.searchParams.set('lang', lang);
+  url.searchParams.set('currency', defaultCurrency);
+  return url.toString();
+}
+
 export interface GoogleSheetsSignInResult {
   email: string | null;
   accessToken: string;
   redirected?: boolean;
+  openedExternalHandoff?: boolean;
 }
 
-export async function signInForGoogleSheets(): Promise<GoogleSheetsSignInResult> {
+export async function signInForGoogleSheets(options?: {
+  lang?: LangCode;
+  defaultCurrency?: CurrencyCode;
+}): Promise<GoogleSheetsSignInResult> {
+  // In the offline Android APK WebView (http://127.0.0.1), Google OAuth blocks embedded WebViews
+  // and Firebase rejects 127.0.0.1 as an unauthorized domain. Launch the authorized HTTPS app URL
+  // in Android Chrome where the user's Google accounts are ready for 1-tap Google Drive saving.
+  if (isEmbeddedAndroidWebView()) {
+    const handoffUrl = buildGoogleDriveHandoffUrl(
+      options?.lang || 'ru',
+      options?.defaultCurrency || 'UAH'
+    );
+    if (tryOpenNativeExternalUrl(handoffUrl)) {
+      return { email: null, accessToken: '', openedExternalHandoff: true };
+    }
+  }
+
   const auth = ensureFirebaseAuth();
   const provider = buildGoogleSheetsAuthProvider();
-
-  // In Android APK WebView, popups are blocked by WebView default — use in-page Google OAuth redirect
-  // so Google's official Account Picker opens cleanly in-app and returns straight to NeuroMint.
-  if (isEmbeddedAndroidWebView()) {
-    try {
-      sessionStorage.setItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY, '1');
-    } catch {
-      // ignore storage restriction
-    }
-    await signInWithRedirect(auth, provider);
-    return { email: null, accessToken: '', redirected: true };
-  }
 
   try {
     isSigningIn = true;
@@ -245,7 +266,8 @@ export async function signInForGoogleSheets(): Promise<GoogleSheetsSignInResult>
     if (
       code === 'auth/unauthorized-domain' ||
       code === 'auth/operation-not-supported-in-this-environment' ||
-      code === 'auth/popup-blocked'
+      code === 'auth/popup-blocked' ||
+      code === 'auth/internal-error'
     ) {
       // Try Google Identity Services OAuth2 account picker token client
       const gisRes = await requestTokenViaGis();
@@ -253,7 +275,7 @@ export async function signInForGoogleSheets(): Promise<GoogleSheetsSignInResult>
         return gisRes;
       }
       // If popup was blocked on mobile browser, fall back cleanly to Google redirect account picker
-      if (code === 'auth/popup-blocked') {
+      if (code === 'auth/popup-blocked' || code === 'auth/internal-error') {
         try {
           sessionStorage.setItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY, '1');
         } catch {

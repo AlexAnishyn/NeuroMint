@@ -83,15 +83,15 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil || python3 -m pip install --user --break-system-packages -q Pillow
           fi
 
-          # Generate large, crisp Android Adaptive Launcher Icons (API 26+) + full-bleed legacy fallbacks
-          # Using Adaptive Icons prevents Android 8-15 launchers from shrinking the app icon inside a small badge
+          # Generate clean transparent Android launcher icons (no dark box background, normal pre-enlargement scale)
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
           python3 - <<'PY'
           import os
           from PIL import Image
 
           candidates = [
-              "../public/assets/neuromint-logo-attached.png",
               "../public/app-icon.png",
+              "../public/assets/neuromint-logo-attached.png",
           ]
           icon_src = next((p for p in candidates if os.path.exists(p)), None)
           if icon_src:
@@ -104,72 +104,26 @@ jobs:
               square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
               square.paste(trimmed, ((side - tw) // 2, (side - th) // 2), trimmed)
 
-              bg_rgb = (6, 19, 34, 255)  # #061322 deep cosmic navy matching the NeuroMint emblem
               res_dir = "android/app/src/main/res"
-
-              # 1. Write adaptive icon background color resource
-              values_dir = os.path.join(res_dir, "values")
-              os.makedirs(values_dir, exist_ok=True)
-              with open(os.path.join(values_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
-                  f.write(
-                      '<?xml version="1.0" encoding="utf-8"?>\n'
-                      '<resources>\n'
-                      '    <color name="ic_launcher_background">#061322</color>\n'
-                      '</resources>\n'
-                  )
-
-              # 2. Write adaptive icon XML descriptors (ic_launcher.xml & ic_launcher_round.xml)
-              anydpi_dir = os.path.join(res_dir, "mipmap-anydpi-v26")
-              os.makedirs(anydpi_dir, exist_ok=True)
-              adaptive_xml = (
-                  '<?xml version="1.0" encoding="utf-8"?>\n'
-                  '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
-                  '    <background android:drawable="@color/ic_launcher_background"/>\n'
-                  '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
-                  '</adaptive-icon>\n'
-              )
-              for xml_name in ("ic_launcher.xml", "ic_launcher_round.xml"):
-                  with open(os.path.join(anydpi_dir, xml_name), "w", encoding="utf-8") as f:
-                      f.write(adaptive_xml)
-
-              # 3. Generate high-fill adaptive foregrounds (108dp canvas, emblem scaled to 72% so it fills the full 72dp visible mask boldly!)
-              fg_densities = {
-                  "mipmap-mdpi": 108,
-                  "mipmap-hdpi": 162,
-                  "mipmap-xhdpi": 216,
-                  "mipmap-xxhdpi": 324,
-                  "mipmap-xxxhdpi": 432,
-              }
-              for folder, canvas_size in fg_densities.items():
-                  out_dir = os.path.join(res_dir, folder)
-                  os.makedirs(out_dir, exist_ok=True)
-                  logo_px = max(1, int(round(canvas_size * 0.72)))
-                  fg = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-                  resized_logo = square.resize((logo_px, logo_px), resampling)
-                  offset = (canvas_size - logo_px) // 2
-                  fg.paste(resized_logo, (offset, offset), resized_logo)
-                  fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
-
-              # 4. Generate full-bleed legacy icons (92% emblem on #061322) for older launchers
-              legacy_densities = {
+              densities = {
                   "mipmap-mdpi": 48,
                   "mipmap-hdpi": 72,
                   "mipmap-xhdpi": 96,
                   "mipmap-xxhdpi": 144,
                   "mipmap-xxxhdpi": 192,
               }
-              for folder, size in legacy_densities.items():
+              for folder, size in densities.items():
                   out_dir = os.path.join(res_dir, folder)
                   os.makedirs(out_dir, exist_ok=True)
-                  legacy = Image.new("RGBA", (size, size), bg_rgb)
-                  logo_px = max(1, int(round(size * 0.92)))
+                  canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+                  logo_px = max(1, int(round(size * 0.86)))
                   resized_logo = square.resize((logo_px, logo_px), resampling)
                   offset = (size - logo_px) // 2
-                  legacy.paste(resized_logo, (offset, offset), resized_logo)
-                  legacy.save(os.path.join(out_dir, "ic_launcher.png"))
-                  legacy.save(os.path.join(out_dir, "ic_launcher_round.png"))
+                  canvas.paste(resized_logo, (offset, offset), resized_logo)
+                  canvas.save(os.path.join(out_dir, "ic_launcher.png"))
+                  canvas.save(os.path.join(out_dir, "ic_launcher_round.png"))
 
-              print("Generated full-size Android Adaptive & legacy launcher icons from", icon_src)
+              print("Generated transparent Android launcher icons (normal scale, no edge background) from", icon_src)
           else:
               print("Warning: launcher logo source not found; keeping default launcher icon")
           PY
