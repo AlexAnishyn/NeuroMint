@@ -45,10 +45,46 @@ class NeuroMintApp extends StatelessWidget {
 }
 
 /// Lightweight local HTTP server serving bundled Flutter assets (`assets/web/*`)
-/// over 127.0.0.1 so ES modules, localStorage, and images work 100% offline.
+/// over loopback (127.0.0.1 + ::1) so ES modules, localStorage, images, and
+/// Chrome `http://localhost:<port>` Google Drive handoff work reliably.
 class _LocalWebServer {
   HttpServer? _server;
+  HttpServer? _serverV6;
   int port = 48921;
+
+  Future<void> _handleRequest(HttpRequest request) async {
+    final rawPath = request.uri.path;
+    final normalized = (rawPath.isEmpty || rawPath == '/')
+        ? '/index.html'
+        : rawPath;
+    final assetKey = 'assets/web$normalized';
+
+    ByteData? data;
+    String resolvedPath = normalized;
+    try {
+      data = await rootBundle.load(assetKey);
+    } catch (_) {
+      try {
+        data = await rootBundle.load('assets/web/index.html');
+        resolvedPath = '/index.html';
+      } catch (_) {
+        data = null;
+      }
+    }
+
+    if (data == null) {
+      request.response
+        ..statusCode = HttpStatus.notFound
+        ..write('Not Found')
+        ..close();
+      return;
+    }
+
+    request.response.headers.contentType = _mimeFor(resolvedPath);
+    request.response.headers.set('Cache-Control', 'no-cache');
+    request.response.add(data.buffer.asUint8List());
+    await request.response.close();
+  }
 
   Future<String> start() async {
     try {
@@ -57,40 +93,16 @@ class _LocalWebServer {
       _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       port = _server!.port;
     }
+    _server!.listen(_handleRequest);
 
-    _server!.listen((HttpRequest request) async {
-      final rawPath = request.uri.path;
-      final normalized = (rawPath.isEmpty || rawPath == '/')
-          ? '/index.html'
-          : rawPath;
-      final assetKey = 'assets/web$normalized';
-
-      ByteData? data;
-      String resolvedPath = normalized;
-      try {
-        data = await rootBundle.load(assetKey);
-      } catch (_) {
-        try {
-          data = await rootBundle.load('assets/web/index.html');
-          resolvedPath = '/index.html';
-        } catch (_) {
-          data = null;
-        }
-      }
-
-      if (data == null) {
-        request.response
-          ..statusCode = HttpStatus.notFound
-          ..write('Not Found')
-          ..close();
-        return;
-      }
-
-      request.response.headers.contentType = _mimeFor(resolvedPath);
-      request.response.headers.set('Cache-Control', 'no-cache');
-      request.response.add(data.buffer.asUint8List());
-      await request.response.close();
-    });
+    // Also bind IPv6 loopback on the exact same port so Android Chrome resolving
+    // `http://localhost:<port>` over ::1 connects with zero delay or fallback error.
+    try {
+      _serverV6 = await HttpServer.bind(InternetAddress.loopbackIPv6, port);
+      _serverV6!.listen(_handleRequest);
+    } catch (_) {
+      _serverV6 = null;
+    }
 
     return 'http://127.0.0.1:$port/';
   }
@@ -121,7 +133,9 @@ class _LocalWebServer {
 
   Future<void> stop() async {
     await _server?.close(force: true);
+    await _serverV6?.close(force: true);
     _server = null;
+    _serverV6 = null;
   }
 }
 

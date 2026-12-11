@@ -616,7 +616,7 @@ export const OperationsTab = React.memo(function OperationsTab({
                                 >
                                   <div
                                     data-testid="operation-row-amount"
-                                    className={`font-black text-xs sm:text-sm tabular-nums whitespace-nowrap ${
+                                    className={`font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap ${
                                       isInc
                                         ? 'text-emerald-600 dark:text-emerald-400'
                                         : 'text-rose-600 dark:text-rose-400'
@@ -627,7 +627,7 @@ export const OperationsTab = React.memo(function OperationsTab({
                                   {secondaryAmt && (
                                     <div
                                       data-testid="operation-row-subamount"
-                                      className="text-[10px] font-bold text-muted tabular-nums whitespace-nowrap"
+                                      className="text-[0.58rem] sm:text-[0.62rem] font-medium text-muted opacity-70 leading-tight tabular-nums whitespace-nowrap mt-0.5"
                                     >
                                       {secondaryAmt}
                                     </div>
@@ -703,7 +703,7 @@ export const OperationsTab = React.memo(function OperationsTab({
                               >
                                 <div
                                   data-testid="operation-row-amount"
-                                  className={`font-black text-xs sm:text-sm tabular-nums whitespace-nowrap ${
+                                  className={`font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap ${
                                     isInc
                                       ? 'text-emerald-600 dark:text-emerald-400'
                                       : 'text-rose-600 dark:text-rose-400'
@@ -714,7 +714,7 @@ export const OperationsTab = React.memo(function OperationsTab({
                                 {secondaryAmt && (
                                   <div
                                     data-testid="operation-row-subamount"
-                                    className="text-[10px] font-bold text-muted tabular-nums whitespace-nowrap"
+                                    className="text-[0.58rem] sm:text-[0.62rem] font-medium text-muted opacity-70 leading-tight tabular-nums whitespace-nowrap mt-0.5"
                                   >
                                     {secondaryAmt}
                                   </div>

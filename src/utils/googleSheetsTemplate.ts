@@ -257,20 +257,38 @@ export function initGoogleSheetsAuth(
   }
 }
 
-export const HOSTED_GOOGLE_DRIVE_HANDOFF_URL =
-  'https://ais-pre-umvezuqtr5x7tfcalr6xcz-207426376303.europe-west3.run.app';
+export function isLoopbackHostname(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
+}
 
+/**
+ * Builds the Chrome handoff URL for the Android APK's own embedded local server.
+ * Rewrites `127.0.0.1` -> `localhost` (preserving the live port) so:
+ * 1. Android Chrome loads the page directly from the phone's NeuroMint app (zero 404, zero external server dependency).
+ * 2. `localhost` is a Secure Context in Chrome AND a permanently authorized domain in Firebase Auth for any port.
+ */
 export function buildGoogleDriveHandoffUrl(
   lang: LangCode,
   defaultCurrency: CurrencyCode,
-  baseUrl = HOSTED_GOOGLE_DRIVE_HANDOFF_URL
+  currentHref?: string
 ): string {
-  const url = new URL(baseUrl);
-  url.searchParams.set('autostart', '1');
-  url.searchParams.set('gdrive_template', '1');
-  url.searchParams.set('lang', lang);
-  url.searchParams.set('currency', defaultCurrency);
-  return url.toString();
+  const fallbackOrigin =
+    typeof window !== 'undefined' && window.location?.href
+      ? window.location.href
+      : 'http://localhost:48921/';
+  const parsed = new URL(currentHref || fallbackOrigin);
+  if (parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]') {
+    parsed.hostname = 'localhost';
+  }
+  parsed.pathname = '/';
+  parsed.hash = '';
+  parsed.search = '';
+  parsed.searchParams.set('autostart', '1');
+  parsed.searchParams.set('gdrive_template', '1');
+  parsed.searchParams.set('lang', lang);
+  parsed.searchParams.set('currency', defaultCurrency);
+  return parsed.toString();
 }
 
 export interface GoogleSheetsSignInResult {
@@ -284,9 +302,10 @@ export async function signInForGoogleSheets(options?: {
   lang?: LangCode;
   defaultCurrency?: CurrencyCode;
 }): Promise<GoogleSheetsSignInResult> {
-  // In the offline Android APK WebView (http://127.0.0.1), Google OAuth blocks embedded WebViews
-  // and Firebase rejects 127.0.0.1 as an unauthorized domain. Launch the authorized HTTPS app URL
-  // in Android Chrome where the user's Google accounts are ready for 1-tap Google Drive saving.
+  // In the offline Android APK WebView (http://127.0.0.1:<port>), Google OAuth blocks embedded WebViews
+  // and Firebase rejects 127.0.0.1. Launch `http://localhost:<port>/?autostart=1&gdrive_template=1...`
+  // in real Android Chrome — served directly from the app's own local server (zero 404, zero external server),
+  // where `localhost` is permanently authorized in Firebase Auth and the user's Google accounts are ready!
   if (isEmbeddedAndroidWebView()) {
     const handoffUrl = buildGoogleDriveHandoffUrl(
       options?.lang || 'ru',
@@ -297,11 +316,15 @@ export async function signInForGoogleSheets(options?: {
     }
   }
 
-  // Primary path on Web & Mobile Chrome: invoke GIS OAuth2 token client directly inside the user click
-  // gesture using the app's configured oAuthClientId so the native Google Account Picker opens reliably
-  // without popup-blocker interference or Firebase authDomain mismatches.
+  const onLoopback =
+    typeof window !== 'undefined' && isLoopbackHostname(window.location.hostname || '');
+
+  // On hosted HTTPS web origins (e.g. *.run.app / custom web domains), invoke GIS OAuth2 token client
+  // first inside the user click gesture using the configured oAuthClientId.
+  // On localhost (especially Android APK Chrome handoff http://localhost:48921), skip GIS first because
+  // GCP oAuthClientId doesn't whitelist random localhost ports — Firebase Auth authorizes `localhost` on ANY port!
   const clientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId;
-  if (clientId) {
+  if (clientId && !onLoopback) {
     try {
       isSigningIn = true;
       const gisRes = await requestTokenViaGis();
@@ -319,7 +342,8 @@ export async function signInForGoogleSheets(options?: {
     }
   }
 
-  // Secondary path: Firebase GoogleAuthProvider popup -> redirect fallback
+  // Primary on localhost (Android Chrome handoff & local dev) / secondary on hosted web:
+  // Firebase GoogleAuthProvider popup -> redirect fallback
   const auth = ensureFirebaseAuth();
   const provider = buildGoogleSheetsAuthProvider();
 

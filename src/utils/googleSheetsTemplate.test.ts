@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { buildExcelTemplateBuffer } from './excelTemplate';
 import {
   GOOGLE_SHEET_MIME,
-  HOSTED_GOOGLE_DRIVE_HANDOFF_URL,
   SHEETS_SCOPES,
   XLSX_MIME,
   buildDriveMultipartSheetUploadBody,
@@ -11,6 +10,7 @@ import {
   buildGoogleSheetsAuthProvider,
   buildGoogleSheetsTemplatePayload,
   buildTemplateFormattingAndValidationRequests,
+  isLoopbackHostname,
   resolveGoogleSheetOpenUrl,
 } from './googleSheetsTemplate';
 
@@ -109,13 +109,19 @@ test('buildDriveMultipartSheetUploadBody supports raw .xlsx Drive fallback when 
   assert.ok(headText.includes(`"name":"${fileName}"`));
 });
 
-test('buildGoogleDriveHandoffUrl builds authorized HTTPS handoff URL with autostart, gdrive_template, lang, and currency', () => {
-  const urlStr = buildGoogleDriveHandoffUrl('ru', 'UAH');
+test('buildGoogleDriveHandoffUrl rewrites Android APK 127.0.0.1 to local localhost URL with zero run.app dependency', () => {
+  const urlStr = buildGoogleDriveHandoffUrl('ru', 'UAH', 'http://127.0.0.1:48921/');
   const parsed = new URL(urlStr);
-  assert.equal(parsed.origin, new URL(HOSTED_GOOGLE_DRIVE_HANDOFF_URL).origin);
+  assert.equal(parsed.protocol, 'http:');
+  assert.equal(parsed.hostname, 'localhost');
+  assert.equal(parsed.port, '48921');
   assert.equal(parsed.searchParams.get('autostart'), '1');
   assert.equal(parsed.searchParams.get('gdrive_template'), '1');
   assert.equal(parsed.searchParams.get('lang'), 'ru');
   assert.equal(parsed.searchParams.get('currency'), 'UAH');
+  assert.equal(urlStr.includes('run.app'), false, 'Must NEVER redirect Android APK to ephemeral run.app preview URL');
+  assert.equal(isLoopbackHostname('localhost'), true);
+  assert.equal(isLoopbackHostname('127.0.0.1'), true);
+  assert.equal(isLoopbackHostname('neuromint.app'), false);
 });
 
