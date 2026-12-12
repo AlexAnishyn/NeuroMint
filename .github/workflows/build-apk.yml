@@ -37,6 +37,16 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('.github/workflows/build-apk.yml', 'main.dart') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Assemble Flutter Android wrapper
         run: |
           rm -rf android_shell
@@ -898,13 +908,91 @@ jobs:
               f.write(xml)
           PY
 
+          # Prepend Google's official Maven Central mirror before gradlePluginPortal/mavenCentral
+          # to prevent intermittent HTTP 429 Too Many Requests from repo.maven.apache.org on shared GitHub runners
+          python3 - <<'PY'
+          import os, re
+          mirror_kts = 'maven(url = "https://maven-central.storage-download.googleapis.com/maven2")'
+          mirror_groovy = 'maven { url "https://maven-central.storage-download.googleapis.com/maven2" }'
+          for path in [
+              "android/settings.gradle.kts",
+              "android/settings.gradle",
+              "android/build.gradle.kts",
+              "android/build.gradle",
+          ]:
+              if not os.path.exists(path):
+                  continue
+              with open(path, "r", encoding="utf-8") as f:
+                  txt = f.read()
+              if "maven-central.storage-download.googleapis.com" in txt:
+                  continue
+              snippet = mirror_kts if path.endswith(".kts") else mirror_groovy
+              updated = re.sub(
+                  r"(repositories\s*\{)",
+                  rf"\1\n        {snippet}",
+                  txt,
+              )
+              if updated != txt:
+                  with open(path, "w", encoding="utf-8") as f:
+                      f.write(updated)
+                  print("Prepended Google Maven Central mirror in", path)
+          PY
+
+      - name: Configure Gradle Maven mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def MIRROR_URL = "https://maven-central.storage-download.googleapis.com/maven2"
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def u = repo.url.toString()
+                      if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                          repo.setUrl(MIRROR_URL)
+                      }
+                  }
+              }
+          }
+          allprojects {
+              buildscript {
+                  repositories.all { repo ->
+                      if (repo instanceof MavenArtifactRepository) {
+                          def u = repo.url.toString()
+                          if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                              repo.setUrl(MIRROR_URL)
+                          }
+                      }
+                  }
+              }
+              repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def u = repo.url.toString()
+                      if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                          repo.setUrl(MIRROR_URL)
+                      }
+                  }
+              }
+          }
+          EOF
+
       - name: Analyze Dart code
         working-directory: android_shell
         run: flutter analyze lib/main.dart --no-fatal-infos --no-fatal-warnings
 
       - name: Build release APK
         working-directory: android_shell
-        run: flutter build apk --release --target-platform=android-arm64,android-arm
+        run: |
+          for attempt in 1 2 3; do
+            echo "APK build attempt ${attempt}/3..."
+            if flutter build apk --release --target-platform=android-arm64,android-arm; then
+              exit 0
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "Gradle/network error on attempt ${attempt}, retrying in 15s..."
+              sleep 15
+            fi
+          done
+          exit 1
 
       - name: Upload NeuroMint APK artifact
         uses: actions/upload-artifact@v4
