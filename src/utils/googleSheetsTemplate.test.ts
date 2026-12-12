@@ -6,12 +6,13 @@ import {
   SHEETS_SCOPES,
   XLSX_MIME,
   buildDriveMultipartSheetUploadBody,
-  buildGoogleDriveHandoffUrl,
   buildGoogleSheetsAuthProvider,
   buildGoogleSheetsTemplatePayload,
   buildTemplateFormattingAndValidationRequests,
   isLoopbackHostname,
+  isNativeGoogleSheetsOpenAvailable,
   resolveGoogleSheetOpenUrl,
+  tryOpenNativeGoogleSheets,
 } from './googleSheetsTemplate';
 
 test('Google Sheets/Drive integration requests both spreadsheets and drive.file scopes and account picker', () => {
@@ -109,19 +110,55 @@ test('buildDriveMultipartSheetUploadBody supports raw .xlsx Drive fallback when 
   assert.ok(headText.includes(`"name":"${fileName}"`));
 });
 
-test('buildGoogleDriveHandoffUrl rewrites Android APK 127.0.0.1 to local localhost URL with zero run.app dependency', () => {
-  const urlStr = buildGoogleDriveHandoffUrl('ru', 'UAH', 'http://127.0.0.1:48921/');
-  const parsed = new URL(urlStr);
-  assert.equal(parsed.protocol, 'http:');
-  assert.equal(parsed.hostname, 'localhost');
-  assert.equal(parsed.port, '48921');
-  assert.equal(parsed.searchParams.get('autostart'), '1');
-  assert.equal(parsed.searchParams.get('gdrive_template'), '1');
-  assert.equal(parsed.searchParams.get('lang'), 'ru');
-  assert.equal(parsed.searchParams.get('currency'), 'UAH');
-  assert.equal(urlStr.includes('run.app'), false, 'Must NEVER redirect Android APK to ephemeral run.app preview URL');
-  assert.equal(isLoopbackHostname('localhost'), true);
-  assert.equal(isLoopbackHostname('127.0.0.1'), true);
-  assert.equal(isLoopbackHostname('neuromint.app'), false);
+test('tryOpenNativeGoogleSheets sends valid .xlsx workbook directly to native Android bridge with zero browser URLs', async () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  let capturedPayload: { reqId: string; fileName: string; content: string } | null = null;
+  let externalUrlCalled = false;
+
+  const mockWin: Record<string, unknown> = {
+    setTimeout,
+    clearTimeout,
+    NeuroMintOpenUrl: {
+      postMessage: () => {
+        externalUrlCalled = true;
+      },
+    },
+    NeuroMintOpenInSheets: {
+      postMessage: (msg: string) => {
+        capturedPayload = JSON.parse(msg);
+        const cb = mockWin.__nmSheetsOpenDone as ((id: string, outcome: string) => void) | undefined;
+        if (cb && capturedPayload) {
+          cb(capturedPayload.reqId, 'sheets');
+        }
+      },
+    },
+  };
+
+  (globalThis as { window?: unknown }).window = mockWin;
+  try {
+    assert.equal(isNativeGoogleSheetsOpenAvailable(), true);
+    const { buffer, fileName } = buildExcelTemplateBuffer('ru', 'UAH', new Date('2026-12-09T00:00:00Z'));
+    const outcome = await tryOpenNativeGoogleSheets(buffer, fileName);
+
+    assert.equal(outcome, 'sheets');
+    assert.equal(externalUrlCalled, false, 'Must NEVER open an external browser URL on Android APK');
+    const payload = capturedPayload as { reqId: string; fileName: string; content: string } | null;
+    assert.ok(payload, 'Native bridge must receive payload');
+    assert.equal(payload.fileName, fileName);
+
+    const decoded = Buffer.from(payload.content, 'base64');
+    assert.equal(decoded[0], 0x50, 'Decoded payload must start with ZIP/XLSX magic byte P');
+    assert.equal(decoded[1], 0x4b, 'Decoded payload must start with ZIP/XLSX magic byte K');
+    assert.ok(decoded.length > 500);
+    assert.equal(isLoopbackHostname('localhost'), true);
+    assert.equal(isLoopbackHostname('127.0.0.1'), true);
+    assert.equal(isLoopbackHostname('neuromint.app'), false);
+  } finally {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  }
 });
 

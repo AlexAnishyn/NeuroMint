@@ -820,16 +820,16 @@ export const SettingsModal = React.memo(function SettingsModal({
                   <div className="text-[10px] font-bold text-muted leading-snug break-words">
                     {pickLang(
                       lang,
-                      'Save to Google Drive or download as Excel (.xlsx)',
-                      'Сохраните на Google Диск или скачайте файлом Excel',
-                      'Збережіть на Google Диск або завантажте файлом Excel'
+                      'Open directly in Google Sheets or download as Excel (.xlsx)',
+                      'Откройте сразу в Google Таблицах или скачайте файлом Excel',
+                      'Відкрийте одразу в Google Таблицях або завантажте файлом Excel'
                     )}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Option 1: Save template directly to Google Drive */}
+            {/* Option 1: Open template directly in Google Sheets */}
             <div className="space-y-1.5">
               {!googleHasToken ? (
                 <button
@@ -867,15 +867,15 @@ export const SettingsModal = React.memo(function SettingsModal({
                     {googleSheetsBusy
                       ? pickLang(
                           lang,
-                          'Preparing spreadsheet for Google Drive...',
-                          'Подготовка таблицы для Google Диска...',
-                          'Підготовка таблиці для Google Диска...'
+                          'Opening in Google Sheets...',
+                          'Открываем в Google Таблицах...',
+                          'Відкриваємо в Google Таблицях...'
                         )
                       : pickLang(
                           lang,
-                          'Save template to Google Drive',
-                          'Сохранить образец на Google Диск',
-                          'Зберегти зразок на Google Диск'
+                          'Open template in Google Sheets',
+                          'Открыть образец в Google Таблицах',
+                          'Відкрити зразок у Google Таблицях'
                         )}
                   </span>
                 </button>
@@ -893,15 +893,15 @@ export const SettingsModal = React.memo(function SettingsModal({
                       {googleSheetsBusy
                         ? pickLang(
                             lang,
-                            'Preparing spreadsheet for Google Drive...',
-                            'Подготовка таблицы для Google Диска...',
-                            'Підготовка таблиці для Google Диска...'
+                            'Opening in Google Sheets...',
+                            'Открываем в Google Таблицах...',
+                            'Відкриваємо в Google Таблицях...'
                           )
                         : pickLang(
                             lang,
-                            'Save template to Google Drive',
-                            'Сохранить образец на Google Диск',
-                            'Зберегти зразок на Google Диск'
+                            'Open template in Google Sheets',
+                            'Открыть образец в Google Таблицах',
+                            'Відкрити зразок у Google Таблицях'
                           )}
                     </span>
                   </button>
@@ -922,7 +922,7 @@ export const SettingsModal = React.memo(function SettingsModal({
                 </div>
               )}
 
-              {/* Google Ads-style live status bar while preparing */}
+              {/* Live status bar while preparing */}
               {googleSheetsBusy && (
                 <div
                   ref={googleCardRef}
@@ -937,9 +937,9 @@ export const SettingsModal = React.memo(function SettingsModal({
                     <span className="text-xs font-black leading-snug">
                       {pickLang(
                         lang,
-                        'Preparing spreadsheet on Google Drive...',
-                        'Подготовка Google Таблицы на вашем Диске...',
-                        'Підготовка Google Таблиці на вашому Диску...'
+                        'Opening spreadsheet in Google Sheets...',
+                        'Открываем таблицу в Google Таблицах...',
+                        'Відкриваємо таблицю в Google Таблицях...'
                       )}
                     </span>
                   </div>

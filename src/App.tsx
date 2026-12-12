@@ -56,13 +56,17 @@ import {
   validateGoalSavedAmount,
 } from './utils/forecastMath';
 import {
+  XLSX_MIME,
   completeGoogleSheetsRedirectSignIn,
   createGoogleSheetsTemplate,
   getCachedSheetsToken,
   initGoogleSheetsAuth,
+  isNativeGoogleSheetsOpenAvailable,
+  openExternalUrlInNewTab,
   signInForGoogleSheets,
   signOutGoogleSheets,
   tryOpenNativeExternalUrl,
+  tryOpenNativeGoogleSheets,
   type CreatedGoogleSheetResult,
 } from './utils/googleSheetsTemplate';
 import {
@@ -1115,20 +1119,64 @@ export default function App() {
     setCreatedGoogleSheet(null);
     setGoogleSheetsBusy(true);
     try {
-      let email = googleAuth.email;
-      if (!getCachedSheetsToken()) {
-        const signed = await signInForGoogleSheets({ lang, defaultCurrency });
-        if (signed.openedExternalHandoff) {
+      // On Android APK: build the styled .xlsx template and open it directly inside
+      // Google Sheets (Google Таблицы) via native Android FileProvider Intent —
+      // zero browser launch, zero localhost/run.app URLs, zero generic Share sheet.
+      if (isNativeGoogleSheetsOpenAvailable()) {
+        const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
+        const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
+        const outcome = await tryOpenNativeGoogleSheets(buffer, fileName);
+        if (outcome === 'sheets') {
           showToast(
             pickLang(
               lang,
-              'Opening Google Drive sign-in in your browser...',
-              'Открываем вход в Google Диск в браузере...',
-              'Відкриваємо вхід у Google Диск у браузері...'
+              'Template opened in Google Sheets',
+              'Образец открыт в Google Таблицах',
+              'Зразок відкрито в Google Таблицях'
             )
           );
           return;
         }
+        if (outcome === 'drive') {
+          showToast(
+            pickLang(
+              lang,
+              'Template opened in Google Drive',
+              'Образец открыт в Google Диске',
+              'Зразок відкрито в Google Диску'
+            )
+          );
+          return;
+        }
+        if (outcome === 'viewer') {
+          showToast(
+            pickLang(
+              lang,
+              'Spreadsheet template opened',
+              'Таблица открыта',
+              'Таблицю відкрито'
+            )
+          );
+          return;
+        }
+        handleDownloadBinary(
+          new Uint8Array(buffer),
+          fileName,
+          XLSX_MIME,
+          pickLang(
+            lang,
+            'Install Google Sheets — template saved (.xlsx)',
+            'Установите Google Таблицы — файл сохранён (.xlsx)',
+            'Встановіть Google Таблиці — файл збережено (.xlsx)'
+          )
+        );
+        return;
+      }
+
+      // On Web browsers: sign in with Google, create the spreadsheet on Google Drive, and open it in Google Sheets
+      let email = googleAuth.email;
+      if (!getCachedSheetsToken()) {
+        const signed = await signInForGoogleSheets();
         if (signed.redirected) {
           return;
         }
@@ -1137,12 +1185,13 @@ export default function App() {
       }
       const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
       setCreatedGoogleSheet(created);
+      openExternalUrlInNewTab(created.spreadsheetUrl);
       showToast(
         pickLang(
           lang,
-          'Saved to Google Drive — tap Open',
-          'Сохранено на Google Диск — нажмите «Открыть»',
-          'Збережено на Google Диск — натисніть «Відкрити»'
+          'Opened in Google Sheets',
+          'Открыто в Google Таблицах',
+          'Відкрито в Google Таблицях'
         )
       );
     } catch (err) {

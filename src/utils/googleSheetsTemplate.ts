@@ -295,27 +295,9 @@ export interface GoogleSheetsSignInResult {
   email: string | null;
   accessToken: string;
   redirected?: boolean;
-  openedExternalHandoff?: boolean;
 }
 
-export async function signInForGoogleSheets(options?: {
-  lang?: LangCode;
-  defaultCurrency?: CurrencyCode;
-}): Promise<GoogleSheetsSignInResult> {
-  // In the offline Android APK WebView (http://127.0.0.1:<port>), Google OAuth blocks embedded WebViews
-  // and Firebase rejects 127.0.0.1. Launch `http://localhost:<port>/?autostart=1&gdrive_template=1...`
-  // in real Android Chrome — served directly from the app's own local server (zero 404, zero external server),
-  // where `localhost` is permanently authorized in Firebase Auth and the user's Google accounts are ready!
-  if (isEmbeddedAndroidWebView()) {
-    const handoffUrl = buildGoogleDriveHandoffUrl(
-      options?.lang || 'ru',
-      options?.defaultCurrency || 'UAH'
-    );
-    if (tryOpenNativeExternalUrl(handoffUrl)) {
-      return { email: null, accessToken: '', openedExternalHandoff: true };
-    }
-  }
-
+export async function signInForGoogleSheets(): Promise<GoogleSheetsSignInResult> {
   const onLoopback =
     typeof window !== 'undefined' && isLoopbackHostname(window.location.hostname || '');
 
@@ -533,6 +515,81 @@ export function tryOpenNativeExternalUrl(url: string): boolean {
     return true;
   }
   return false;
+}
+
+export type NativeSheetsOpenOutcome = 'sheets' | 'drive' | 'viewer' | 'none';
+
+const pendingNativeSheetsResolvers = new Map<string, (outcome: NativeSheetsOpenOutcome) => void>();
+
+export function isNativeGoogleSheetsOpenAvailable(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as {
+    NeuroMintOpenInSheets?: { postMessage?: (msg: string) => void };
+  };
+  return typeof w.NeuroMintOpenInSheets?.postMessage === 'function';
+}
+
+export function tryOpenNativeGoogleSheets(
+  buffer: ArrayBuffer,
+  fileName: string,
+  timeoutMs = 12000
+): Promise<NativeSheetsOpenOutcome> {
+  if (typeof window === 'undefined') return Promise.resolve('none');
+  const w = window as unknown as {
+    NeuroMintOpenInSheets?: { postMessage?: (msg: string) => void };
+    __nmSheetsOpenDone?: (reqId: string, outcome: string) => void;
+  };
+  if (typeof w.NeuroMintOpenInSheets?.postMessage !== 'function') {
+    return Promise.resolve('none');
+  }
+
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  const base64 = btoa(binary);
+  const reqId = `nm_sheets_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  w.__nmSheetsOpenDone = (doneId: string, rawOutcome: string) => {
+    const normalized: NativeSheetsOpenOutcome =
+      rawOutcome === 'sheets' || rawOutcome === 'drive' || rawOutcome === 'viewer'
+        ? rawOutcome
+        : 'none';
+    const resolver = pendingNativeSheetsResolvers.get(doneId);
+    if (resolver) {
+      pendingNativeSheetsResolvers.delete(doneId);
+      resolver(normalized);
+    }
+  };
+
+  return new Promise<NativeSheetsOpenOutcome>((resolve) => {
+    const timer = window.setTimeout(() => {
+      if (pendingNativeSheetsResolvers.has(reqId)) {
+        pendingNativeSheetsResolvers.delete(reqId);
+        resolve('none');
+      }
+    }, timeoutMs);
+
+    pendingNativeSheetsResolvers.set(reqId, (outcome) => {
+      window.clearTimeout(timer);
+      resolve(outcome);
+    });
+
+    try {
+      w.NeuroMintOpenInSheets!.postMessage!(
+        JSON.stringify({
+          reqId,
+          fileName,
+          content: base64,
+        })
+      );
+    } catch {
+      window.clearTimeout(timer);
+      pendingNativeSheetsResolvers.delete(reqId);
+      resolve('none');
+    }
+  });
 }
 
 export function isNativeShareAvailable(): boolean {

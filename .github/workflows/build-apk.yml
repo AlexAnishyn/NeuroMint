@@ -128,20 +128,177 @@ jobs:
               print("Warning: launcher logo source not found; keeping default launcher icon")
           PY
 
-          # Patch MainActivity to extend FlutterFragmentActivity (required by Android BiometricPrompt / local_auth)
+          # Patch MainActivity to extend FlutterFragmentActivity (for local_auth) and expose
+          # MethodChannel("com.neuromint/sheets") to open .xlsx templates directly in Google Sheets
           python3 - <<'PY'
-          import os
+          import os, re, textwrap
+
+          kt_template = textwrap.dedent(r'''
+              __PKG__
+
+              import android.content.ClipData
+              import android.content.Intent
+              import androidx.core.content.FileProvider
+              import io.flutter.embedding.android.FlutterFragmentActivity
+              import io.flutter.embedding.engine.FlutterEngine
+              import io.flutter.plugin.common.MethodChannel
+              import java.io.File
+
+              class MainActivity : FlutterFragmentActivity() {
+                  companion object {
+                      private const val SHEETS_CHANNEL = "com.neuromint/sheets"
+                      private const val XLSX_MIME =
+                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      private const val GOOGLE_SHEETS_PKG = "com.google.android.apps.docs.editors.sheets"
+                      private const val GOOGLE_DRIVE_PKG = "com.google.android.apps.docs"
+                  }
+
+                  override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                      super.configureFlutterEngine(flutterEngine)
+                      MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHEETS_CHANNEL)
+                          .setMethodCallHandler { call, result ->
+                              if (call.method == "openInGoogleSheets") {
+                                  val rawName = (call.argument<String>("fileName") ?: "NeuroMint_Template.xlsx").trim()
+                                  val bytes = call.argument<ByteArray>("bytes")
+                                  if (bytes == null || bytes.isEmpty()) {
+                                      result.success("none")
+                                      return@setMethodCallHandler
+                                  }
+                                  try {
+                                      val outcome = openTemplateInSheets(rawName, bytes)
+                                      result.success(outcome)
+                                  } catch (_: Exception) {
+                                      result.success("none")
+                                  }
+                              } else {
+                                  result.notImplemented()
+                              }
+                          }
+                  }
+
+                  private fun openTemplateInSheets(rawName: String, bytes: ByteArray): String {
+                      val cleaned = rawName.replace(Regex("[^A-Za-z0-9._\\-\\u0400-\\u04FF]"), "_")
+                      val safeName = when {
+                          cleaned.isBlank() -> "NeuroMint_Template.xlsx"
+                          cleaned.endsWith(".xlsx", ignoreCase = true) -> cleaned
+                          else -> "$cleaned.xlsx"
+                      }
+
+                      val dir = File(cacheDir, "templates")
+                      if (!dir.exists()) {
+                          dir.mkdirs()
+                      }
+                      val outFile = File(dir, safeName)
+                      outFile.writeBytes(bytes)
+
+                      val authority = "${packageName}.neuromint_provider"
+                      val uri = FileProvider.getUriForFile(this, authority, outFile)
+
+                      // 1. Open directly in Google Sheets app (Google Таблицы)
+                      if (tryStartViewForPackage(uri, safeName, GOOGLE_SHEETS_PKG)) {
+                          return "sheets"
+                      }
+
+                      // 2. Fallback: open directly in Google Drive app (never generic share sheet)
+                      if (tryStartViewForPackage(uri, safeName, GOOGLE_DRIVE_PKG)) {
+                          return "drive"
+                      }
+                      if (tryStartSendToDrive(uri, safeName)) {
+                          return "drive"
+                      }
+
+                      // 3. Fallback: any installed spreadsheet viewer/editor on the device
+                      try {
+                          val genericIntent = Intent(Intent.ACTION_VIEW).apply {
+                              setDataAndType(uri, XLSX_MIME)
+                              addFlags(
+                                  Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                      Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                      Intent.FLAG_ACTIVITY_NEW_TASK
+                              )
+                              clipData = ClipData.newRawUri(safeName, uri)
+                          }
+                          if (genericIntent.resolveActivity(packageManager) != null) {
+                              startActivity(genericIntent)
+                              return "viewer"
+                          }
+                      } catch (_: Exception) {
+                          // No spreadsheet viewer installed
+                      }
+
+                      return "none"
+                  }
+
+                  private fun tryStartViewForPackage(uri: android.net.Uri, label: String, pkg: String): Boolean {
+                      return try {
+                          try {
+                              grantUriPermission(
+                                  pkg,
+                                  uri,
+                                  Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                              )
+                          } catch (_: Exception) {
+                              // Best-effort explicit grant
+                          }
+                          val intent = Intent(Intent.ACTION_VIEW).apply {
+                              setDataAndType(uri, XLSX_MIME)
+                              setPackage(pkg)
+                              addFlags(
+                                  Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                      Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                      Intent.FLAG_ACTIVITY_NEW_TASK
+                              )
+                              clipData = ClipData.newRawUri(label, uri)
+                          }
+                          startActivity(intent)
+                          true
+                      } catch (_: Exception) {
+                          false
+                      }
+                  }
+
+                  private fun tryStartSendToDrive(uri: android.net.Uri, label: String): Boolean {
+                      return try {
+                          try {
+                              grantUriPermission(
+                                  GOOGLE_DRIVE_PKG,
+                                  uri,
+                                  Intent.FLAG_GRANT_READ_URI_PERMISSION
+                              )
+                          } catch (_: Exception) {
+                              // Best-effort explicit grant
+                          }
+                          val intent = Intent(Intent.ACTION_SEND).apply {
+                              type = XLSX_MIME
+                              putExtra(Intent.EXTRA_STREAM, uri)
+                              putExtra(Intent.EXTRA_SUBJECT, label)
+                              setPackage(GOOGLE_DRIVE_PKG)
+                              addFlags(
+                                  Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                      Intent.FLAG_ACTIVITY_NEW_TASK
+                              )
+                              clipData = ClipData.newRawUri(label, uri)
+                          }
+                          startActivity(intent)
+                          true
+                      } catch (_: Exception) {
+                          false
+                      }
+                  }
+              }
+          ''').lstrip()
+
           for root, _, files in os.walk("android/app/src/main"):
               for fn in files:
                   if fn == "MainActivity.kt":
                       p = os.path.join(root, fn)
                       with open(p, "r", encoding="utf-8") as f:
-                          src = f.read()
-                      src = src.replace("io.flutter.embedding.android.FlutterActivity", "io.flutter.embedding.android.FlutterFragmentActivity")
-                      src = src.replace(": FlutterActivity()", ": FlutterFragmentActivity()")
+                          orig = f.read()
+                      pkg_match = re.search(r"^\s*package\s+[\w.]+", orig, re.MULTILINE)
+                      pkg_line = pkg_match.group(0).strip() if pkg_match else "package com.neuromint.neuromint"
                       with open(p, "w", encoding="utf-8") as f:
-                          f.write(src)
-                      print("Patched MainActivity.kt -> FlutterFragmentActivity:", p)
+                          f.write(kt_template.replace("__PKG__", pkg_line, 1))
+                      print("Patched MainActivity.kt with FlutterFragmentActivity + direct Google Sheets Intent:", p)
                   elif fn == "MainActivity.java":
                       p = os.path.join(root, fn)
                       with open(p, "r", encoding="utf-8") as f:
@@ -151,6 +308,16 @@ jobs:
                       with open(p, "w", encoding="utf-8") as f:
                           f.write(src)
                       print("Patched MainActivity.java -> FlutterFragmentActivity:", p)
+
+          os.makedirs("android/app/src/main/res/xml", exist_ok=True)
+          with open("android/app/src/main/res/xml/neuromint_file_paths.xml", "w", encoding="utf-8") as f:
+              f.write(
+                  '<?xml version="1.0" encoding="utf-8"?>\n'
+                  '<paths>\n'
+                  '    <cache-path name="templates" path="templates/" />\n'
+                  '</paths>\n'
+              )
+          print("Created android/app/src/main/res/xml/neuromint_file_paths.xml")
           PY
 
           # Patch Android compileSdk to 37, disable release lint, configure persistent release signing, and enable fast-install packaging & R8 shrinking
@@ -309,8 +476,27 @@ jobs:
                   '<activity android:windowSoftInputMode="adjustNothing"',
                   1,
               )
-          url_queries = (
-              '    <queries>\n'
+          provider_block = (
+              '        <provider\n'
+              '            android:name="androidx.core.content.FileProvider"\n'
+              '            android:authorities="${applicationId}.neuromint_provider"\n'
+              '            android:exported="false"\n'
+              '            android:grantUriPermissions="true">\n'
+              '            <meta-data\n'
+              '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+              '                android:resource="@xml/neuromint_file_paths" />\n'
+              '        </provider>\n'
+          )
+          if 'neuromint_provider' not in xml:
+              xml = xml.replace('</application>', f'{provider_block}    </application>', 1)
+
+          query_entries = (
+              '        <package android:name="com.google.android.apps.docs.editors.sheets" />\n'
+              '        <package android:name="com.google.android.apps.docs" />\n'
+              '        <intent>\n'
+              '            <action android:name="android.intent.action.VIEW" />\n'
+              '            <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />\n'
+              '        </intent>\n'
               '        <intent>\n'
               '            <action android:name="android.intent.action.VIEW" />\n'
               '            <data android:scheme="https" />\n'
@@ -318,26 +504,13 @@ jobs:
               '        <intent>\n'
               '            <action android:name="android.intent.action.VIEW" />\n'
               '            <data android:scheme="http" />\n'
-              '        </intent>\n'
-              '    </queries>\n'
+              '        </intent>'
           )
-          if 'android:scheme="https"' not in xml:
+          if 'com.google.android.apps.docs.editors.sheets' not in xml:
               if '<queries>' in xml:
-                  xml = xml.replace(
-                      '<queries>',
-                      '<queries>\n'
-                      '        <intent>\n'
-                      '            <action android:name="android.intent.action.VIEW" />\n'
-                      '            <data android:scheme="https" />\n'
-                      '        </intent>\n'
-                      '        <intent>\n'
-                      '            <action android:name="android.intent.action.VIEW" />\n'
-                      '            <data android:scheme="http" />\n'
-                      '        </intent>',
-                      1,
-                  )
+                  xml = xml.replace('<queries>', f'<queries>\n{query_entries}', 1)
               else:
-                  xml = xml.replace('</manifest>', f'{url_queries}</manifest>', 1)
+                  xml = xml.replace('</manifest>', f'    <queries>\n{query_entries}\n    </queries>\n</manifest>', 1)
           with open(manifest_path, "w", encoding="utf-8") as f:
               f.write(xml)
           PY

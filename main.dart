@@ -147,6 +147,7 @@ class NeuroMintWebViewScreen extends StatefulWidget {
 }
 
 class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
+  static const MethodChannel _sheetsChannel = MethodChannel('com.neuromint/sheets');
   final _LocalWebServer _localServer = _LocalWebServer();
   final LocalAuthentication _localAuth = LocalAuthentication();
   WebViewController? _controller;
@@ -340,6 +341,43 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
     }
   }
 
+  Future<void> _handleNativeOpenInSheets(String rawMessage) async {
+    final controller = _controller;
+    String reqId = '';
+    try {
+      final dynamic decoded = jsonDecode(rawMessage);
+      if (decoded is! Map<String, dynamic>) return;
+      reqId = (decoded['reqId'] as String?) ?? '';
+      final String rawName =
+          ((decoded['fileName'] ?? decoded['filename']) as String?)?.trim() ?? '';
+      final String safeName = rawName.isNotEmpty
+          ? rawName
+          : 'NeuroMint_Template.xlsx';
+      final String content = (decoded['content'] as String?) ?? '';
+      final Uint8List bytes = base64Decode(content);
+
+      final String? outcome = await _sheetsChannel.invokeMethod<String>(
+        'openInGoogleSheets',
+        <String, dynamic>{
+          'fileName': safeName,
+          'bytes': bytes,
+        },
+      );
+
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmSheetsOpenDone && window.__nmSheetsOpenDone(${jsonEncode(reqId)}, ${jsonEncode(outcome ?? 'none')});',
+        );
+      }
+    } catch (_) {
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmSheetsOpenDone && window.__nmSheetsOpenDone(${jsonEncode(reqId)}, "none");',
+        );
+      }
+    }
+  }
+
   Future<void> _initApp() async {
     await _checkCustomSplash();
     final url = await _localServer.start();
@@ -378,6 +416,12 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         'NeuroMintShareFile',
         onMessageReceived: (JavaScriptMessage msg) {
           _handleNativeShareFile(msg.message);
+        },
+      )
+      ..addJavaScriptChannel(
+        'NeuroMintOpenInSheets',
+        onMessageReceived: (JavaScriptMessage msg) {
+          _handleNativeOpenInSheets(msg.message);
         },
       )
       ..addJavaScriptChannel(
