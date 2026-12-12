@@ -1,10 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Calendar as CalendarIcon, Hash, Maximize2 } from 'lucide-react';
+import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, Hash, Maximize2 } from 'lucide-react';
 import {
-  EXPENSE_CATEGORIES,
   extractCategoryEmojiAndText,
   I18N,
-  INCOME_CATEGORIES,
   pickLang,
 } from '../data/constants';
 import type {
@@ -24,9 +22,10 @@ import {
   buildDrilldownData,
   buildSmoothLinePath,
   groupTransactionsByPeriod,
-  subsInCategory,
+  MAX_VISIBLE_DRILL_SERIES,
 } from '../utils/analyticsMath';
 import { formatCompactChartNumber, formatMoney, fromUAH, txAmountUAH } from '../utils/currency';
+import { getCategoryColor, type CustomCategoryDef } from '../utils/customCategories';
 
 export interface AnalyticsTabProps {
   lang: LangCode;
@@ -41,6 +40,7 @@ export interface AnalyticsTabProps {
   activeRangeStart: string | null;
   activeRangeEnd: string | null;
   isAllTime: boolean;
+  customCategories?: CustomCategoryDef[];
   onOpenCalendar: () => void;
   onOpenFullscreen: (payload: FullscreenChartPayload) => void;
   showChartNumbers: boolean;
@@ -164,6 +164,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   activeRangeStart,
   activeRangeEnd,
   isAllTime,
+  customCategories = [],
   onOpenCalendar,
   onOpenFullscreen,
   showChartNumbers,
@@ -175,15 +176,78 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   const [grouping, setGrouping] = useState<PeriodGrouping>('day');
   const [chartStyle, setChartStyle] = useState<ChartStyle>('bars');
   const [drill, setDrill] = useState<AnalyticsDrillState | null>(null);
-  const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 0, ease: 0 });
+  const [moreDropdownOpen, setMoreDropdownOpen] = useState(false);
+  const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 1, ease: 1 });
 
-  // Fast, mobile-friendly 520ms cubic ease-out animation (~30fps throttled React commits)
+  const typePeriodTx = useMemo(
+    () => periodTransactions.filter((tx) => tx.type === txType),
+    [periodTransactions, txType]
+  );
+
+  // Auto-switch grouping from "day" to "month" when All Time spans many days to prevent massive SVG lag
   useEffect(() => {
+    if (!isAllTime || grouping !== 'day') return;
+    if (typePeriodTx.length > 60) {
+      setGrouping('month');
+    }
+  }, [isAllTime, grouping, typePeriodTx.length]);
+
+  // Close overflow dropdown whenever drilldown target changes
+  useEffect(() => {
+    setMoreDropdownOpen(false);
+  }, [drill?.category, drill?.type, periodLabel]);
+
+  const totalTypeUAH = useMemo(
+    () => typePeriodTx.reduce((acc, tx) => acc + txAmountUAH(tx, rates), 0),
+    [typePeriodTx, rates]
+  );
+
+  // Category breakdown (O(N) single pass — zero redundant subsInCategory scans!)
+  const categoryRows = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < typePeriodTx.length; i += 1) {
+      const tx = typePeriodTx[i];
+      map.set(tx.category, (map.get(tx.category) || 0) + txAmountUAH(tx, rates));
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([catId, amountUAH]) => {
+        const { emoji, label } = extractCategoryEmojiAndText(catId, lang);
+        return {
+          catId,
+          emoji,
+          label,
+          color: getCategoryColor(catId, txType, customCategories),
+          amountUAH,
+          pct: totalTypeUAH > 0 ? (amountUAH / totalTypeUAH) * 100 : 0,
+          canDrill: amountUAH > 0,
+        };
+      });
+  }, [typePeriodTx, txType, rates, lang, totalTypeUAH, customCategories]);
+
+  // All-incomes breakdown availability strictly for the selected calendar period
+  const canDrillAllIncomes = useMemo(() => {
+    if (txType !== 'income') return false;
+    return typePeriodTx.length > 0;
+  }, [txType, typePeriodTx]);
+
+  // Period buckets (Stage 7: day / week / month / year)
+  const periodBuckets = useMemo(
+    () => groupTransactionsByPeriod(typePeriodTx, grouping, lang, rates),
+    [typePeriodTx, grouping, lang, rates]
+  );
+
+  // Instant render on heavy datasets; smooth 420ms animation on compact views
+  useEffect(() => {
+    if (typePeriodTx.length > 300 || periodBuckets.length > 45 || isAllTime) {
+      setAnim({ raw: 1, ease: 1 });
+      return;
+    }
     let rafId = 0;
-    const duration = 520;
+    const duration = 420;
     const t0 = performance.now();
     let lastCommit = 0;
-    setAnim({ raw: 0.12, ease: 0.32 });
+    setAnim({ raw: 0.16, ease: 0.36 });
 
     const tick = (now: number) => {
       const raw = Math.min(1, Math.max(0, (now - t0) / duration));
@@ -198,55 +262,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [txType, mode, grouping, chartStyle, drill?.category, drill?.type, drill?.focus, periodLabel]);
-
-  const typePeriodTx = useMemo(
-    () => periodTransactions.filter((tx) => tx.type === txType),
-    [periodTransactions, txType]
-  );
-
-  const totalTypeUAH = useMemo(
-    () => typePeriodTx.reduce((acc, tx) => acc + txAmountUAH(tx, rates), 0),
-    [typePeriodTx, rates]
-  );
-
-  // Category breakdown (with Подробнее drilldown for BOTH expenses and incomes)
-  const categoryRows = useMemo(() => {
-    const map = new Map<string, number>();
-    typePeriodTx.forEach((tx) => {
-      map.set(tx.category, (map.get(tx.category) || 0) + txAmountUAH(tx, rates));
-    });
-    const catalog = txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-    return [...map.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([catId, amountUAH]) => {
-        const def = catalog.find((c) => c.id === catId);
-        const { emoji, label } = extractCategoryEmojiAndText(catId, lang);
-        const periodSubs = subsInCategory(periodTransactions, catId, txType, lang);
-        const canDrill = amountUAH > 0 || periodSubs.size >= 1;
-        return {
-          catId,
-          emoji,
-          label,
-          color: def?.color || (txType === 'income' ? '#10b981' : '#6366f1'),
-          amountUAH,
-          pct: totalTypeUAH > 0 ? (amountUAH / totalTypeUAH) * 100 : 0,
-          canDrill,
-        };
-      });
-  }, [typePeriodTx, txType, rates, lang, periodTransactions, totalTypeUAH]);
-
-  // All-incomes breakdown availability strictly for the selected calendar period
-  const canDrillAllIncomes = useMemo(() => {
-    if (txType !== 'income') return false;
-    return typePeriodTx.length > 0;
-  }, [txType, typePeriodTx]);
-
-  // Period buckets (Stage 7: day / week / month / year)
-  const periodBuckets = useMemo(
-    () => groupTransactionsByPeriod(typePeriodTx, grouping, lang, rates),
-    [typePeriodTx, grouping, lang, rates]
-  );
+  }, [txType, mode, grouping, chartStyle, drill?.category, drill?.type, drill?.focus, periodLabel, isAllTime, typePeriodTx.length, periodBuckets.length]);
 
   // Drilldown series (Stage 6)
   const drillData = useMemo(() => {
@@ -652,40 +668,151 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
             );
           })()}
 
-          {/* Interactive Legend Chips */}
-          <div className="flex flex-wrap gap-1.5">
-            {series.map((s) => {
-              const active = drill.focus === s.id;
-              const dimmed = Boolean(drill.focus && !active);
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() =>
-                    setDrill((prev) =>
-                      prev ? { ...prev, focus: prev.focus === s.id ? null : s.id } : null
-                    )
-                  }
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-extrabold border transition-all ${
-                    active
-                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
-                      : dimmed
-                        ? 'app-subsurface opacity-50'
-                        : 'app-subsurface hover:opacity-90'
-                  }`}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: s.color }}
-                  />
-                  <span className="truncate max-w-[140px]">{s.name}</span>
-                  <span className="tabular-nums opacity-85">
-                    {formatMoney(s.total * anim.ease, lang, displayCurrency, rates, false)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Interactive Legend Chips (Top 5 visible + compact dropdown for any remaining indicators) */}
+          {(() => {
+            const allList = drillData.allSeries || series;
+            const topChips = allList.slice(0, MAX_VISIBLE_DRILL_SERIES);
+            const overflowItems = allList.slice(MAX_VISIBLE_DRILL_SERIES);
+            const focusedOverflow = overflowItems.find((item) => item.id === drill.focus) || null;
+            return (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5" data-testid="drill-top-chips">
+                  {topChips.map((s) => {
+                    const active = drill.focus === s.id;
+                    const dimmed = Boolean(drill.focus && !active);
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() =>
+                          setDrill((prev) =>
+                            prev ? { ...prev, focus: prev.focus === s.id ? null : s.id } : null
+                          )
+                        }
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-extrabold border transition-all cursor-pointer ${
+                          active
+                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                            : dimmed
+                              ? 'app-subsurface opacity-50'
+                              : 'app-subsurface hover:opacity-90'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: s.color }}
+                        />
+                        <span className="truncate max-w-[140px]">{s.name}</span>
+                        <span className="tabular-nums opacity-85">
+                          {formatMoney(s.total * anim.ease, lang, displayCurrency, rates, false)}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  {focusedOverflow && (
+                    <button
+                      type="button"
+                      data-testid="drill-focused-overflow-chip"
+                      onClick={() =>
+                        setDrill((prev) => (prev ? { ...prev, focus: null } : null))
+                      }
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-extrabold border bg-indigo-600 text-white border-indigo-500 shadow-sm cursor-pointer"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: focusedOverflow.color }}
+                      />
+                      <span className="truncate max-w-[140px]">{focusedOverflow.name}</span>
+                      <span className="tabular-nums opacity-90">
+                        {formatMoney(focusedOverflow.total * anim.ease, lang, displayCurrency, rates, false)}
+                      </span>
+                    </button>
+                  )}
+
+                  {overflowItems.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="drill-more-toggle"
+                      aria-expanded={moreDropdownOpen}
+                      onClick={() => setMoreDropdownOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-black border border-indigo-500/35 app-subsurface text-indigo-600 dark:text-indigo-300 hover:opacity-90 cursor-pointer"
+                    >
+                      <span>
+                        {pickLang(
+                          lang,
+                          `More (${overflowItems.length})`,
+                          `Ещё (${overflowItems.length})`,
+                          `Ще (${overflowItems.length})`
+                        )}
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${moreDropdownOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                  )}
+                </div>
+
+                {overflowItems.length > 0 && moreDropdownOpen && (
+                  <div
+                    data-testid="drill-more-dropdown"
+                    className="app-subsurface rounded-2xl p-2 border border-indigo-500/25 max-h-56 overflow-y-auto overscroll-contain space-y-1"
+                  >
+                    <div className="flex items-center justify-between px-1.5 pb-1 text-[10px] font-extrabold text-muted">
+                      <span>
+                        {pickLang(
+                          lang,
+                          'Remaining items — tap to focus',
+                          'Остальные показатели — нажмите для фильтра',
+                          'Інші показники — натисніть для фільтра'
+                        )}
+                      </span>
+                      {drill.focus && (
+                        <button
+                          type="button"
+                          onClick={() => setDrill((prev) => (prev ? { ...prev, focus: null } : null))}
+                          className="text-indigo-500 hover:underline cursor-pointer"
+                        >
+                          {pickLang(lang, 'Reset', 'Сбросить', 'Скинути')}
+                        </button>
+                      )}
+                    </div>
+                    {overflowItems.map((s) => {
+                      const active = drill.focus === s.id;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          data-testid={`drill-more-item-${s.id}`}
+                          onClick={() => {
+                            setDrill((prev) =>
+                              prev ? { ...prev, focus: prev.focus === s.id ? null : s.id } : null
+                            );
+                            setMoreDropdownOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-indigo-600 text-white'
+                              : 'hover:bg-indigo-500/10'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: s.color }}
+                            />
+                            <span className="truncate">{s.name}</span>
+                          </span>
+                          <span className="tabular-nums shrink-0 opacity-90">
+                            {formatMoney(s.total, lang, displayCurrency, rates, false)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </section>
     );

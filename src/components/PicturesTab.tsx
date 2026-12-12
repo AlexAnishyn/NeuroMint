@@ -25,6 +25,8 @@ import {
   type ZoomTransform,
 } from '../utils/pinchZoom';
 
+import type { CustomCategoryDef } from '../utils/customCategories';
+
 export interface PicturesTabProps {
   lang: LangCode;
   uiStyle: UiStyle;
@@ -33,6 +35,7 @@ export interface PicturesTabProps {
   rates: ExchangeRates;
   periodTransactions: Transaction[];
   periodLabel: string;
+  customCategories?: CustomCategoryDef[];
   onDownloadBinary: (bytes: Uint8Array, fileName: string, mimeType: string, successToast: string) => void;
   onToast: (msg: string) => void;
 }
@@ -452,6 +455,7 @@ export const PicturesTab = React.memo(function PicturesTab({
   rates,
   periodTransactions,
   periodLabel,
+  customCategories = [],
   onDownloadBinary,
   onToast,
 }: PicturesTabProps) {
@@ -504,7 +508,8 @@ export const PicturesTab = React.memo(function PicturesTab({
           plateKey: deckState.currentPlateKey,
           cycle: deckState.cycle,
           stepCount: deckState.stepCount,
-        }
+        },
+        customCategories
       ),
     [
       periodTransactions,
@@ -516,6 +521,7 @@ export const PicturesTab = React.memo(function PicturesTab({
       deckState.cycle,
       deckState.stepCount,
       uiStyle,
+      customCategories,
     ]
   );
 

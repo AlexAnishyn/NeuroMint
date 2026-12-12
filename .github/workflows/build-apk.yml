@@ -63,7 +63,7 @@ jobs:
           fi
 
           cd android_shell
-          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0' url_launcher 'local_auth:^2.3.0' 'share_plus:^13.0.0' 'path_provider:^2.1.5'
+          flutter pub add webview_flutter webview_flutter_android permission_handler 'file_picker:^13.0.0' url_launcher 'local_auth:^2.3.0'
 
           # Bump versionCode monotonically on every CI run so Android updates the APK in place without reinstalling
           BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
@@ -129,15 +129,29 @@ jobs:
           PY
 
           # Patch MainActivity to extend FlutterFragmentActivity (for local_auth) and expose
-          # MethodChannel("com.neuromint/sheets") to open .xlsx templates directly in Google Sheets
+          # native MethodChannels: com.neuromint/sheets (Google Sheets + shareFile),
+          # com.neuromint/autobackup (protected Neuromint folder), and com.neuromint/monobank_bg (background notifications)
           python3 - <<'PY'
           import os, re, textwrap
 
           kt_template = textwrap.dedent(r'''
               __PKG__
 
+              import android.Manifest
+              import android.app.Notification
+              import android.app.NotificationChannel
+              import android.app.NotificationManager
+              import android.app.PendingIntent
+              import android.app.job.JobInfo
+              import android.app.job.JobScheduler
               import android.content.ClipData
+              import android.content.ComponentName
+              import android.content.Context
               import android.content.Intent
+              import android.content.pm.PackageManager
+              import android.os.Build
+              import androidx.core.app.ActivityCompat
+              import androidx.core.content.ContextCompat
               import androidx.core.content.FileProvider
               import io.flutter.embedding.android.FlutterFragmentActivity
               import io.flutter.embedding.engine.FlutterEngine
@@ -147,33 +161,234 @@ jobs:
               class MainActivity : FlutterFragmentActivity() {
                   companion object {
                       private const val SHEETS_CHANNEL = "com.neuromint/sheets"
+                      private const val AUTOBACKUP_CHANNEL = "com.neuromint/autobackup"
+                      private const val MONOBANK_BG_CHANNEL = "com.neuromint/monobank_bg"
                       private const val XLSX_MIME =
                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                       private const val GOOGLE_SHEETS_PKG = "com.google.android.apps.docs.editors.sheets"
                       private const val GOOGLE_DRIVE_PKG = "com.google.android.apps.docs"
+                      const val MONO_PREFS = "neuromint_mono_bg"
+                      const val MONO_NOTIF_CHANNEL = "neuromint_new_tx"
+                      const val MONO_JOB_ID = 7742
                   }
 
                   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                       super.configureFlutterEngine(flutterEngine)
-                      MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHEETS_CHANNEL)
+                      val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+                      MethodChannel(messenger, SHEETS_CHANNEL)
                           .setMethodCallHandler { call, result ->
-                              if (call.method == "openInGoogleSheets") {
-                                  val rawName = (call.argument<String>("fileName") ?: "NeuroMint_Template.xlsx").trim()
-                                  val bytes = call.argument<ByteArray>("bytes")
-                                  if (bytes == null || bytes.isEmpty()) {
-                                      result.success("none")
-                                      return@setMethodCallHandler
+                              when (call.method) {
+                                  "openInGoogleSheets" -> {
+                                      val rawName = (call.argument<String>("fileName") ?: "NeuroMint_Template.xlsx").trim()
+                                      val bytes = call.argument<ByteArray>("bytes")
+                                      if (bytes == null || bytes.isEmpty()) {
+                                          result.success("none")
+                                          return@setMethodCallHandler
+                                      }
+                                      try {
+                                          val outcome = openTemplateInSheets(rawName, bytes)
+                                          result.success(outcome)
+                                      } catch (_: Exception) {
+                                          result.success("none")
+                                      }
                                   }
-                                  try {
-                                      val outcome = openTemplateInSheets(rawName, bytes)
-                                      result.success(outcome)
-                                  } catch (_: Exception) {
-                                      result.success("none")
+                                  "shareFile" -> {
+                                      val rawName = (call.argument<String>("fileName") ?: "NeuroMint_File").trim()
+                                      val mimeType = (call.argument<String>("mimeType") ?: "application/octet-stream").trim()
+                                      val subject = (call.argument<String>("subject") ?: rawName).trim()
+                                      val bytes = call.argument<ByteArray>("bytes")
+                                      if (bytes == null || bytes.isEmpty()) {
+                                          result.success(false)
+                                          return@setMethodCallHandler
+                                      }
+                                      try {
+                                          result.success(shareBytesFile(rawName, mimeType, subject, bytes))
+                                      } catch (_: Exception) {
+                                          result.success(false)
+                                      }
                                   }
-                              } else {
-                                  result.notImplemented()
+                                  else -> result.notImplemented()
                               }
                           }
+
+                      MethodChannel(messenger, AUTOBACKUP_CHANNEL)
+                          .setMethodCallHandler { call, result ->
+                              val rawName = (call.argument<String>("fileName") ?: "neuromint-auto-backup.json").trim()
+                              val safeName = rawName.replace(Regex("[^A-Za-z0-9._\\-]"), "_").ifBlank { "neuromint-auto-backup.json" }
+                              val backupDir = File(getExternalFilesDir(null) ?: filesDir, "Neuromint")
+                              if (!backupDir.exists()) {
+                                  backupDir.mkdirs()
+                              }
+                              val targetFile = File(backupDir, safeName)
+                              val displayPath = "Neuromint/$safeName"
+                              when (call.method) {
+                                  "saveBackup" -> {
+                                      try {
+                                          val content = call.argument<String>("content") ?: "{}"
+                                          targetFile.writeText(content, Charsets.UTF_8)
+                                          result.success(mapOf("ok" to true, "path" to displayPath))
+                                      } catch (_: Exception) {
+                                          result.success(mapOf("ok" to false, "path" to displayPath))
+                                      }
+                                  }
+                                  "readBackup" -> {
+                                      try {
+                                          if (!targetFile.exists()) {
+                                              result.success(mapOf("ok" to false, "path" to displayPath))
+                                          } else {
+                                              val content = targetFile.readText(Charsets.UTF_8)
+                                              result.success(mapOf("ok" to true, "content" to content, "path" to displayPath))
+                                          }
+                                      } catch (_: Exception) {
+                                          result.success(mapOf("ok" to false, "path" to displayPath))
+                                      }
+                                  }
+                                  else -> result.notImplemented()
+                              }
+                          }
+
+                      MethodChannel(messenger, MONOBANK_BG_CHANNEL)
+                          .setMethodCallHandler { call, result ->
+                              when (call.method) {
+                                  "configure" -> {
+                                      try {
+                                          val enabled = call.argument<Boolean>("enabled") ?: false
+                                          val token = (call.argument<String>("token") ?: "").trim()
+                                          val ids = call.argument<List<String>>("accountIds") ?: emptyList()
+                                          val liveSinceSec = (call.argument<Number>("liveSinceSec")?.toLong()) ?: 0L
+                                          val lang = (call.argument<String>("lang") ?: "ru").trim()
+                                          val prefs = getSharedPreferences(MONO_PREFS, Context.MODE_PRIVATE)
+                                          prefs.edit()
+                                              .putBoolean("enabled", enabled && token.isNotEmpty() && ids.isNotEmpty())
+                                              .putString("token", token)
+                                              .putString("accountIds", ids.joinToString(","))
+                                              .putLong("liveSinceSec", liveSinceSec)
+                                              .putString("lang", lang)
+                                              .apply()
+                                          ensureNotificationChannel()
+                                          val scheduler = getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+                                          if (enabled && token.isNotEmpty() && ids.isNotEmpty()) {
+                                              val comp = ComponentName(this, MonobankBgJobService::class.java)
+                                              val builder = JobInfo.Builder(MONO_JOB_ID, comp)
+                                                  .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                                                  .setPeriodic(15L * 60L * 1000L)
+                                                  .setPersisted(true)
+                                              scheduler.schedule(builder.build())
+                                          } else {
+                                              scheduler.cancel(MONO_JOB_ID)
+                                          }
+                                          result.success(true)
+                                      } catch (_: Exception) {
+                                          result.success(false)
+                                      }
+                                  }
+                                  "notify" -> {
+                                      try {
+                                          val title = call.argument<String>("title") ?: "NeuroMint"
+                                          val body = call.argument<String>("body") ?: ""
+                                          if (body.isNotBlank()) {
+                                              postLocalNotification(title, body)
+                                          }
+                                          result.success(true)
+                                      } catch (_: Exception) {
+                                          result.success(false)
+                                      }
+                                  }
+                                  "requestPermission" -> {
+                                      ensureNotificationChannel()
+                                      if (Build.VERSION.SDK_INT >= 33) {
+                                          if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                                              != PackageManager.PERMISSION_GRANTED
+                                          ) {
+                                              ActivityCompat.requestPermissions(
+                                                  this,
+                                                  arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                                  9101
+                                              )
+                                          }
+                                      }
+                                      result.success(true)
+                                  }
+                                  else -> result.notImplemented()
+                              }
+                          }
+                  }
+
+                  private fun ensureNotificationChannel() {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                          val existing = nm.getNotificationChannel(MONO_NOTIF_CHANNEL)
+                          if (existing == null) {
+                              val ch = NotificationChannel(
+                                  MONO_NOTIF_CHANNEL,
+                                  "NeuroMint Operations",
+                                  NotificationManager.IMPORTANCE_HIGH
+                              )
+                              ch.description = "New bank card operations"
+                              nm.createNotificationChannel(ch)
+                          }
+                      }
+                  }
+
+                  private fun postLocalNotification(title: String, body: String) {
+                      ensureNotificationChannel()
+                      if (Build.VERSION.SDK_INT >= 33 &&
+                          ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                          != PackageManager.PERMISSION_GRANTED
+                      ) {
+                          return
+                      }
+                      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                      val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                      val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                      } else {
+                          PendingIntent.FLAG_UPDATE_CURRENT
+                      }
+                      val pi = if (launchIntent != null) PendingIntent.getActivity(this, 0, launchIntent, flags) else null
+                      val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          Notification.Builder(this, MONO_NOTIF_CHANNEL)
+                      } else {
+                          @Suppress("DEPRECATION")
+                          Notification.Builder(this)
+                      }
+                      builder
+                          .setSmallIcon(applicationInfo.icon)
+                          .setContentTitle(title)
+                          .setContentText(body)
+                          .setAutoCancel(true)
+                      if (pi != null) {
+                          builder.setContentIntent(pi)
+                      }
+                      nm.notify((System.currentTimeMillis() % 100000).toInt(), builder.build())
+                  }
+
+                  private fun shareBytesFile(rawName: String, mimeType: String, subject: String, bytes: ByteArray): Boolean {
+                      val cleaned = rawName.replace(Regex("[^A-Za-z0-9._\\-\\u0400-\\u04FF]"), "_")
+                      val safeName = cleaned.ifBlank { "NeuroMint_File.bin" }
+                      val dir = File(cacheDir, "templates")
+                      if (!dir.exists()) {
+                          dir.mkdirs()
+                      }
+                      val outFile = File(dir, safeName)
+                      outFile.writeBytes(bytes)
+
+                      val authority = "${packageName}.neuromint_provider"
+                      val uri = FileProvider.getUriForFile(this, authority, outFile)
+
+                      val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                          type = mimeType
+                          putExtra(Intent.EXTRA_STREAM, uri)
+                          putExtra(Intent.EXTRA_SUBJECT, subject)
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                          clipData = ClipData.newRawUri(safeName, uri)
+                      }
+                      val chooser = Intent.createChooser(sendIntent, subject).apply {
+                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                      }
+                      startActivity(chooser)
+                      return true
                   }
 
                   private fun openTemplateInSheets(rawName: String, bytes: ByteArray): String {
@@ -288,6 +503,160 @@ jobs:
               }
           ''').lstrip()
 
+          bg_service_template = textwrap.dedent(r'''
+              __PKG__
+
+              import android.Manifest
+              import android.app.Notification
+              import android.app.NotificationChannel
+              import android.app.NotificationManager
+              import android.app.PendingIntent
+              import android.app.job.JobParameters
+              import android.app.job.JobService
+              import android.content.Context
+              import android.content.pm.PackageManager
+              import android.os.Build
+              import androidx.core.content.ContextCompat
+              import org.json.JSONArray
+              import java.io.BufferedReader
+              import java.io.InputStreamReader
+              import java.net.HttpURLConnection
+              import java.net.URL
+              import kotlin.math.abs
+
+              class MonobankBgJobService : JobService() {
+                  override fun onStartJob(params: JobParameters?): Boolean {
+                      Thread {
+                          try {
+                              pollMonobank()
+                          } catch (_: Exception) {
+                              // Ignore transient network errors
+                          } finally {
+                              jobFinished(params, false)
+                          }
+                      }.start()
+                      return true
+                  }
+
+                  override fun onStopJob(params: JobParameters?): Boolean = false
+
+                  private fun pollMonobank() {
+                      val prefs = getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
+                      val enabled = prefs.getBoolean("enabled", false)
+                      val token = (prefs.getString("token", "") ?: "").trim()
+                      val accountRaw = (prefs.getString("accountIds", "") ?: "").trim()
+                      val lang = prefs.getString("lang", "ru") ?: "ru"
+                      if (!enabled || token.isEmpty() || accountRaw.isEmpty()) return
+
+                      val accounts = accountRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                      if (accounts.isEmpty()) return
+
+                      val nextIdx = prefs.getInt("rrIdx", 0) % accounts.size
+                      val accountId = accounts[nextIdx]
+                      prefs.edit().putInt("rrIdx", (nextIdx + 1) % accounts.size).apply()
+
+                      val nowSec = System.currentTimeMillis() / 1000L
+                      val liveFloor = prefs.getLong("liveSinceSec", nowSec - 3600L)
+                      val lastChecked = prefs.getLong("lastCheck_$accountId", liveFloor)
+                      val fromSec = maxOf(liveFloor, lastChecked - 120L)
+
+                      val url = URL("https://api.monobank.ua/personal/statement/$accountId/$fromSec")
+                      val conn = (url.openConnection() as HttpURLConnection).apply {
+                          requestMethod = "GET"
+                          connectTimeout = 12000
+                          readTimeout = 12000
+                          setRequestProperty("X-Token", token)
+                      }
+                      try {
+                          if (conn.responseCode !in 200..299) return
+                          val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                          val arr = JSONArray(body)
+                          val seen = (prefs.getStringSet("seenIds", emptySet()) ?: emptySet()).toMutableSet()
+                          var newCount = 0
+                          var latestDesc = ""
+                          var latestSign = "-"
+                          var latestAmt = ""
+
+                          for (i in 0 until arr.length()) {
+                              val obj = arr.optJSONObject(i) ?: continue
+                              val id = obj.optString("id", "")
+                              val timeSec = obj.optLong("time", 0L)
+                              if (id.isEmpty() || timeSec < liveFloor || seen.contains(id)) continue
+                              seen.add(id)
+                              newCount++
+                              if (newCount == 1) {
+                                  latestDesc = obj.optString("description", "Monobank").trim()
+                                  val rawAmt = obj.optLong("amount", 0L)
+                                  latestSign = if (rawAmt >= 0L) "+" else "-"
+                                  val major = abs(rawAmt) / 100.0
+                                  latestAmt = if (abs(rawAmt) % 100L == 0L) "${abs(rawAmt) / 100L}" else String.format("%.2f", major)
+                              }
+                          }
+
+                          val trimmedSeen = if (seen.size > 400) seen.toList().takeLast(300).toSet() else seen
+                          prefs.edit()
+                              .putStringSet("seenIds", trimmedSeen)
+                              .putLong("lastCheck_$accountId", nowSec)
+                              .apply()
+
+                          if (newCount > 0) {
+                              val title = when (lang) {
+                                  "en" -> if (newCount == 1) "NeuroMint · New operation" else "NeuroMint · +$newCount new operations"
+                                  "uk" -> if (newCount == 1) "NeuroMint · Нова операція" else "NeuroMint · +$newCount нових операцій"
+                                  else -> if (newCount == 1) "NeuroMint · Новая операция" else "NeuroMint · +$newCount новых операций"
+                              }
+                              val text = if (newCount == 1) "$latestSign$latestAmt · $latestDesc" else "$latestDesc (+${newCount - 1})"
+                              notifyUser(title, text)
+                          }
+                      } finally {
+                          conn.disconnect()
+                      }
+                  }
+
+                  private fun notifyUser(title: String, body: String) {
+                      if (Build.VERSION.SDK_INT >= 33 &&
+                          ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                          != PackageManager.PERMISSION_GRANTED
+                      ) {
+                          return
+                      }
+                      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          if (nm.getNotificationChannel(MainActivity.MONO_NOTIF_CHANNEL) == null) {
+                              val ch = NotificationChannel(
+                                  MainActivity.MONO_NOTIF_CHANNEL,
+                                  "NeuroMint Operations",
+                                  NotificationManager.IMPORTANCE_HIGH
+                              )
+                              nm.createNotificationChannel(ch)
+                          }
+                      }
+                      val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                      val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                      } else {
+                          PendingIntent.FLAG_UPDATE_CURRENT
+                      }
+                      val pi = if (launchIntent != null) PendingIntent.getActivity(this, 0, launchIntent, flags) else null
+                      val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          Notification.Builder(this, MainActivity.MONO_NOTIF_CHANNEL)
+                      } else {
+                          @Suppress("DEPRECATION")
+                          Notification.Builder(this)
+                      }
+                      builder
+                          .setSmallIcon(applicationInfo.icon)
+                          .setContentTitle(title)
+                          .setContentText(body)
+                          .setAutoCancel(true)
+                      if (pi != null) {
+                          builder.setContentIntent(pi)
+                      }
+                      nm.notify((System.currentTimeMillis() % 100000).toInt(), builder.build())
+                  }
+              }
+          ''').lstrip()
+
           for root, _, files in os.walk("android/app/src/main"):
               for fn in files:
                   if fn == "MainActivity.kt":
@@ -298,7 +667,10 @@ jobs:
                       pkg_line = pkg_match.group(0).strip() if pkg_match else "package com.neuromint.neuromint"
                       with open(p, "w", encoding="utf-8") as f:
                           f.write(kt_template.replace("__PKG__", pkg_line, 1))
-                      print("Patched MainActivity.kt with FlutterFragmentActivity + direct Google Sheets Intent:", p)
+                      bg_path = os.path.join(root, "MonobankBgJobService.kt")
+                      with open(bg_path, "w", encoding="utf-8") as f:
+                          f.write(bg_service_template.replace("__PKG__", pkg_line, 1))
+                      print("Patched MainActivity.kt + MonobankBgJobService.kt:", p)
                   elif fn == "MainActivity.java":
                       p = os.path.join(root, fn)
                       with open(p, "r", encoding="utf-8") as f:
@@ -448,6 +820,8 @@ jobs:
               '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>',
               '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>',
               '<uses-permission android:name="android.permission.USE_FINGERPRINT"/>',
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+              '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
           ]
           inject = "\n    ".join(p for p in perms if p not in xml)
           if inject:
@@ -489,6 +863,15 @@ jobs:
           )
           if 'neuromint_provider' not in xml:
               xml = xml.replace('</application>', f'{provider_block}    </application>', 1)
+
+          service_block = (
+              '        <service\n'
+              '            android:name=".MonobankBgJobService"\n'
+              '            android:permission="android.permission.BIND_JOB_SERVICE"\n'
+              '            android:exported="true" />\n'
+          )
+          if 'MonobankBgJobService' not in xml:
+              xml = xml.replace('</application>', f'{service_block}    </application>', 1)
 
           query_entries = (
               '        <package android:name="com.google.android.apps.docs.editors.sheets" />\n'

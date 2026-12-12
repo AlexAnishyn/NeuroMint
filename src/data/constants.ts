@@ -30,6 +30,8 @@ export const EXPENSE_CATEGORIES: CategoryDef[] = [
   { id: '🎁 Подарки', ru: '🎁 Подарки', en: '🎁 Gifts', uk: '🎁 Подарунки', color: '#f43f5e' },
   { id: '💊 Здоровье', ru: '💊 Здоровье', en: '💊 Health', uk: '💊 Здоровʼя', color: '#14b8a6' },
   { id: '🎮 Развлечения', ru: '🎮 Развлечения', en: '🎮 Fun & Leisure', uk: '🎮 Розваги', color: '#8b5cf6' },
+  { id: '💛 Донат', ru: '💛 Донат', en: '💛 Donation', uk: '💛 Донат', color: '#eab308' },
+  { id: '🤝 Одолжил', ru: '🤝 Одолжил', en: '🤝 Lent out', uk: '🤝 Позичив', color: '#f97316' },
   { id: '📦 Прочие расходы', ru: '📦 Прочие расходы', en: '📦 Other Expenses', uk: '📦 Інші витрати', color: '#64748b' },
   { id: '🎯 Цели', ru: '🎯 Цели', en: '🎯 Goals', uk: '🎯 Цілі', color: '#14b8a6' },
 ];
@@ -39,6 +41,7 @@ export const INCOME_CATEGORIES: CategoryDef[] = [
   { id: '💻 Фриланс', ru: '💻 Фриланс', en: '💻 Freelance', uk: '💻 Фріланс', color: '#06b6d4' },
   { id: '📈 Инвестиции', ru: '📈 Инвестиции', en: '📈 Investments', uk: '📈 Інвестиції', color: '#8b5cf6' },
   { id: '🎁 Подарок', ru: '🎁 Подарок', en: '🎁 Gift Income', uk: '🎁 Подарунок', color: '#f59e0b' },
+  { id: '💳 Взял в долг', ru: '💳 Взял в долг', en: '💳 Borrowed', uk: '💳 Взяв у борг', color: '#38bdf8' },
 ];
 
 export const INITIAL_TRANSACTIONS: Transaction[] = [

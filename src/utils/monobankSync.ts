@@ -60,6 +60,8 @@ export interface MonobankSavedConfig {
   selectedAccountIds: string[];
   autoSync: boolean;
   syncDays: number;
+  /** Unix timestamp (seconds) from which live auto-sync watches for new operations without pulling old history */
+  liveSinceSec?: number;
   rememberToken: boolean;
   token?: string;
   lastSyncedAt?: string;
@@ -248,9 +250,9 @@ const MCC_GROCERIES = new Set([5300, 5331, 5411, 5422, 5441, 5451, 5462, 5499, 5
 const MCC_CAFE = new Set([5811, 5812, 5813, 5814]);
 const MCC_TRANSPORT = new Set([
   4111, 4112, 4121, 4131, 4511, 4784, 4789, 5511, 5521, 5531, 5532, 5533, 5541, 5542, 7512, 7523,
-  7531, 7538, 7542,
+  7531, 7538, 7542, 7549,
 ]);
-const MCC_HOUSING = new Set([4812, 4814, 4816, 4899, 4900, 5200, 5211, 5251, 5712, 5719, 6513]);
+const MCC_HOUSING = new Set([4812, 4814, 4816, 4899, 4900, 5200, 5211, 5231, 5251, 5712, 5719, 5722, 6513]);
 const MCC_HEALTH = new Set([
   5912, 5975, 5976, 8011, 8021, 8031, 8041, 8042, 8043, 8049, 8050, 8062, 8071, 8099,
 ]);
@@ -259,6 +261,7 @@ const MCC_FUN = new Set([
   7991, 7992, 7993, 7994, 7996, 7997, 7998, 7999,
 ]);
 const MCC_GIFTS = new Set([5944, 5947, 5992, 5995]);
+const MCC_DONATION = new Set([8398, 8661]);
 
 export function mapMonobankItemToCategory(
   item: Pick<MonobankStatementItem, 'mcc' | 'description' | 'comment'>,
@@ -266,25 +269,92 @@ export function mapMonobankItemToCategory(
 ): string {
   const combinedText = `${item.description || ''} ${item.comment || ''}`.trim();
   const lower = combinedText.toLowerCase();
+  const mcc = Number(item.mcc) || 0;
 
   if (txType === 'income') {
-    if (/(кешбек|кэшбэк|cashback|відсотк|процент|депозит|дивіденд|дивиденд|облігац)/iu.test(lower)) {
+    if (/(взяв\w*\s+у?\s*борг|взял\w*\s+в\s+долг|у\s*борг|в\s*долг|борг|долг|позик|позичив|взаймы|borrowed|loan)/iu.test(lower)) {
+      return '💳 Взял в долг';
+    }
+    if (/(кешбек|кэшбэк|cashback|відсотк|процент|депозит|дивіденд|дивиденд|облігац|овдп|купон|брокер)/iu.test(lower)) {
       return '📈 Инвестиции';
     }
-    if (/(подарунок|подарок|gift|день народж|день рожд)/iu.test(lower)) {
+    if (/(подарунок|подарок|gift|день народж|день рожд|з днем народж)/iu.test(lower)) {
       return '🎁 Подарок';
     }
-    if (/(фріланс|фриланс|freelance|upwork|fiverr|фоп|проект|проєкт)/iu.test(lower)) {
+    if (/(фріланс|фриланс|freelance|upwork|fiverr|фоп|проект|проєкт|гонорар|замовлен|заказ|payoneer|wise)/iu.test(lower)) {
       return '💻 Фриланс';
     }
-    if (/(зарплат|аванс|salary|payroll)/iu.test(lower)) {
+    if (/(зарплат|аванс|salary|payroll|виплата\s+зп|оклад|премія|премия)/iu.test(lower)) {
       return '💰 Зарплата';
     }
     const smart = analyzeCommentForTransaction(combinedText, 'income');
     return smart.category || '💰 Зарплата';
   }
 
-  const mcc = Number(item.mcc) || 0;
+  // 1. High-priority intent rules that override generic P2P/transfer MCCs (4829 / 6012 / 6536)
+  if (
+    MCC_DONATION.has(mcc) ||
+    /(донат|благодій|благотвор|пожертв|на\s+банку|банка\s+збір|збір\s+на|сбор\s+на|зсу|всу|повернись\s+живим|притул|united24|волонт[её]р|фонд\s|donate|donation|charity|patreon)/iu.test(
+      lower
+    )
+  ) {
+    return '💛 Донат';
+  }
+  if (/(одолжил|позичив|в\s+долг|у\s+борг|взаймы|борг|долг|позик|lent\s+out)/iu.test(lower)) {
+    return '🤝 Одолжил';
+  }
+  if (/(на\s+ціль|на\s+цель|скарбничк|копилк|накопич)/iu.test(lower)) {
+    return '🎯 Цели';
+  }
+
+  // 2. High-precision Ukrainian / Russian / International brand recognition (catches mis-coded MCC terminals)
+  if (
+    /(сільпо|сильпо|silpo|атб|atb|фора|fora|novus|новус|varus|варус|ашан|auchan|metro\s*cash|рост|таврія|таврия|еко.?маркет|екомаркет|велмарт|велика\s+кишеня|рукавичка|близенько|thrash|траш|галя\s+балувана|рошен|roshen|молоко\s+від\s+фермера|м'ясторія|мястория|wine\s*time|goodwine|гудвайн|okwine|аврора\s+маркет)/iu.test(
+      lower
+    )
+  ) {
+    return '🛒 Продукты';
+  }
+  if (
+    /(аптека|apteka|анц|anc|подорожник|доброго\s+дня|бажаємо\s+здоров|911|копійка\s+аптека|сінево|синево|synevo|діла|дила|dila|добробут|dobrobut|інвітро|инвитро|оксфорд\s+медікал|медиком|стоматолог|клініка|клиника|лікарня|больница|лабораторія|спортлайф|sport\s*life|apollo\s*next|фітнес|фитнес)/iu.test(
+      lower
+    )
+  ) {
+    return '💊 Здоровье';
+  }
+  if (
+    /(окко|okko|wog|вог|upg|socar|сокар|брсм|brsm|укрнафта|ukrnafta|кlo|кло|amic|shell|шелл|uklon|уклон|bolt(?!\s*food)|uber(?!\s*eats)|укрзалізниц|укрзализниц|uz\.gov|київ\s+цифровий|kyiv\s+digital|метрополітен|метрополитен|автовокзал|автолюкс|flixbus|blablacar|ryanair|wizz\s*air|шиномонтаж|автомийка|автомойка|парковка|паркінг|azs|азс)/iu.test(
+      lower
+    )
+  ) {
+    return '🚗 Транспорт';
+  }
+  if (
+    /(mcdonald|макдональд|kfc|кфс|пузата\s+хата|aroma\s*kava|арома\s*кава|lviv\s*croissant|львівські\s+круасани|glovo|глово|bolt\s*food|uber\s*eats|mafia|мафія|dominos|домінос|pizz|піц|пицц|sushi|суші|суши|starbucks|старбакс|кав'ярня|кавярня|кофейня|ресторан|бістро|бистро|пекарня|bakery|coffee|espresso|latte|шаурм|бургер|burger)/iu.test(
+      lower
+    )
+  ) {
+    return '☕ Кафе';
+  }
+  if (
+    /(київстар|киевстар|kyivstar|vodafone|водафон|lifecell|лайфсел|дтек|dtek|yasno|ясно|нафтогаз|naftogaz|водоканал|теплоенерго|теплоэнерго|обленерго|облэнерго|укртелеком|тріолан|триолан|ланет|lanet|воля|volia|осмд|осбб|комунал|коммунал|жкх|епіцентр|эпицентр|epicentr|леруа|leroy|jysk|юск|ikea|ікеа|оренда|аренда|комунальн)/iu.test(
+      lower
+    )
+  ) {
+    return '🏠 Жильё';
+  }
+  if (
+    /(netflix|нетфликс|spotify|спотифай|youtube|apple\.com\/bill|google\s*play|steam|steampowered|playstation|xbox|epic\s*games|multiplex|мультиплекс|планета\s+кіно|планета\s+кино|megogo|мегого|sweet\.tv|concert\.ua|kontramarka|боулінг|боулинг|більярд|бильярд|квест|кінотеатр|кинотеатр|театр|аквапарк|chatgpt|openai)/iu.test(
+      lower
+    )
+  ) {
+    return '🎮 Развлечения';
+  }
+  if (/(квіти|цветы|букет|flowers|flori|подарунок|подарок|ювелір|ювелир|золот|pandora|пандора|сюрприз)/iu.test(lower)) {
+    return '🎁 Подарки';
+  }
+
+  // 3. Authoritative ISO 18245 MCC table
   if (MCC_GROCERIES.has(mcc)) return '🛒 Продукты';
   if (MCC_CAFE.has(mcc)) return '☕ Кафе';
   if (MCC_TRANSPORT.has(mcc)) return '🚗 Транспорт';
@@ -293,9 +363,9 @@ export function mapMonobankItemToCategory(
   if (MCC_FUN.has(mcc)) return '🎮 Развлечения';
   if (MCC_GIFTS.has(mcc)) return '🎁 Подарки';
 
-  // Fallback to smart text recognition for generic MCCs (e.g. 4829 P2P transfers)
+  // 4. Smart keyword analyzer fallback (handles P2P comments and arbitrary descriptions)
   const smart = analyzeCommentForTransaction(combinedText, 'expense');
-  if (smart.category) return smart.category;
+  if (smart.matched && smart.category) return smart.category;
   return '📦 Прочие расходы';
 }
 
@@ -452,12 +522,6 @@ export function pickNextAccountForAutoSync(
   if (!config || !config.connected || !config.autoSync) {
     return { account: null, waitMs: 0 };
   }
-  const hasCompletedInitialSync =
-    Boolean(config.lastSyncedAt) ||
-    Object.values(config.cardLastSynced || {}).some((ts) => Number(ts) > 0);
-  if (!hasCompletedInitialSync) {
-    return { account: null, waitMs: 0 };
-  }
   const token = sanitizeMonobankToken(config.token || '');
   if (!isValidMonobankTokenFormat(token)) {
     return { account: null, waitMs: 0 };
@@ -530,9 +594,9 @@ export function loadMonobankConfig(): MonobankSavedConfig | null {
     }
 
     const syncDays =
-      typeof parsed.syncDays === 'number' && [7, 14, 30].includes(parsed.syncDays)
-        ? parsed.syncDays
-        : 14;
+      typeof parsed.syncDays === 'number' && parsed.syncDays >= 1 && parsed.syncDays <= 30
+        ? Math.round(parsed.syncDays)
+        : 7;
 
     const validStatuses: MonobankSyncStatus[] = ['loaded', 'up_to_date', 'empty', 'error'];
     const lastSyncStatus =
@@ -548,6 +612,7 @@ export function loadMonobankConfig(): MonobankSavedConfig | null {
       selectedAccountIds,
       autoSync: parsed.autoSync !== false,
       syncDays,
+      liveSinceSec: typeof parsed.liveSinceSec === 'number' && parsed.liveSinceSec > 0 ? parsed.liveSinceSec : undefined,
       rememberToken: Boolean(parsed.rememberToken),
       token: parsed.rememberToken && typeof parsed.token === 'string' ? parsed.token : undefined,
       lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : undefined,
@@ -584,6 +649,7 @@ export function saveMonobankConfig(config: MonobankSavedConfig | null): void {
         selectedAccountIds: config.selectedAccountIds,
         autoSync: config.autoSync,
         syncDays: config.syncDays,
+        liveSinceSec: config.liveSinceSec,
         rememberToken: config.rememberToken,
         token: config.rememberToken ? config.token : undefined,
         lastSyncedAt: config.lastSyncedAt,
@@ -680,10 +746,27 @@ export async function fetchMonobankStatement(
   const safeDays = Math.max(1, Math.min(30, Math.round(daysBack)));
   const toSec = Math.floor(nowMs / 1000);
   const fromSec = toSec - safeDays * 86_400;
+  return fetchMonobankStatementSince(token, accountId, fromSec, toSec);
+}
+
+/**
+ * Fetches Monobank statement starting strictly from `fromSec` (Unix seconds) up to `toSec`,
+ * clamped to Monobank's 31-day maximum window. Used by live auto-sync so old historical
+ * transactions are NEVER pulled automatically unless the user requests them.
+ */
+export async function fetchMonobankStatementSince(
+  token: string,
+  accountId: string,
+  fromSec: number,
+  toSec = Math.floor(Date.now() / 1000)
+): Promise<MonobankStatementItem[]> {
+  const safeTo = Math.max(1, Math.floor(toSec));
+  const maxWindowSec = 30 * 86_400;
+  const safeFrom = Math.max(safeTo - maxWindowSec, Math.min(safeTo - 1, Math.floor(fromSec)));
   const safeAccount = encodeURIComponent(accountId || '0');
 
   const raw = await monobankFetchJson<MonobankStatementItem[]>(
-    `/personal/statement/${safeAccount}/${fromSec}/${toSec}`,
+    `/personal/statement/${safeAccount}/${safeFrom}/${safeTo}`,
     token
   );
   return Array.isArray(raw) ? raw : [];
@@ -883,24 +966,24 @@ export function summarizeMonobankSyncResult(
     selectedCount > 0
       ? pickLang(
           lang,
-          `Selected cards: ${selectedCount} · period: ${activePeriodDays}d. Tap "Load operations" below.`,
-          `Выбрано карт: ${selectedCount} · период: ${activePeriodDays} дн. Нажмите «Загрузить операции» ниже.`,
-          `Обрано карток: ${selectedCount} · період: ${activePeriodDays} дн. Натисніть «Завантажити операції» нижче.`
+          `Live auto-sync active for ${selectedCount} card(s) — new operations will appear automatically without loading old history.`,
+          `Автосинхронизация активна (${selectedCount} карт.) — новые операции подгружаются автоматически, старые не загружаются.`,
+          `Автосинхронізація активна (${selectedCount} карт.) — нові операції підтягуються автоматично, старі не завантажуються.`
         )
       : pickLang(
           lang,
-          `Choose cards and period (${activePeriodDays}d), then tap "Load operations" below.`,
-          `Выберите карты и период (${activePeriodDays} дн.), затем нажмите «Загрузить операции» ниже.`,
-          `Оберіть картки та період (${activePeriodDays} дн.), потім натисніть «Завантажити операції» нижче.`
+          'Select at least 1 card below to receive new operations automatically.',
+          'Выберите хотя бы 1 карту ниже, чтобы новые операции появлялись автоматически.',
+          'Оберіть хоча б 1 картку нижче, щоб нові операції зʼявлялися автоматично.'
         );
 
   return {
-    tone: 'info',
+    tone: selectedCount > 0 ? 'success' : 'info',
     headline: pickLang(
       lang,
-      'Key connected — choose cards and period',
-      'Ключ подключён — выберите карты и период',
-      'Ключ підключено — оберіть картки та період'
+      'Live auto-sync active — waiting for new operations',
+      'Автосинхронизация активна — ждём новые операции',
+      'Автосинхронізація активна — чекаємо нові операції'
     ),
     detail: selectionSummary,
   };

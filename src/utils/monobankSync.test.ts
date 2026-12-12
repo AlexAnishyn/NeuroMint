@@ -314,8 +314,8 @@ test('summarizeMonobankSyncResult clearly reports initial sync loaded, up_to_dat
   assert.ok(syncingLive.headline.includes('Загрузка операций'));
   assert.ok(syncingLive.detail.includes('30 дн.'));
 
-  // Pending state reflects selected card count and period dynamically
-  const pendingSelected = summarizeMonobankSyncResult(
+  // Live active state after connecting key reflects monitored cards without requiring historical pull
+  const liveReady = summarizeMonobankSyncResult(
     {
       lastSyncStatus: undefined,
       selectedAccountIds: ['acc_black_uah', 'acc_white_uah'],
@@ -323,12 +323,11 @@ test('summarizeMonobankSyncResult clearly reports initial sync loaded, up_to_dat
     },
     'ru'
   );
-  assert.equal(pendingSelected.tone, 'info');
-  assert.ok(pendingSelected.detail.includes('карт: 2'));
-  assert.ok(pendingSelected.detail.includes('30 дн.'));
+  assert.equal(liveReady.tone, 'success');
+  assert.ok(liveReady.detail.includes('2 карт.'));
 });
 
-test('pickNextAccountForAutoSync never triggers before the user completes their first controlled manual sync', () => {
+test('pickNextAccountForAutoSync immediately starts live monitoring once API key is connected', () => {
   const nowMs = 1_765_000_000_000;
   const sorted = filterAndSortMonobankAccounts(SAMPLE_ACCOUNTS);
   const freshlyConnected: MonobankSavedConfig = {
@@ -337,15 +336,56 @@ test('pickNextAccountForAutoSync never triggers before the user completes their 
     accounts: sorted,
     selectedAccountIds: ['acc_black_uah', 'acc_white_uah'],
     autoSync: true,
-    syncDays: 14,
+    syncDays: 7,
+    liveSinceSec: Math.floor(nowMs / 1000),
     rememberToken: true,
     token: 'uX9kL2mN8pQ4rS7tV1wY5zA3bC6dE9fG2hJ4kM8n',
     cardLastSynced: {},
   };
 
   const result = pickNextAccountForAutoSync(freshlyConnected, nowMs);
-  assert.equal(result.account, null);
+  assert.equal(result.account?.id, 'acc_black_uah');
   assert.equal(result.waitMs, 0);
 });
+
+test('auto-categorizes Donate, Lent, Borrowed, and popular Ukrainian/international brands accurately', () => {
+  assert.equal(
+    mapMonobankItemToCategory({ description: 'Повернись живим донат на ЗСУ', mcc: 4829 }, 'expense'),
+    '💛 Донат'
+  );
+  assert.equal(
+    mapMonobankItemToCategory({ description: 'Одолжил другу до зарплаты', mcc: 4829 }, 'expense'),
+    '🤝 Одолжил'
+  );
+  assert.equal(
+    mapMonobankItemToCategory({ description: 'Взяв у борг на ремонт', mcc: 4829 }, 'income'),
+    '💳 Взял в долг'
+  );
+  assert.equal(
+    mapMonobankItemToCategory({ description: 'АТБ Маркет №142', mcc: 5411 }, 'expense'),
+    '🛒 Продукты'
+  );
+  assert.equal(
+    mapMonobankItemToCategory({ description: 'Uklon Kyiv', mcc: 4121 }, 'expense'),
+    '🚗 Транспорт'
+  );
+  assert.equal(
+    mapMonobankItemToCategory({ description: 'Аптека АНЦ', mcc: 5912 }, 'expense'),
+    '💊 Здоровье'
+  );
+  assert.equal(
+    mapMonobankItemToCategory({ description: 'Netflix.com', mcc: 5815 }, 'expense'),
+    '🎮 Развлечения'
+  );
+  assert.equal(
+    mapMonobankItemToCategory({ description: 'McDonalds Kyiv', mcc: 5814 }, 'expense'),
+    '☕ Кафе'
+  );
+  assert.equal(
+    mapMonobankItemToCategory({ description: 'Kyivstar Internet', mcc: 4814 }, 'expense'),
+    '🏠 Жильё'
+  );
+});
+
 
 

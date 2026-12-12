@@ -190,11 +190,24 @@ export function groupTransactionsByPeriod(
   });
 }
 
+export const MAX_VISIBLE_DRILL_SERIES = 5;
+
+export interface DrillSeriesItem {
+  id: string;
+  name: string;
+  color: string;
+  values: number[];
+  total: number;
+}
+
 export interface DrillSeriesResult {
   months: string[];
   monthLabels: string[];
   granularity: 'day' | 'month';
-  series: Array<{ id: string; name: string; color: string; values: number[]; total: number }>;
+  /** Top 5 series (plus focused item if outside top 5) for crisp, zero-lag SVG rendering */
+  series: DrillSeriesItem[];
+  /** Complete sorted list of all unique sub-items in this category for dropdown selection */
+  allSeries: DrillSeriesItem[];
   periodTotalUAH: number;
   allTimeTotalUAH: number;
   entryCount: number;
@@ -211,10 +224,8 @@ function rangeSpanDays(startIso: string, endIso: string): number {
 
 /**
  * Builds category/income drilldown strictly scoped to the selected calendar period (`periodTransactions`):
- * - Single day: 1 day bucket with only that day's items, lines, and legend definitions
- * - Single month or short range (<= 35 days): day buckets strictly within the selected period
- * - Multi-month range or All Time: month buckets (nominative case) across the period's active months
- *   (falling back to day buckets if all period entries live in 1 month)
+ * - Single-pass O(N) aggregation using Map bucket index lookup (no lag even on 10,000+ All-Time rows).
+ * - Keeps `series` crisp (top 5 + focused series if selected from dropdown) while exposing full `allSeries`.
  */
 export function buildDrilldownData(
   allTransactions: Transaction[],
@@ -230,19 +241,35 @@ export function buildDrilldownData(
   activeRangeEnd: string | null,
   isAllTime: boolean
 ): DrillSeriesResult {
-  const scopedPeriodTx = periodTransactions.filter(
-    (tx) => tx.type === type && Boolean(tx.date) && (catId === null || tx.category === catId)
-  );
-  const totalTypePeriodUAH = periodTransactions.reduce(
-    (acc, tx) => (tx.type === type ? acc + txAmountUAH(tx, rates) : acc),
-    0
-  );
+  let totalTypePeriodUAH = 0;
+  const scopedPeriodTx: Array<{
+    tx: Transaction;
+    uah: number;
+    subId: string;
+    subName: string;
+    ym: string;
+  }> = [];
+  const subMap = new Map<string, string>();
+  const distinctMonthsSet = new Set<string>();
+  const distinctDaysSet = new Set<string>();
 
-  // Strictly build subcategories / line definitions ONLY from the selected period!
-  const subMap = subsInCategory(scopedPeriodTx, catId, type, lang);
+  for (let i = 0; i < periodTransactions.length; i += 1) {
+    const tx = periodTransactions[i];
+    if (tx.type !== type) continue;
+    const uah = txAmountUAH(tx, rates);
+    totalTypePeriodUAH += uah;
+    if (!tx.date) continue;
+    if (catId !== null && tx.category !== catId) continue;
+    const info = txSubInfo(tx, lang);
+    if (!subMap.has(info.id)) subMap.set(info.id, info.name);
+    const ym = tx.date.slice(0, 7);
+    distinctMonthsSet.add(ym);
+    distinctDaysSet.add(tx.date);
+    scopedPeriodTx.push({ tx, uah, subId: info.id, subName: info.name, ym });
+  }
 
-  const distinctMonths = [...new Set(scopedPeriodTx.map((tx) => tx.date.slice(0, 7)))].sort();
-  const distinctDays = [...new Set(scopedPeriodTx.map((tx) => tx.date))].sort();
+  const distinctMonths = [...distinctMonthsSet].sort();
+  const distinctDays = [...distinctDaysSet].sort();
 
   const isSingleDay = Boolean(
     !isAllTime && activeRangeStart && activeRangeEnd && activeRangeStart === activeRangeEnd
@@ -295,56 +322,84 @@ export function buildDrilldownData(
     bucketLabels = [monthTickLabelNominative(fallbackYm, lang, false)];
   }
 
-  const ids = [...subMap.keys()];
-  const sums: Record<string, number[]> = {};
-  ids.forEach((id) => {
-    sums[id] = bucketKeys.map(() => 0);
-  });
+  const bucketIndex = new Map<string, number>();
+  for (let i = 0; i < bucketKeys.length; i += 1) {
+    bucketIndex.set(bucketKeys[i], i);
+  }
 
-  scopedPeriodTx.forEach((tx) => {
-    const info = txSubInfo(tx, lang);
-    const key = granularity === 'month' ? tx.date.slice(0, 7) : tx.date;
-    const idx = bucketKeys.indexOf(key);
-    if (idx < 0 || !sums[info.id]) return;
-    sums[info.id][idx] += txAmountUAH(tx, rates);
-  });
+  const bucketCount = bucketKeys.length;
+  const sums = new Map<string, number[]>();
+  const totals = new Map<string, number>();
+
+  let periodTotalUAH = 0;
+  let entryCount = 0;
+
+  for (let i = 0; i < scopedPeriodTx.length; i += 1) {
+    const item = scopedPeriodTx[i];
+    const key = granularity === 'month' ? item.ym : item.tx.date;
+    const idx = bucketIndex.get(key);
+    if (idx !== undefined) {
+      let arr = sums.get(item.subId);
+      if (!arr) {
+        arr = new Array<number>(bucketCount).fill(0);
+        sums.set(item.subId, arr);
+      }
+      arr[idx] += item.uah;
+      totals.set(item.subId, (totals.get(item.subId) || 0) + item.uah);
+    }
+    if (!focusId || item.subId === focusId) {
+      periodTotalUAH += item.uah;
+      entryCount += 1;
+    }
+  }
 
   const allCats = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
   const catMatch = allCats.find((c) => c.id === catId);
 
-  const series = ids
-    .map((id, index) => {
-      const values = sums[id];
-      const total = values.reduce((a, b) => a + b, 0);
-      const color =
+  const ids = [...subMap.keys()];
+  const allSeries: DrillSeriesItem[] = ids
+    .map((id) => ({
+      id,
+      name: subMap.get(id) || id,
+      color: '',
+      values: sums.get(id) || new Array<number>(bucketCount).fill(0),
+      total: totals.get(id) || 0,
+    }))
+    .sort((a, b) => b.total - a.total)
+    .map((item, idx) => ({
+      ...item,
+      color:
         ids.length === 1 && catMatch
           ? catMatch.color
-          : SUB_COLORS[index % SUB_COLORS.length];
-      return {
-        id,
-        name: subMap.get(id) || id,
-        color,
-        values,
-        total,
-      };
-    })
-    .sort((a, b) => b.total - a.total);
+          : SUB_COLORS[idx % SUB_COLORS.length],
+    }));
 
-  let periodTotalUAH = 0;
-  let entryCount = 0;
-  scopedPeriodTx.forEach((tx) => {
-    if (focusId && txSubInfo(tx, lang).id !== focusId) return;
-    periodTotalUAH += txAmountUAH(tx, rates);
-    entryCount += 1;
-  });
+  // Keep SVG chart series capped to top 5 (and include focused item if user picked one from dropdown)
+  let chartSeries: DrillSeriesItem[];
+  if (allSeries.length <= MAX_VISIBLE_DRILL_SERIES) {
+    chartSeries = allSeries;
+  } else {
+    const top = allSeries.slice(0, MAX_VISIBLE_DRILL_SERIES);
+    if (focusId && !top.some((s) => s.id === focusId)) {
+      const focused = allSeries.find((s) => s.id === focusId);
+      chartSeries = focused ? [...top, focused] : top;
+    } else {
+      chartSeries = top;
+    }
+  }
 
   let allTimeTotalUAH = 0;
-  allTransactions.forEach((tx) => {
-    if (tx.type !== type) return;
-    if (catId !== null && tx.category !== catId) return;
-    if (focusId && txSubInfo(tx, lang).id !== focusId) return;
-    allTimeTotalUAH += txAmountUAH(tx, rates);
-  });
+  if (isAllTime) {
+    allTimeTotalUAH = periodTotalUAH;
+  } else {
+    for (let i = 0; i < allTransactions.length; i += 1) {
+      const tx = allTransactions[i];
+      if (tx.type !== type) continue;
+      if (catId !== null && tx.category !== catId) continue;
+      if (focusId && txSubInfo(tx, lang).id !== focusId) continue;
+      allTimeTotalUAH += txAmountUAH(tx, rates);
+    }
+  }
 
   const periodSharePct = totalTypePeriodUAH > 0 ? (periodTotalUAH / totalTypePeriodUAH) * 100 : 0;
 
@@ -352,7 +407,8 @@ export function buildDrilldownData(
     months: bucketKeys,
     monthLabels: bucketLabels,
     granularity,
-    series,
+    series: chartSeries,
+    allSeries,
     periodTotalUAH,
     allTimeTotalUAH,
     entryCount,

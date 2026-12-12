@@ -5,9 +5,12 @@ import {
   ExternalLink,
   FileSpreadsheet,
   Fingerprint,
+  FolderLock,
   KeyRound,
   Lock,
   LogOut,
+  RotateCcw,
+  Save,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -46,6 +49,7 @@ import {
 } from '../utils/appSecurity';
 import { PinSetupModal, type PinModalFlow } from './PinSetupModal';
 import { MonobankCardSection } from './MonobankCardSection';
+import type { AutoBackupMeta } from '../utils/autoBackup';
 
 export interface SettingsModalProps {
   open: boolean;
@@ -76,6 +80,11 @@ export interface SettingsModalProps {
   securityConfig: AppSecurityConfig;
   onUpdateSecurityConfig: (next: AppSecurityConfig) => void;
   onLockAppNow: () => void;
+  autoBackupEnabled: boolean;
+  autoBackupMeta: AutoBackupMeta | null;
+  onToggleAutoBackup: (enabled: boolean) => void;
+  onRunAutoBackupNow: () => void;
+  onRestoreAutoBackup: () => void;
   onToast: (msg: string) => void;
   onClose: () => void;
 }
@@ -152,6 +161,11 @@ export const SettingsModal = React.memo(function SettingsModal({
   securityConfig,
   onUpdateSecurityConfig,
   onLockAppNow,
+  autoBackupEnabled,
+  autoBackupMeta,
+  onToggleAutoBackup,
+  onRunAutoBackupNow,
+  onRestoreAutoBackup,
   onToast,
   onClose,
 }: SettingsModalProps) {
@@ -797,6 +811,87 @@ export const SettingsModal = React.memo(function SettingsModal({
                 : dict.csv}
             </span>
           </button>
+
+          {/* Auto-Backup to protected Neuromint folder */}
+          <div
+            data-testid="settings-autobackup-card"
+            className="app-subsurface p-3 space-y-2 border border-emerald-500/25"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <FolderLock className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-black leading-snug">
+                    {pickLang(lang, 'Auto-backup', 'Автобэкап', 'Автобекап')}
+                  </div>
+                  <div className="text-[10px] font-bold text-muted leading-snug break-words">
+                    {pickLang(
+                      lang,
+                      'Protected Neuromint folder (standard .json for easy transfer)',
+                      'Защищённая папка Neuromint (стандартный .json для переноса)',
+                      'Захищена папка Neuromint (стандартний .json для перенесення)'
+                    )}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoBackupEnabled}
+                data-testid="settings-autobackup-toggle"
+                onClick={() => onToggleAutoBackup(!autoBackupEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                  autoBackupEnabled
+                    ? 'bg-emerald-500'
+                    : 'bg-slate-400/45 dark:bg-slate-600/70'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow transition-transform ${
+                    autoBackupEnabled ? 'translate-x-5.5' : 'translate-x-0.75'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {autoBackupMeta && (
+              <div
+                data-testid="settings-autobackup-meta"
+                className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 rounded-lg px-2.5 py-1.5 leading-snug break-all"
+              >
+                {pickLang(lang, 'Saved', 'Сохранено', 'Збережено')}:{' '}
+                {new Date(autoBackupMeta.savedAt).toLocaleString(
+                  lang === 'en' ? 'en-US' : lang === 'uk' ? 'uk-UA' : 'ru-RU',
+                  { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
+                )}{' '}
+                · {autoBackupMeta.txCount} {pickLang(lang, 'ops', 'опер.', 'опер.')} ·{' '}
+                <span className="font-mono">{autoBackupMeta.folderPath}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                data-testid="settings-autobackup-save"
+                onClick={onRunAutoBackupNow}
+                className="app-surface py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer border border-emerald-500/25"
+              >
+                <Save className="w-3 h-3 text-emerald-500 shrink-0" />
+                <span>{pickLang(lang, 'Save now', 'Сохранить сейчас', 'Зберегти зараз')}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="settings-autobackup-restore"
+                onClick={onRestoreAutoBackup}
+                className="app-surface py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer border border-indigo-500/25"
+              >
+                <RotateCcw className="w-3 h-3 text-indigo-500 shrink-0" />
+                <span>{pickLang(lang, 'Restore', 'Восстановить', 'Відновити')}</span>
+              </button>
+            </div>
+          </div>
 
           {/* Dedicated Styled Frame for Import Templates (clearly separated from Export / Import / Upload) */}
           <div

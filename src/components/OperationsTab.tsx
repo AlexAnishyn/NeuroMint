@@ -1,8 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Mic, MicOff, Search, Trash2, X } from 'lucide-react';
-import { extractCategoryEmojiAndText, I18N, pickLang } from '../data/constants';
-import type { CurrencyCode, ExchangeRates, LangCode, OperationsFilter, Transaction } from '../types';
-import { formatDisplayNumber, formatMoney, formatOriginalTxAmount, txAmountInCurrency, txAmountUAH } from '../utils/currency';
+import { Calendar as CalendarIcon, Check, Mic, MicOff, Search, Trash2, X } from 'lucide-react';
+import {
+  extractCategoryEmojiAndText,
+  getCategoryDisplayName,
+  I18N,
+  KNOWN_CURRENCIES,
+  pickLang,
+} from '../data/constants';
+import type { CurrencyCode, ExchangeRates, LangCode, OperationsFilter, Transaction, TxType } from '../types';
+import { formatDisplayNumber, formatMoney, formatOriginalTxAmount, getCurrencySymbol, txAmountInCurrency, txAmountUAH } from '../utils/currency';
+import { getCategoriesForType, type CustomCategoryDef } from '../utils/customCategories';
 import { filterTransactionsBySearch } from '../utils/operationsSearch';
 
 interface SpeechRecognitionAlternativeLike {
@@ -28,10 +35,19 @@ interface SpeechRecognitionLike {
 }
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
+export interface BulkTransactionPatch {
+  type?: TxType;
+  category?: string;
+  currency?: CurrencyCode;
+  date?: string;
+}
+
 export interface OperationsTabProps {
   lang: LangCode;
   displayCurrency: CurrencyCode;
   defaultCurrency: CurrencyCode;
+  availableCurrencies?: CurrencyCode[];
+  customCategories?: CustomCategoryDef[];
   rates: ExchangeRates;
   transactions: Transaction[];
   filter: OperationsFilter;
@@ -39,6 +55,8 @@ export interface OperationsTabProps {
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
   onDeleteTransactions: (ids: string[]) => void;
+  onBulkUpdateTransactions?: (ids: string[], patch: BulkTransactionPatch) => void;
+  onPickDate?: (currentIso: string, title: string, allowClear: boolean, cb: (iso: string) => void) => void;
   onToast?: (msg: string) => void;
   periodKey?: string;
 }
@@ -51,6 +69,8 @@ export const OperationsTab = React.memo(function OperationsTab({
   lang,
   displayCurrency,
   defaultCurrency,
+  availableCurrencies = KNOWN_CURRENCIES,
+  customCategories = [],
   rates,
   transactions,
   filter,
@@ -58,6 +78,8 @@ export const OperationsTab = React.memo(function OperationsTab({
   onEditTransaction,
   onDeleteTransaction,
   onDeleteTransactions,
+  onBulkUpdateTransactions,
+  onPickDate,
   onToast,
   periodKey,
 }: OperationsTabProps) {
@@ -312,51 +334,206 @@ export const OperationsTab = React.memo(function OperationsTab({
     return `${d} ${dict.monthsGen[m - 1]} ${y} · ${wd}`;
   };
 
+  const expenseCats = useMemo(() => getCategoriesForType('expense', customCategories), [customCategories]);
+  const incomeCats = useMemo(() => getCategoriesForType('income', customCategories), [customCategories]);
+
+  const selectedTxList = useMemo(
+    () => transactions.filter((t) => selectedIds.has(t.id)),
+    [transactions, selectedIds]
+  );
+
+  const selectedCommonType: TxType | 'mixed' = useMemo(() => {
+    if (selectedTxList.length === 0) return 'mixed';
+    const first = selectedTxList[0].type;
+    return selectedTxList.every((t) => t.type === first) ? first : 'mixed';
+  }, [selectedTxList]);
+
+  const applyBulkPatch = (patch: BulkTransactionPatch) => {
+    if (!onBulkUpdateTransactions) return;
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    onBulkUpdateTransactions(ids, patch);
+  };
+
+  const handleBulkPickDate = () => {
+    if (!onPickDate || !onBulkUpdateTransactions) return;
+    const sampleDate = selectedTxList[0]?.date || new Date().toISOString().slice(0, 10);
+    onPickDate(
+      sampleDate,
+      pickLang(lang, 'Date for selected', 'Дата для выбранных', 'Дата для обраних'),
+      false,
+      (iso) => {
+        if (iso) applyBulkPatch({ date: iso });
+      }
+    );
+  };
+
   return (
     <section id="view-operations" className="space-y-3">
       {selectionMode ? (
-        <div
-          data-testid="ops-selection-bar"
-          className="app-surface px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 border border-indigo-500/35"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              data-testid="ops-selection-cancel"
-              onClick={() => setSelectedIds(new Set())}
-              aria-label={pickLang(lang, 'Cancel selection', 'Отменить выбор', 'Скасувати вибір')}
-              className="w-8 h-8 rounded-full app-subsurface flex items-center justify-center text-muted hover:opacity-90 shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <span
-              data-testid="ops-selection-count"
-              className="text-xs font-black tabular-nums px-2 py-1 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"
-            >
-              {selectedIds.size}
-            </span>
+        <div className="fixed inset-x-0 top-[calc(3.95rem+env(safe-area-inset-top))] z-40 px-3 pointer-events-none">
+          <div
+            data-testid="ops-selection-bar"
+            className="pointer-events-auto max-w-lg mx-auto app-surface px-2.5 py-2 space-y-2 border border-indigo-500/45 shadow-xl backdrop-blur-md"
+          >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                data-testid="ops-selection-cancel"
+                onClick={() => setSelectedIds(new Set())}
+                aria-label={pickLang(lang, 'Cancel selection', 'Отменить выбор', 'Скасувати вибір')}
+                className="w-8 h-8 rounded-full app-subsurface flex items-center justify-center text-muted hover:opacity-90 shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <span
+                data-testid="ops-selection-count"
+                className="text-xs font-black tabular-nums px-2 py-1 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"
+              >
+                {selectedIds.size}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap justify-end">
+              <button
+                type="button"
+                data-testid="ops-select-all-btn"
+                onClick={handleToggleSelectAll}
+                className="app-pill px-2.5 py-1.5 text-[11px] font-extrabold border hover:opacity-90 transition-colors cursor-pointer"
+              >
+                {allSelected
+                  ? pickLang(lang, 'Clear all', 'Снять всё', 'Зняти все')
+                  : pickLang(lang, 'Select all', 'Выбрать всё', 'Вибрати все')}
+              </button>
+              <button
+                type="button"
+                data-testid="ops-bulk-delete-btn"
+                onClick={handleBulkDelete}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-pill)] text-[11px] font-black bg-rose-600 text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{pickLang(lang, 'Delete', 'Удалить', 'Видалити')}</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap justify-end">
-            <button
-              type="button"
-              data-testid="ops-select-all-btn"
-              onClick={handleToggleSelectAll}
-              className="app-pill px-3 py-1.5 text-xs font-extrabold border hover:opacity-90 transition-colors"
+          {onBulkUpdateTransactions && (
+            <div
+              data-testid="ops-bulk-edit-controls"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-slate-400/20"
             >
-              {allSelected
-                ? pickLang(lang, 'Clear all', 'Снять всё', 'Зняти все')
-                : pickLang(lang, 'Select all', 'Выбрать всё', 'Вибрати все')}
-            </button>
-            <button
-              type="button"
-              data-testid="ops-bulk-delete-btn"
-              onClick={handleBulkDelete}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[var(--radius-pill)] text-xs font-black bg-rose-600 text-white shadow-sm hover:opacity-95 transition-opacity"
-            >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{pickLang(lang, 'Delete', 'Удалить', 'Видалити')}</span>
-            </button>
+              {/* Bulk Type */}
+              <select
+                data-testid="ops-bulk-type"
+                aria-label={pickLang(lang, 'Change type', 'Изменить тип', 'Змінити тип')}
+                value=""
+                onChange={(e) => {
+                  const val = e.target.value as TxType | '';
+                  if (val === 'expense' || val === 'income') {
+                    applyBulkPatch({ type: val });
+                  }
+                }}
+                className="app-input w-full px-2 py-1.5 text-[11px] font-extrabold cursor-pointer truncate"
+              >
+                <option value="">
+                  {pickLang(lang, '⇄ Type', '⇄ Тип', '⇄ Тип')}
+                </option>
+                <option value="expense">{dict.modalExpense}</option>
+                <option value="income">{dict.modalIncome}</option>
+              </select>
+
+              {/* Bulk Category */}
+              <select
+                data-testid="ops-bulk-category"
+                aria-label={pickLang(lang, 'Change category', 'Изменить категорию', 'Змінити категорію')}
+                value=""
+                onChange={(e) => {
+                  const catId = e.target.value;
+                  if (!catId) return;
+                  const isInc = incomeCats.some((c) => c.id === catId);
+                  applyBulkPatch({
+                    category: catId,
+                    type: isInc ? 'income' : 'expense',
+                  });
+                }}
+                className="app-input w-full px-2 py-1.5 text-[11px] font-extrabold cursor-pointer truncate"
+              >
+                <option value="">
+                  {pickLang(lang, '🏷 Category', '🏷 Категория', '🏷 Категорія')}
+                </option>
+                {selectedCommonType !== 'income' && (
+                  <optgroup label={dict.filterExpense}>
+                    {expenseCats.map((c) => (
+                      <option key={`exp-${c.id}`} value={c.id}>
+                        {getCategoryDisplayName(c.id, lang)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {selectedCommonType !== 'expense' && (
+                  <optgroup label={dict.filterIncome}>
+                    {incomeCats.map((c) => (
+                      <option key={`inc-${c.id}`} value={c.id}>
+                        {getCategoryDisplayName(c.id, lang)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {selectedCommonType === 'income' && (
+                  <optgroup label={dict.filterExpense}>
+                    {expenseCats.map((c) => (
+                      <option key={`exp2-${c.id}`} value={c.id}>
+                        {getCategoryDisplayName(c.id, lang)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {selectedCommonType === 'expense' && (
+                  <optgroup label={dict.filterIncome}>
+                    {incomeCats.map((c) => (
+                      <option key={`inc2-${c.id}`} value={c.id}>
+                        {getCategoryDisplayName(c.id, lang)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+
+              {/* Bulk Currency */}
+              <select
+                data-testid="ops-bulk-currency"
+                aria-label={pickLang(lang, 'Change currency', 'Изменить валюту', 'Змінити валюту')}
+                value=""
+                onChange={(e) => {
+                  const val = e.target.value as CurrencyCode | '';
+                  if (val) applyBulkPatch({ currency: val });
+                }}
+                className="app-input w-full px-2 py-1.5 text-[11px] font-extrabold cursor-pointer truncate"
+              >
+                <option value="">
+                  {pickLang(lang, '💱 Currency', '💱 Валюта', '💱 Валюта')}
+                </option>
+                {availableCurrencies.map((c) => (
+                  <option key={c} value={c}>
+                    {getCurrencySymbol(c)} {c}
+                  </option>
+                ))}
+              </select>
+
+              {/* Bulk Date */}
+              <button
+                type="button"
+                data-testid="ops-bulk-date"
+                onClick={handleBulkPickDate}
+                disabled={!onPickDate}
+                className="app-input w-full px-2 py-1.5 text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer hover:border-indigo-500/60 transition-colors"
+              >
+                <CalendarIcon className="w-3.5 h-3.5 shrink-0 text-indigo-500" />
+                <span className="truncate">{pickLang(lang, 'Date', 'Дата', 'Дата')}</span>
+              </button>
+            </div>
+          )}
           </div>
         </div>
       ) : (

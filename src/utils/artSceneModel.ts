@@ -2234,6 +2234,27 @@ export interface ArtSceneSessionOverride {
   stepCount?: number;
 }
 
+function resolveCategoryArtInk(
+  catId: string,
+  txType: 'income' | 'expense',
+  fallbackInk: string,
+  customCategories: Array<{ id: string; color: string }> = []
+): string {
+  if (catId === '💛 Донат') return '#fde047';
+  if (catId === '🤝 Одолжил') return '#fdba74';
+  if (catId === '💳 Взял в долг') return '#7dd3fc';
+  const custom = customCategories.find((c) => c.id === catId);
+  if (custom && /^#[0-9a-fA-F]{6}$/.test(custom.color)) {
+    // Lift custom hex slightly toward bright luminous ink for crisp dark-stroke readability on artwork
+    const n = parseInt(custom.color.slice(1), 16);
+    const r = Math.min(255, Math.round(((n >> 16) & 255) * 0.65 + 255 * 0.35));
+    const g = Math.min(255, Math.round(((n >> 8) & 255) * 0.65 + 255 * 0.35));
+    const b = Math.min(255, Math.round((n & 255) * 0.65 + 255 * 0.35));
+    return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+  }
+  return txType === 'income' ? fallbackInk : fallbackInk;
+}
+
 export function buildArtSceneModel(
   requestedStyleId: ArtStyleId,
   periodTransactions: Transaction[],
@@ -2243,7 +2264,8 @@ export function buildArtSceneModel(
   rates: ExchangeRates,
   seed = 0,
   uiStyle: UiStyle = 'base',
-  sessionOverride?: ArtSceneSessionOverride
+  sessionOverride?: ArtSceneSessionOverride,
+  customCategories: Array<{ id: string; color: string }> = []
 ): ArtSceneModel {
   const safeSeed = Math.abs(Math.floor(sessionOverride?.stepCount ?? seed));
 
@@ -2411,28 +2433,30 @@ export function buildArtSceneModel(
       if (aSal !== bSal) return bSal - aSal;
       return b[1].amountUAH - a[1].amountUAH;
     })
-    .slice(0, 2);
+    .slice(0, 3);
 
   const incomeSlotKeys: SlotKey[] = ['salary', 'incomeExtra'];
   sortedIncomeCats.forEach(([catId, data], idx) => {
     const slotKey = incomeSlotKeys[idx];
-    const [xPct, yPct] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
+    const baseCoord: [number, number] = slotKey ? plateAnchors[slotKey] : [22, 54];
+    const [xPct, yPct] = resolveAnchorCoord(baseCoord, flipX);
     const { emoji, label } = resolveSmartCategoryLabel(catId, data.txs, lang, rates);
     const sharePct = incomeUAH > 0 ? Math.round((data.amountUAH / incomeUAH) * 100) : 0;
+    const baseInk = palette.incomeCategoryInk || palette.slotInks[slotKey || 'incomeExtra'];
     hotspots.push({
-      id: `cat-${slotKey}`,
+      id: slotKey ? `cat-${slotKey}` : `cat-income-extra-${idx}`,
       kind: 'category',
       txType: 'income',
       categoryId: catId,
       emoji,
       label,
-      objectHint: def.objectHints[slotKey][lang] || def.objectHints[slotKey].ru,
+      objectHint: (slotKey ? def.objectHints[slotKey] : def.objectHints.incomeExtra)[lang] || def.objectHints.incomeExtra.ru,
       amountUAH: data.amountUAH,
       formattedAmount: `+${fmt(data.amountUAH, false)}`,
       sharePct,
       xPct,
       yPct,
-      inkColor: palette.incomeCategoryInk || palette.slotInks[slotKey],
+      inkColor: resolveCategoryArtInk(catId, 'income', baseInk, customCategories),
       transactions: data.txs,
     });
   });
@@ -2440,7 +2464,7 @@ export function buildArtSceneModel(
   // ---- Expense Categories anchored directly to their real illustrated objects in the plate ----
   const sortedExpenseCats = Array.from(expenseCatTotals.entries())
     .sort((a, b) => b[1].amountUAH - a[1].amountUAH)
-    .slice(0, 6);
+    .slice(0, 8);
 
   const assignedExpenseSlots = new Map<string, SlotKey>();
   const usedExpenseSlots = new Set<SlotKey>();
@@ -2466,26 +2490,47 @@ export function buildArtSceneModel(
     }
   });
 
-  sortedExpenseCats.forEach(([catId, data]) => {
+  const overflowExpenseAnchors: Array<[number, number]> = [
+    [24, 65],
+    [76, 65],
+  ];
+  let overflowExpenseIdx = 0;
+
+  sortedExpenseCats.forEach(([catId, data], idx) => {
     const slotKey = assignedExpenseSlots.get(catId);
-    if (!slotKey) return;
-    const [xPct, yPct] = resolveAnchorCoord(plateAnchors[slotKey], flipX);
+    let baseCoord: [number, number];
+    let hotspotId: string;
+    let hintKey: SlotKey;
+    if (slotKey) {
+      baseCoord = plateAnchors[slotKey];
+      hotspotId = `cat-${slotKey}`;
+      hintKey = slotKey;
+    } else if (overflowExpenseIdx < overflowExpenseAnchors.length) {
+      baseCoord = overflowExpenseAnchors[overflowExpenseIdx];
+      overflowExpenseIdx += 1;
+      hotspotId = `cat-custom-exp-${idx}`;
+      hintKey = 'extraCenter';
+    } else {
+      return;
+    }
+    const [xPct, yPct] = resolveAnchorCoord(baseCoord, flipX);
     const { emoji, label } = resolveSmartCategoryLabel(catId, data.txs, lang, rates);
     const sharePct = expenseUAH > 0 ? Math.round((data.amountUAH / expenseUAH) * 100) : 0;
+    const baseInk = palette.slotInks[hintKey];
     hotspots.push({
-      id: `cat-${slotKey}`,
+      id: hotspotId,
       kind: 'category',
       txType: 'expense',
       categoryId: catId,
       emoji,
       label,
-      objectHint: def.objectHints[slotKey][lang] || def.objectHints[slotKey].ru,
+      objectHint: def.objectHints[hintKey][lang] || def.objectHints[hintKey].ru,
       amountUAH: data.amountUAH,
       formattedAmount: fmt(data.amountUAH, false),
       sharePct,
       xPct,
       yPct,
-      inkColor: palette.slotInks[slotKey],
+      inkColor: resolveCategoryArtInk(catId, 'expense', baseInk, customCategories),
       transactions: data.txs,
     });
   });

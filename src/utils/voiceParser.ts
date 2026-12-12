@@ -644,7 +644,8 @@ export function cleanSegmentComment(rawComment: string): string {
 
 export function analyzeCommentForTransaction(
   commentText: string,
-  fallbackType: TxType = 'expense'
+  fallbackType: TxType = 'expense',
+  customCategories: Array<{ id: string; name: string; type: TxType }> = []
 ): { matched: boolean; type: TxType; category: string } {
   const lower = (commentText || '').toLowerCase();
   if (!lower.trim()) {
@@ -653,6 +654,29 @@ export function analyzeCommentForTransaction(
       type: fallbackType,
       category: fallbackType === 'income' ? '💰 Зарплата' : '📦 Прочие расходы',
     };
+  }
+  // Check user's custom categories first by name (exact token or word stem >= 3 chars)
+  if (customCategories.length > 0) {
+    for (const cc of customCategories) {
+      const nm = (cc.name || '').trim().toLowerCase();
+      if (nm.length >= 3 && lower.includes(nm)) {
+        return { matched: true, type: cc.type, category: cc.id };
+      }
+    }
+  }
+  // Donations / charity / jars (Monobank Банка, ЗСУ, volunteer funds)
+  if (/(донат|благотв|благодій|пожертв|зсу|всу|збір|сбор\s+на|на\s+банку|банка\s+збір|волонт[её]р|притул|повернись\s+живим|united24|donate|donation|charity|patreon|buy\s*me\s*a\s*coffee)/i.test(lower)) {
+    return { matched: true, type: 'expense', category: '💛 Донат' };
+  }
+  // Borrowed money (income) vs Lent out money (expense)
+  if (/(взял\w*\s+в\s+долг|взяв\w*\s+у?\s*борг|взял\w*\s+взаймы|позичив\s+у|занял\w*\s+у|borrowed|loan\s+received)/i.test(lower)) {
+    return { matched: true, type: 'income', category: '💳 Взял в долг' };
+  }
+  if (/(одолжил|позичив|дал\w*\s+в\s+долг|дав\w*\s+у?\s*борг|взаймы|в\s+долг|у\s+борг|lent\s+out)/i.test(lower)) {
+    if (fallbackType === 'income') {
+      return { matched: true, type: 'income', category: '💳 Взял в долг' };
+    }
+    return { matched: true, type: 'expense', category: '🤝 Одолжил' };
   }
   if (/(зарплат|аванс|(?:^|[^а-яёіїєґa-z])з\/?п(?=$|[^а-яёіїєґa-z])|оклад|офиц[иа]алк|офіціалк|преми|премі|бонус|выплат|виплат|получк|salary|paycheck|wage|payroll)/i.test(lower)) {
     return { matched: true, type: 'income', category: '💰 Зарплата' };
@@ -708,9 +732,10 @@ export function analyzeCommentForTransaction(
 
 export function detectCategoryAndType(
   commentText: string,
-  fallbackType: TxType = 'expense'
+  fallbackType: TxType = 'expense',
+  customCategories: Array<{ id: string; name: string; type: TxType }> = []
 ): { type: TxType; category: string } {
-  const { type, category } = analyzeCommentForTransaction(commentText, fallbackType);
+  const { type, category } = analyzeCommentForTransaction(commentText, fallbackType, customCategories);
   return { type, category };
 }
 

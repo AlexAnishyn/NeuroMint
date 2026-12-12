@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Bell,
   CheckCircle2,
   ChevronDown,
   Clock,
@@ -8,6 +9,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  History,
   Landmark,
   RefreshCw,
   Shield,
@@ -46,7 +48,7 @@ export interface MonobankCardSectionProps {
   onToast: (msg: string) => void;
 }
 
-const SYNC_PERIOD_OPTIONS = [7, 14, 30] as const;
+const HISTORY_DAY_OPTIONS = [1, 2, 3, 5, 7, 10, 14, 21, 30] as const;
 
 interface GuideThemeConfig {
   fontFamily: string;
@@ -217,10 +219,68 @@ export function MonobankCardSection({
   const [syncingCardLabel, setSyncingCardLabel] = useState<string | undefined>(undefined);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cooldownSecLeft, setCooldownSecLeft] = useState<number>(0);
+  const [notifPerm, setNotifPerm] = useState<string>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
 
   const connecting = connectPhase !== 'idle';
   const isAnySyncing = syncing || externalSyncing;
   const guideTheme = GUIDE_STYLE_THEMES[uiStyle] || GUIDE_STYLE_THEMES.base;
+
+  const handleEnableNotifications = async () => {
+    try {
+      const w = window as unknown as {
+        NeuroMintMonobankBg?: { postMessage?: (msg: string) => void };
+      };
+      if (typeof w.NeuroMintMonobankBg?.postMessage === 'function') {
+        w.NeuroMintMonobankBg.postMessage(JSON.stringify({ action: 'requestPermission' }));
+        setNotifPerm('granted');
+        onToast(
+          pickLang(
+            lang,
+            'System notifications enabled for new Monobank operations',
+            'Уведомления о новых операциях Monobank включены',
+            'Сповіщення про нові операції Monobank увімкнено'
+          )
+        );
+        return;
+      }
+      if (typeof Notification === 'undefined') {
+        onToast(
+          pickLang(
+            lang,
+            'Notifications are supported in the Android app or modern browsers',
+            'Уведомления работают в Android-приложении и современных браузерах',
+            'Сповіщення працюють в Android-додатку та сучасних браузерах'
+          )
+        );
+        return;
+      }
+      const res = await Notification.requestPermission();
+      setNotifPerm(res);
+      if (res === 'granted') {
+        onToast(
+          pickLang(
+            lang,
+            'Notifications enabled — new card operations will alert you',
+            'Уведомления включены — вы получите оповещение о новых операциях',
+            'Сповіщення увімкнено — ви отримаєте повідомлення про нові операції'
+          )
+        );
+      } else {
+        onToast(
+          pickLang(
+            lang,
+            'Notification permission was declined in browser settings',
+            'Доступ к уведомлениям отклонён в настройках браузера',
+            'Доступ до сповіщень відхилено в налаштуваннях браузера'
+          )
+        );
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   // Stay synchronized in real time when App.tsx background auto-sync or local actions update status/config
   useEffect(() => {
@@ -282,13 +342,15 @@ export function MonobankCardSection({
     try {
       const info = await fetchMonobankClientInfo(clean);
       const selectedAccountIds = pickDefaultSelectedAccountIds(info.accounts);
+      const nowSec = Math.floor(Date.now() / 1000);
       const nextConfig: MonobankSavedConfig = {
         connected: true,
         clientName: info.name,
         accounts: info.accounts,
         selectedAccountIds,
         autoSync: true,
-        syncDays: 14,
+        syncDays: 7,
+        liveSinceSec: nowSec,
         rememberToken,
         token: rememberToken ? clean : undefined,
         cardLastSynced: {},
@@ -299,13 +361,13 @@ export function MonobankCardSection({
       setTokenInput('');
       setErrorMsg(null);
 
-      // Do NOT auto-load operations yet: let the user select cards & period first, then tap Load operations
+      // Live auto-sync starts immediately from now without pulling old historical operations
       onToast(
         pickLang(
           lang,
-          `Monobank connected (${info.name}) — choose cards & period below`,
-          `Monobank подключён (${info.name}) — выберите карты и период ниже`,
-          `Monobank підключено (${info.name}) — оберіть картки та період нижче`
+          `Monobank connected (${info.name}) — live auto-sync is active`,
+          `Monobank подключён (${info.name}) — автосинхронизация новых операций активна`,
+          `Monobank підключено (${info.name}) — автосинхронізація нових операцій активна`
         )
       );
     } catch (err) {
@@ -989,92 +1051,131 @@ export function MonobankCardSection({
               </button>
             </div>
 
-            {/* Period selector */}
-            <div>
-              <div className="text-[10px] font-extrabold text-muted mb-1">
-                {pickLang(lang, 'Load operations for', 'Загрузить операции за', 'Завантажити операції за')}
+            {/* Push / System Notifications for new operations (even when app is closed on Android) */}
+            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[var(--radius-input)] app-surface">
+              <div className="min-w-0 flex items-center gap-2">
+                <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] font-extrabold leading-tight">
+                    {pickLang(lang, 'New operation alerts', 'Уведомления о новых операциях', 'Сповіщення про нові операції')}
+                  </div>
+                  <div className="text-[10px] text-muted leading-tight">
+                    {notifPerm === 'granted'
+                      ? pickLang(lang, 'Enabled (foreground & background)', 'Включены (в приложении и в фоне)', 'Увімкнено (у додатку та у фоні)')
+                      : pickLang(lang, 'Get alerted when card spend arrives', 'Оповещать при появлении трат по карте', 'Повідомляти про нові витрати з картки')}
+                  </div>
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {SYNC_PERIOD_OPTIONS.map((days) => (
-                  <button
-                    key={days}
-                    type="button"
-                    onClick={() => handleChangeSyncDays(days)}
-                    className={`py-1.5 px-2 rounded-[var(--radius-input)] text-[11px] font-black border text-center whitespace-normal leading-tight transition-colors cursor-pointer ${
-                      config.syncDays === days
-                        ? 'bg-indigo-600 text-white border-indigo-500'
-                        : 'app-surface hover:opacity-90'
-                    }`}
-                  >
-                    {days} {pickLang(lang, 'days', 'дн.', 'дн.')}
-                  </button>
-                ))}
-              </div>
+              <button
+                type="button"
+                data-testid="monobank-notif-btn"
+                onClick={() => void handleEnableNotifications()}
+                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black shrink-0 cursor-pointer transition-colors ${
+                  notifPerm === 'granted'
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30'
+                    : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                }`}
+              >
+                {notifPerm === 'granted'
+                  ? pickLang(lang, 'Active', 'Активно', 'Активно')
+                  : pickLang(lang, 'Enable', 'Включить', 'Увімкнути')}
+              </button>
             </div>
 
-            {errorMsg && (
-              <div
-                role="alert"
-                data-testid="monobank-error-msg"
-                className="text-[11px] font-bold text-rose-600 dark:text-rose-400 leading-snug break-words"
-              >
-                {errorMsg}
+            {/* Optional Historical Pull — compact past-days dropdown + optional button */}
+            <div className="rounded-[var(--radius-input)] border border-slate-400/25 p-2.5 space-y-2 app-surface">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <History className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  <span className="text-[11px] font-extrabold leading-tight">
+                    {pickLang(
+                      lang,
+                      'Load past operations (optional)',
+                      'Загрузить старые операции (необязательно)',
+                      'Завантажити старі операції (необовʼязково)'
+                    )}
+                  </span>
+                </div>
               </div>
-            )}
 
-            {/* Controlled Load / Sync Button — minimal "Данные загружены · N сек" during 60s cooldown */}
-            <button
-              type="button"
-              data-testid="monobank-sync-btn"
-              disabled={isAnySyncing || cooldownSecLeft > 0}
-              onClick={() => void handleSyncNow()}
-              className={`relative overflow-hidden w-full py-2.5 px-3 rounded-[var(--radius-input)] text-xs font-black text-white flex items-center justify-center gap-1.5 text-center whitespace-normal leading-snug shadow-sm transition-colors ${
-                cooldownSecLeft > 0
-                  ? 'bg-emerald-700/85 cursor-not-allowed'
-                  : 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer disabled:opacity-65'
-              }`}
-            >
-              {cooldownSecLeft > 0 ? (
-                <Clock className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isAnySyncing ? 'animate-spin' : ''}`} />
-              )}
-              <span>
-                {isAnySyncing
-                  ? pickLang(lang, 'Loading operations...', 'Загрузка операций...', 'Завантаження операцій...')
-                  : cooldownSecLeft > 0
-                    ? pickLang(
+              <div className="flex items-center gap-2">
+                <select
+                  data-testid="monobank-history-days-select"
+                  aria-label={pickLang(lang, 'Past days to load', 'За сколько прошлых дней загрузить', 'За скільки минулих днів завантажити')}
+                  value={config.syncDays}
+                  onChange={(e) => handleChangeSyncDays(Number(e.target.value) || 7)}
+                  className="app-input flex-1 min-w-0 px-2.5 py-2 text-xs font-extrabold cursor-pointer"
+                >
+                  {HISTORY_DAY_OPTIONS.map((days) => (
+                    <option key={days} value={days}>
+                      {pickLang(
                         lang,
-                        `Data loaded · ${cooldownSecLeft}s`,
-                        `Данные загружены · ${cooldownSecLeft} сек`,
-                        `Дані завантажено · ${cooldownSecLeft} сек`
-                      )
-                    : config.lastSyncedAt
+                        `Last ${days} ${days === 1 ? 'day' : 'days'}`,
+                        `За последние ${days} ${days === 1 ? 'день' : days <= 4 ? 'дня' : 'дней'}`,
+                        `За останні ${days} ${days === 1 ? 'день' : days <= 4 ? 'дні' : 'днів'}`
+                      )}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {errorMsg && (
+                <div
+                  role="alert"
+                  data-testid="monobank-error-msg"
+                  className="text-[11px] font-bold text-rose-600 dark:text-rose-400 leading-snug break-words"
+                >
+                  {errorMsg}
+                </div>
+              )}
+
+              {/* Controlled Optional History Load Button — minimal "Данные загружены · N сек" during 60s cooldown */}
+              <button
+                type="button"
+                data-testid="monobank-sync-btn"
+                disabled={isAnySyncing || cooldownSecLeft > 0}
+                onClick={() => void handleSyncNow()}
+                className={`relative overflow-hidden w-full py-2 px-3 rounded-[var(--radius-input)] text-xs font-black text-white flex items-center justify-center gap-1.5 text-center whitespace-normal leading-snug shadow-sm transition-colors ${
+                  cooldownSecLeft > 0
+                    ? 'bg-emerald-700/85 cursor-not-allowed'
+                    : 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer disabled:opacity-65'
+                }`}
+              >
+                {cooldownSecLeft > 0 ? (
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isAnySyncing ? 'animate-spin' : ''}`} />
+                )}
+                <span>
+                  {isAnySyncing
+                    ? pickLang(lang, 'Loading operations...', 'Загрузка операций...', 'Завантаження операцій...')
+                    : cooldownSecLeft > 0
                       ? pickLang(
                           lang,
-                          'Sync now',
-                          'Загрузить операции',
-                          'Завантажити операції'
+                          `Data loaded · ${cooldownSecLeft}s`,
+                          `Данные загружены · ${cooldownSecLeft} сек`,
+                          `Дані завантажено · ${cooldownSecLeft} сек`
                         )
                       : pickLang(
                           lang,
-                          'Load operations',
-                          'Загрузить операции',
-                          'Завантажити операції'
+                          'Load past operations',
+                          'Загрузить старые операции',
+                          'Завантажити старі операції'
                         )}
-              </span>
-              {cooldownSecLeft > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-0.5 inset-x-4 h-[3px] rounded-full bg-black/20 overflow-hidden"
-                >
-                  <span
-                    className="block h-full rounded-full bg-white/80 transition-all duration-1000 ease-linear"
-                    style={{ width: `${cooldownProgressPct}%` }}
-                  />
                 </span>
-              )}
-            </button>
+                {cooldownSecLeft > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0.5 inset-x-4 h-[3px] rounded-full bg-black/20 overflow-hidden"
+                  >
+                    <span
+                      className="block h-full rounded-full bg-white/80 transition-all duration-1000 ease-linear"
+                      style={{ width: `${cooldownProgressPct}%` }}
+                    />
+                  </span>
+                )}
+              </button>
+            </div>
 
             <button
               type="button"

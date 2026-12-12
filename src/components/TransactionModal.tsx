@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Calendar as CalendarIcon, Mic, MicOff, Sparkles, Trash2, X } from 'lucide-react';
+import { Calendar as CalendarIcon, Check, Mic, MicOff, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
   getCategoryDisplayName,
@@ -10,6 +10,12 @@ import {
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, TxType } from '../types';
 import { pad2 } from '../utils/analyticsMath';
 import { convertCurrency, formatDisplayNumber, getCurrencySymbol, toUAH } from '../utils/currency';
+import {
+  CUSTOM_EXPENSE_EMOJIS,
+  CUSTOM_INCOME_EMOJIS,
+  getCategoriesForType,
+  type CustomCategoryDef,
+} from '../utils/customCategories';
 import { analyzeCommentForTransaction, parseVoiceTransactions } from '../utils/voiceParser';
 import { formatIsoDateFriendly } from './UnifiedDatePickerModal';
 
@@ -22,6 +28,9 @@ export interface TransactionModalProps {
   availableCurrencies: CurrencyCode[];
   rates: ExchangeRates;
   defaultDateIso: string;
+  customCategories?: CustomCategoryDef[];
+  onAddCustomCategory?: (name: string, emoji: string, type: TxType) => CustomCategoryDef | null;
+  onDeleteCustomCategory?: (id: string, type: TxType) => void;
   onPickDate: (currentIso: string, title: string, allowClear: boolean, cb: (iso: string) => void) => void;
   onSave: (tx: Transaction, isEdit: boolean) => void;
   onDelete?: (id: string) => void;
@@ -49,6 +58,9 @@ export function TransactionModal({
   availableCurrencies,
   rates,
   defaultDateIso,
+  customCategories = [],
+  onAddCustomCategory,
+  onDeleteCustomCategory,
   onPickDate,
   onSave,
   onDelete,
@@ -65,6 +77,10 @@ export function TransactionModal({
   const [recording, setRecording] = useState(false);
   const [autoDetectedCat, setAutoDetectedCat] = useState(false);
 
+  const [showCustomCreator, setShowCustomCreator] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatEmoji, setNewCatEmoji] = useState('🐾');
+
   const recRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
   const manualCategoryRef = useRef(false);
   const typeRef = useRef<TxType>(type);
@@ -79,6 +95,9 @@ export function TransactionModal({
     if (!open) return;
     manualCategoryRef.current = false;
     setAutoDetectedCat(false);
+    setShowCustomCreator(false);
+    setNewCatName('');
+    setNewCatEmoji(initialType === 'income' ? CUSTOM_INCOME_EMOJIS[0] : CUSTOM_EXPENSE_EMOJIS[0]);
     if (editingTx) {
       setType(editingTx.type);
       setAmount(String(editingTx.amount));
@@ -107,11 +126,13 @@ export function TransactionModal({
 
   if (!open) return null;
 
-  const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const categories = getCategoriesForType(type, customCategories);
+  const emojiGrid = type === 'income' ? CUSTOM_INCOME_EMOJIS : CUSTOM_EXPENSE_EMOJIS;
+  const selectedIsCustom = customCategories.some((c) => c.type === type && c.id === category);
 
   const applySmartCategoryFromText = (text: string, forceOverride = false) => {
     if (!forceOverride && manualCategoryRef.current) return;
-    const detected = analyzeCommentForTransaction(text, typeRef.current);
+    const detected = analyzeCommentForTransaction(text, typeRef.current, customCategories);
     if (!detected.matched) return;
     if (detected.type !== typeRef.current) {
       setType(detected.type);
@@ -127,9 +148,27 @@ export function TransactionModal({
   const handleTypeSwitch = (nextType: TxType) => {
     setType(nextType);
     typeRef.current = nextType;
-    const list = nextType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    setNewCatEmoji(nextType === 'income' ? CUSTOM_INCOME_EMOJIS[0] : CUSTOM_EXPENSE_EMOJIS[0]);
+    const list = getCategoriesForType(nextType, customCategories);
     if (!list.some((c) => c.id === category)) {
       setCategory(list[0].id);
+    }
+  };
+
+  const handleCreateCustomCategory = () => {
+    if (!onAddCustomCategory) return;
+    const trimmed = newCatName.trim();
+    if (!trimmed) {
+      onToast(pickLang(lang, 'Enter a category name', 'Введите название категории', 'Введіть назву категорії'));
+      return;
+    }
+    const created = onAddCustomCategory(trimmed, newCatEmoji, type);
+    if (created) {
+      setCategory(created.id);
+      manualCategoryRef.current = true;
+      setAutoDetectedCat(false);
+      setNewCatName('');
+      setShowCustomCreator(false);
     }
   };
 
@@ -184,21 +223,18 @@ export function TransactionModal({
         });
         const first = parsed[0];
 
-        // If user spoke an amount and amount field is empty, fill amount + currency too
         if (first && first.amount > 0 && !amountRef.current.trim()) {
           setAmount(String(first.amount));
           setCurrency(first.currency);
         }
 
-        // Determine clean comment text
         const fragment = first && first.amount > 0 && first.title ? first.title : spoken;
         const prevTitle = titleRef.current.trim();
         const nextTitle = prevTitle ? `${prevTitle} ${fragment}` : fragment;
         setTitle(nextTitle);
         titleRef.current = nextTitle;
 
-        // Immediately auto-detect category & type from spoken text (or full comment)
-        const fromSpoken = analyzeCommentForTransaction(spoken, typeRef.current);
+        const fromSpoken = analyzeCommentForTransaction(spoken, typeRef.current, customCategories);
         if (fromSpoken.matched) {
           if (fromSpoken.type !== typeRef.current) {
             setType(fromSpoken.type);
@@ -398,33 +434,135 @@ export function TransactionModal({
           </button>
         </div>
 
-        {/* Category */}
-        <div>
-          <div className="flex items-center justify-between gap-2 mb-1">
+        {/* Category + Custom Category Creator with Emoji Picker */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
             <label className="block text-xs font-extrabold text-muted">{dict.category}</label>
-            {autoDetectedCat && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
-                <Sparkles className="w-3 h-3" />
-                {pickLang(lang, 'Auto-detected', 'Определена авто', 'Визначено авто')}
-              </span>
+            <div className="flex items-center gap-2">
+              {autoDetectedCat && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                  <Sparkles className="w-3 h-3" />
+                  {pickLang(lang, 'Auto-detected', 'Определена авто', 'Визначено авто')}
+                </span>
+              )}
+              {onAddCustomCategory && (
+                <button
+                  type="button"
+                  data-testid="tx-add-custom-cat-toggle"
+                  onClick={() => setShowCustomCreator((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-black text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{pickLang(lang, 'Custom', 'Своя', 'Своя')}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <select
+              data-testid="tx-category-select"
+              value={category}
+              onChange={(e) => {
+                manualCategoryRef.current = true;
+                setAutoDetectedCat(false);
+                setCategory(e.target.value);
+              }}
+              className="app-input flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm font-extrabold cursor-pointer"
+            >
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {getCategoryDisplayName(c.id, lang)}
+                </option>
+              ))}
+            </select>
+            {selectedIsCustom && onDeleteCustomCategory && (
+              <button
+                type="button"
+                data-testid="tx-delete-custom-cat-btn"
+                onClick={() => {
+                  onDeleteCustomCategory(category, type);
+                  setCategory(type === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[0].id);
+                }}
+                aria-label={pickLang(lang, 'Remove custom category', 'Удалить свою категорию', 'Видалити свою категорію')}
+                title={pickLang(lang, 'Remove custom category', 'Удалить свою категорию', 'Видалити свою категорію')}
+                className="w-9 h-9 rounded-xl bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 hover:bg-rose-500/22 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
             )}
           </div>
-          <select
-            data-testid="tx-category-select"
-            value={category}
-            onChange={(e) => {
-              manualCategoryRef.current = true;
-              setAutoDetectedCat(false);
-              setCategory(e.target.value);
-            }}
-            className="app-input w-full px-3 py-2 text-xs sm:text-sm font-extrabold cursor-pointer"
-          >
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {getCategoryDisplayName(c.id, lang)}
-              </option>
-            ))}
-          </select>
+
+          {showCustomCreator && onAddCustomCategory && (
+            <div
+              data-testid="tx-custom-cat-creator"
+              className="app-subsurface rounded-2xl p-2.5 space-y-2 border border-indigo-500/25"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black">
+                  {pickLang(lang, 'New custom category', 'Новая своя категория', 'Нова своя категорія')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCustomCreator(false)}
+                  aria-label={pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
+                  className="text-muted hover:opacity-80 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  data-testid="tx-custom-cat-emoji"
+                  aria-label={pickLang(lang, 'Emoji', 'Смайлик', 'Смайлик')}
+                  value={newCatEmoji}
+                  onChange={(e) => setNewCatEmoji(e.target.value.slice(0, 8))}
+                  className="app-input w-12 px-1.5 py-1.5 text-center text-base font-bold shrink-0"
+                />
+                <input
+                  type="text"
+                  data-testid="tx-custom-cat-name"
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleCreateCustomCategory();
+                    }
+                  }}
+                  placeholder={pickLang(lang, 'e.g. Pets, Sports...', 'Например: Питомцы, Спорт...', 'Наприклад: Улюбленці, Спорт...')}
+                  className="app-input flex-1 min-w-0 px-2.5 py-1.5 text-xs font-bold"
+                />
+                <button
+                  type="button"
+                  data-testid="tx-custom-cat-save"
+                  onClick={handleCreateCustomCategory}
+                  aria-label={pickLang(lang, 'Add category', 'Добавить категорию', 'Додати категорію')}
+                  className="px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-black flex items-center gap-1 shrink-0 hover:bg-indigo-700 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{pickLang(lang, 'Add', 'Ок', 'Ок')}</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-8 gap-1" role="listbox" aria-label={pickLang(lang, 'Pick emoji', 'Выберите смайлик', 'Оберіть смайлик')}>
+                {emojiGrid.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => setNewCatEmoji(em)}
+                    className={`h-8 rounded-lg text-base flex items-center justify-center transition-all cursor-pointer ${
+                      newCatEmoji === em
+                        ? 'bg-indigo-600/20 ring-2 ring-indigo-500 scale-105'
+                        : 'hover:bg-slate-500/10'
+                    }`}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2 pt-1">
@@ -454,3 +592,4 @@ export function TransactionModal({
     </div>
   );
 }
+

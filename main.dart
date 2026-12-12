@@ -6,9 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -148,6 +146,8 @@ class NeuroMintWebViewScreen extends StatefulWidget {
 
 class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
   static const MethodChannel _sheetsChannel = MethodChannel('com.neuromint/sheets');
+  static const MethodChannel _autoBackupChannel = MethodChannel('com.neuromint/autobackup');
+  static const MethodChannel _monobankBgChannel = MethodChannel('com.neuromint/monobank_bg');
   final _LocalWebServer _localServer = _LocalWebServer();
   final LocalAuthentication _localAuth = LocalAuthentication();
   WebViewController? _controller;
@@ -316,20 +316,19 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       final String content = (decoded['content'] as String?) ?? '';
       final Uint8List bytes = base64Decode(content);
 
-      final Directory tempDir = await getTemporaryDirectory();
-      final File outFile = File('${tempDir.path}/$safeName');
-      await outFile.writeAsBytes(bytes, flush: true);
-
-      await SharePlus.instance.share(
-        ShareParams(
-          files: <XFile>[XFile(outFile.path, mimeType: mimeType, name: safeName)],
-          subject: subject,
-        ),
+      final bool? shared = await _sheetsChannel.invokeMethod<bool>(
+        'shareFile',
+        <String, dynamic>{
+          'fileName': safeName,
+          'mimeType': mimeType,
+          'subject': subject,
+          'bytes': bytes,
+        },
       );
 
       if (controller != null) {
         await controller.runJavaScript(
-          'window.__nmShareDone && window.__nmShareDone(true);',
+          'window.__nmShareDone && window.__nmShareDone(${shared == true ? 'true' : 'false'});',
         );
       }
     } catch (_) {
@@ -338,6 +337,102 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           'window.__nmShareDone && window.__nmShareDone(false);',
         );
       }
+    }
+  }
+
+  Future<void> _handleNativeAutoBackup(String rawMessage) async {
+    final controller = _controller;
+    String reqId = '';
+    try {
+      final dynamic decoded = jsonDecode(rawMessage);
+      if (decoded is! Map<String, dynamic>) return;
+      reqId = (decoded['reqId'] as String?) ?? '';
+      final String action = (decoded['action'] as String?) ?? 'read';
+      final String fileName =
+          (decoded['fileName'] as String?)?.trim().isNotEmpty == true
+              ? (decoded['fileName'] as String).trim()
+              : 'neuromint-auto-backup.json';
+
+      if (action == 'save') {
+        final String content = (decoded['content'] as String?) ?? '{}';
+        final Map<dynamic, dynamic>? res =
+            await _autoBackupChannel.invokeMethod<Map<dynamic, dynamic>>(
+          'saveBackup',
+          <String, dynamic>{
+            'fileName': fileName,
+            'content': content,
+          },
+        );
+        final String payload = jsonEncode(<String, dynamic>{
+          'ok': res?['ok'] == true,
+          'path': (res?['path'] as String?) ?? 'Neuromint/$fileName',
+        });
+        if (controller != null) {
+          await controller.runJavaScript(
+            'window.__nmAutoBackupResolve && window.__nmAutoBackupResolve(${jsonEncode(reqId)}, $payload);',
+          );
+        }
+        return;
+      }
+
+      final Map<dynamic, dynamic>? res =
+          await _autoBackupChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'readBackup',
+        <String, dynamic>{
+          'fileName': fileName,
+        },
+      );
+      final String payload = jsonEncode(<String, dynamic>{
+        'ok': res?['ok'] == true,
+        'content': res?['content'] as String?,
+        'path': (res?['path'] as String?) ?? 'Neuromint/$fileName',
+      });
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmAutoBackupResolve && window.__nmAutoBackupResolve(${jsonEncode(reqId)}, $payload);',
+        );
+      }
+    } catch (_) {
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmAutoBackupResolve && window.__nmAutoBackupResolve(${jsonEncode(reqId)}, {"ok":false});',
+        );
+      }
+    }
+  }
+
+  Future<void> _handleNativeMonobankBg(String rawMessage) async {
+    try {
+      final dynamic decoded = jsonDecode(rawMessage);
+      if (decoded is! Map<String, dynamic>) return;
+      final String action = (decoded['action'] as String?) ?? '';
+      if (action == 'configure') {
+        await _monobankBgChannel.invokeMethod<bool>(
+          'configure',
+          <String, dynamic>{
+            'enabled': decoded['enabled'] == true,
+            'token': (decoded['token'] as String?) ?? '',
+            'accountIds': (decoded['accountIds'] as List<dynamic>?)
+                    ?.map((dynamic e) => e.toString())
+                    .toList() ??
+                <String>[],
+            'liveSinceSec': (decoded['liveSinceSec'] as num?)?.toInt() ?? 0,
+            'lang': (decoded['lang'] as String?) ?? 'ru',
+          },
+        );
+      } else if (action == 'notify') {
+        await _monobankBgChannel.invokeMethod<bool>(
+          'notify',
+          <String, dynamic>{
+            'title': (decoded['title'] as String?) ?? 'NeuroMint',
+            'body': (decoded['body'] as String?) ?? '',
+          },
+        );
+      } else if (action == 'requestPermission') {
+        await _monobankBgChannel.invokeMethod<bool>('requestPermission');
+      }
+    } catch (_) {
+      // Ignore background notification bridge errors on unsupported devices
     }
   }
 
@@ -422,6 +517,18 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         'NeuroMintOpenInSheets',
         onMessageReceived: (JavaScriptMessage msg) {
           _handleNativeOpenInSheets(msg.message);
+        },
+      )
+      ..addJavaScriptChannel(
+        'NeuroMintAutoBackup',
+        onMessageReceived: (JavaScriptMessage msg) {
+          _handleNativeAutoBackup(msg.message);
+        },
+      )
+      ..addJavaScriptChannel(
+        'NeuroMintMonobankBg',
+        onMessageReceived: (JavaScriptMessage msg) {
+          _handleNativeMonobankBg(msg.message);
         },
       )
       ..addJavaScriptChannel(

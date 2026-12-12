@@ -6,7 +6,7 @@ import { CalendarModal } from './components/CalendarModal';
 import { FullscreenChartModal } from './components/FullscreenChartModal';
 import { HeroBalanceCard } from './components/HeroBalanceCard';
 import { NeuroMintLogo } from './components/NeuroMintLogo';
-import { OperationsTab } from './components/OperationsTab';
+import { OperationsTab, type BulkTransactionPatch } from './components/OperationsTab';
 import { PicturesTab } from './components/PicturesTab';
 import { PlanEditorModal, type PlanEditorTarget } from './components/PlanEditorModal';
 import { PlanTab } from './components/PlanTab';
@@ -73,7 +73,7 @@ import {
   MONOBANK_CONFIG_EVENT,
   MONOBANK_SYNCING_EVENT,
   convertMonobankStatementWithLocalization,
-  fetchMonobankStatement,
+  fetchMonobankStatementSince,
   formatMonobankAccountLabel,
   loadMonobankConfig,
   mergeMonobankTransactions,
@@ -88,6 +88,24 @@ import {
   shouldLockOnStartup,
   type AppSecurityConfig,
 } from './utils/appSecurity';
+import {
+  createCustomCategory,
+  getCategoriesForType,
+  loadCustomCategories,
+  mergeCustomCategories,
+  saveCustomCategories,
+  type CustomCategoryDef,
+} from './utils/customCategories';
+import {
+  loadAutoBackupEnabled,
+  loadAutoBackupMeta,
+  notifyNewMonobankTransactions,
+  readAutoBackupSnapshotJson,
+  saveAutoBackupEnabled,
+  syncNativeMonobankBackground,
+  writeAutoBackupSnapshot,
+  type AutoBackupMeta,
+} from './utils/autoBackup';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -245,6 +263,21 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>(initialTxLoad.items);
   const [limits, setLimits] = useState<CategoryLimit[]>(initialPlanLoad.limits);
   const [goals, setGoals] = useState<SavingsGoal[]>(initialPlanLoad.goals);
+  const [customCategories, setCustomCategories] = useState<CustomCategoryDef[]>(() =>
+    loadCustomCategories()
+  );
+
+  // Auto-backup state
+  const [autoBackupEnabled, setAutoBackupEnabled] = useState<boolean>(() =>
+    loadAutoBackupEnabled()
+  );
+  const [autoBackupMeta, setAutoBackupMeta] = useState<AutoBackupMeta | null>(() =>
+    loadAutoBackupMeta()
+  );
+
+  useEffect(() => {
+    saveCustomCategories(customCategories);
+  }, [customCategories]);
 
   // Navigation & period state
   const [activeTab, setActiveTab] = useState<ActiveTab>('operations');
@@ -679,6 +712,80 @@ export default function App() {
     [lang, showToast]
   );
 
+  const handleBulkUpdateTransactions = useCallback(
+    (ids: string[], patch: BulkTransactionPatch) => {
+      if (!ids.length) return;
+      const idSet = new Set(ids);
+      setTransactions((prev) =>
+        prev.map((tx) => {
+          if (!idSet.has(tx.id)) return tx;
+          const nextType = patch.type ?? tx.type;
+          let nextCategory = patch.category ?? tx.category;
+          if (patch.type && !patch.category) {
+            const validForType = getCategoriesForType(nextType, customCategories);
+            if (!validForType.some((c) => c.id === nextCategory)) {
+              nextCategory =
+                nextType === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[0].id;
+            }
+          }
+          const nextCurrency = patch.currency ?? tx.currency;
+          const nextAmountUAH =
+            patch.currency && patch.currency !== tx.currency
+              ? toUAH(tx.amount, nextCurrency, rates)
+              : tx.amountUAH;
+          const nextDate = patch.date ?? tx.date;
+          return {
+            ...tx,
+            type: nextType,
+            category: nextCategory,
+            currency: nextCurrency,
+            amountUAH: nextAmountUAH,
+            date: nextDate,
+          };
+        })
+      );
+      showToast(
+        pickLang(
+          lang,
+          `Updated ${ids.length} operation(s)`,
+          `Обновлено операций: ${ids.length}`,
+          `Оновлено операцій: ${ids.length}`
+        )
+      );
+    },
+    [customCategories, lang, rates, showToast]
+  );
+
+  const handleAddCustomCategory = useCallback(
+    (name: string, emoji: string, type: TxType): CustomCategoryDef | null => {
+      const res = createCustomCategory(name, emoji, type, customCategories);
+      if (!res) return null;
+      if (!res.duplicate) {
+        setCustomCategories(res.list);
+        showToast(
+          pickLang(
+            lang,
+            `Category added: ${res.category.id}`,
+            `Категория добавлена: ${res.category.id}`,
+            `Категорію додано: ${res.category.id}`
+          )
+        );
+      }
+      return res.category;
+    },
+    [customCategories, lang, showToast]
+  );
+
+  const handleDeleteCustomCategory = useCallback(
+    (id: string, type: TxType) => {
+      setCustomCategories((prev) => prev.filter((c) => !(c.id === id && c.type === type)));
+      showToast(
+        pickLang(lang, 'Custom category removed', 'Своя категория удалена', 'Власну категорію видалено')
+      );
+    },
+    [lang, showToast]
+  );
+
   const handleApplyVoiceTransactions = (txs: Transaction[]) => {
     setTransactions((prev) => [...txs, ...prev]);
     showToast(
@@ -869,14 +976,69 @@ export default function App() {
 
   const getExportJsonString = useCallback(() => {
     const payload = {
-      version: 'neuromint-v7',
+      version: 'neuromint-v8',
       exportedAt: new Date().toISOString(),
       transactions,
       limits,
       goals,
+      customCategories,
     };
     return JSON.stringify(payload, null, 2);
-  }, [transactions, limits, goals]);
+  }, [transactions, limits, goals, customCategories]);
+
+  // Automatic debounced backup to protected Neuromint folder whenever data changes
+  useEffect(() => {
+    if (!autoBackupEnabled) return;
+    const timer = window.setTimeout(() => {
+      void writeAutoBackupSnapshot(transactions, limits, goals, customCategories).then((meta) => {
+        if (meta) setAutoBackupMeta(meta);
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [autoBackupEnabled, transactions, limits, goals, customCategories]);
+
+  const handleToggleAutoBackup = useCallback(
+    (enabled: boolean) => {
+      setAutoBackupEnabled(enabled);
+      saveAutoBackupEnabled(enabled);
+      if (enabled) {
+        void writeAutoBackupSnapshot(transactions, limits, goals, customCategories).then((meta) => {
+          if (meta) setAutoBackupMeta(meta);
+          showToast(
+            pickLang(
+              lang,
+              'Auto-backup enabled (Neuromint folder)',
+              'Автобэкап включён (папка Neuromint)',
+              'Автобекап увімкнено (папка Neuromint)'
+            )
+          );
+        });
+      } else {
+        showToast(
+          pickLang(lang, 'Auto-backup disabled', 'Автобэкап выключен', 'Автобекап вимкнено')
+        );
+      }
+    },
+    [transactions, limits, goals, customCategories, lang, showToast]
+  );
+
+  const handleRunAutoBackupNow = useCallback(() => {
+    void writeAutoBackupSnapshot(transactions, limits, goals, customCategories).then((meta) => {
+      if (meta) {
+        setAutoBackupMeta(meta);
+        showToast(
+          pickLang(
+            lang,
+            `Backup updated (${meta.txCount} ops)`,
+            `Бэкап обновлён (${meta.txCount} опер.)`,
+            `Бекап оновлено (${meta.txCount} опер.)`
+          )
+        );
+      } else {
+        showToast(pickLang(lang, 'Auto-backup failed', 'Ошибка автобэкапа', 'Помилка автобекапу'));
+      }
+    });
+  }, [transactions, limits, goals, customCategories, lang, showToast]);
 
   const handleExportJson = () => {
     try {
@@ -995,6 +1157,9 @@ export default function App() {
         }
         if (Array.isArray(parsed.limits)) setLimits(parsed.limits);
         if (Array.isArray(parsed.goals)) setGoals(parsed.goals);
+        if (Array.isArray(parsed.customCategories)) {
+          setCustomCategories((prev) => mergeCustomCategories(prev, parsed.customCategories));
+        }
       } else {
         throw new Error('invalid');
       }
@@ -1011,6 +1176,23 @@ export default function App() {
       showToast(pickLang(lang, 'Invalid JSON format', 'Некорректный формат JSON', 'Некоректний формат JSON'));
       return false;
     }
+  };
+
+  const handleRestoreAutoBackup = () => {
+    void readAutoBackupSnapshotJson().then((raw) => {
+      if (!raw) {
+        showToast(
+          pickLang(
+            lang,
+            'No auto-backup found yet',
+            'Сохранённый автобэкап ещё не найден',
+            'Збережений автобекап ще не знайдено'
+          )
+        );
+        return;
+      }
+      handleImportJsonText(raw);
+    });
   };
 
   const handleImportJsonFile = (file: File) => {
@@ -1347,8 +1529,13 @@ export default function App() {
     return { addedCount, skippedCount };
   }, []);
 
-  // Background Monobank auto-sync: automatically pulls new card operations on startup, app resume & periodically
-  // across all selected cards while strictly respecting Monobank's 1-request-per-60s rate limit.
+  // Keep native Android background Monobank job synced with active config & language
+  useEffect(() => {
+    syncNativeMonobankBackground(loadMonobankConfig(), lang);
+  }, [lang]);
+
+  // Real-time Monobank auto-sync: pulls ONLY new operations since liveSinceSec / last card sync
+  // (never pulls old history automatically), updates home screen live, and fires push/system notifications.
   useEffect(() => {
     let disposed = false;
 
@@ -1369,7 +1556,14 @@ export default function App() {
         })
       );
       try {
-        const items = await fetchMonobankStatement(cfg.token, account.id, cfg.syncDays);
+        const nowSec = Math.floor(Date.now() / 1000);
+        const liveFloorSec = cfg.liveSinceSec || nowSec - 3600;
+        const cardLastMs = cfg.cardLastSynced?.[account.id] || 0;
+        const fromSec = cardLastMs > 0
+          ? Math.max(liveFloorSec, Math.floor(cardLastMs / 1000) - 120)
+          : liveFloorSec;
+
+        const items = await fetchMonobankStatementSince(cfg.token, account.id, fromSec);
         if (disposed) return;
         const nowMs = Date.now();
         const txs = await convertMonobankStatementWithLocalization(
@@ -1379,6 +1573,8 @@ export default function App() {
           langRef.current
         );
         if (disposed) return;
+
+        const existingIds = new Set(transactionsRef.current.map((t) => t.id));
         const { addedCount } = handleMergeBankTransactions(txs);
         const syncStatus =
           addedCount > 0 ? 'loaded' : txs.length > 0 ? 'up_to_date' : 'empty';
@@ -1392,7 +1588,6 @@ export default function App() {
             lastSyncedTotal: txs.length,
             lastSyncStatus: syncStatus,
             lastSyncedCardLabel: cardLabel,
-            lastSyncedPeriodDays: cfg.syncDays,
             lastSyncError: undefined,
             lastApiCallAt: nowMs,
             cardLastSynced: {
@@ -1403,12 +1598,14 @@ export default function App() {
         }
 
         if (addedCount > 0) {
+          const addedTxs = txs.filter((t) => !existingIds.has(t.id));
+          notifyNewMonobankTransactions(addedTxs, langRef.current);
           showToast(
             pickLang(
               langRef.current,
-              `Auto-sync ${cardLabel}: +${addedCount} operations`,
-              `Автосинхронизация ${cardLabel}: +${addedCount} опер.`,
-              `Автосинхронізація ${cardLabel}: +${addedCount} опер.`
+              `New on ${cardLabel}: +${addedCount} operation(s)`,
+              `Новые операции (${cardLabel}): +${addedCount}`,
+              `Нові операції (${cardLabel}): +${addedCount}`
             )
           );
         }
@@ -1436,6 +1633,7 @@ export default function App() {
       }
     };
     const onConfigChanged = () => {
+      syncNativeMonobankBackground(loadMonobankConfig(), langRef.current);
       window.setTimeout(() => {
         void runAutoSyncTick();
       }, 1500);
@@ -1655,8 +1853,10 @@ export default function App() {
               lang={lang}
               displayCurrency={displayCurrency}
               defaultCurrency={defaultCurrency}
+              availableCurrencies={availableCurrencies}
               rates={rates}
               transactions={periodTransactions}
+              customCategories={customCategories}
               periodKey={
                 isAllTime
                   ? 'all'
@@ -1671,6 +1871,8 @@ export default function App() {
               }
               onDeleteTransaction={handleDeleteTransaction}
               onDeleteTransactions={handleDeleteTransactions}
+              onBulkUpdateTransactions={handleBulkUpdateTransactions}
+              onPickDate={openUnifiedDatePicker}
               onToast={showToast}
             />
           )}
@@ -1683,6 +1885,7 @@ export default function App() {
               rates={rates}
               allTransactions={transactions}
               periodTransactions={periodTransactions}
+              customCategories={customCategories}
               periodLabel={periodLabel}
               activeYear={activeYear}
               activeMonth={activeMonth}
@@ -1727,6 +1930,7 @@ export default function App() {
               displayCurrency={displayCurrency}
               rates={rates}
               periodTransactions={periodTransactions}
+              customCategories={customCategories}
               periodLabel={periodLabel}
               onDownloadBinary={handleDownloadBinary}
               onToast={showToast}
@@ -1814,6 +2018,9 @@ export default function App() {
         availableCurrencies={availableCurrencies}
         rates={rates}
         defaultDateIso={defaultTxDateIso}
+        customCategories={customCategories}
+        onAddCustomCategory={handleAddCustomCategory}
+        onDeleteCustomCategory={handleDeleteCustomCategory}
         onPickDate={openUnifiedDatePicker}
         onSave={handleSaveTransaction}
         onDelete={handleDeleteTransaction}
@@ -1840,6 +2047,7 @@ export default function App() {
         lang={lang}
         defaultCurrency={defaultCurrency}
         availableCurrencies={availableCurrencies}
+        customCategories={customCategories}
         onPickDate={openUnifiedDatePicker}
         onSaveLimit={handleSaveLimit}
         onDeleteLimit={handleDeleteLimit}
@@ -1889,6 +2097,11 @@ export default function App() {
           setSettingsOpen(false);
           setIsAppLocked(true);
         }}
+        autoBackupEnabled={autoBackupEnabled}
+        autoBackupMeta={autoBackupMeta}
+        onToggleAutoBackup={handleToggleAutoBackup}
+        onRunAutoBackupNow={handleRunAutoBackupNow}
+        onRestoreAutoBackup={handleRestoreAutoBackup}
         onToast={showToast}
         onClose={() => setSettingsOpen(false)}
       />
