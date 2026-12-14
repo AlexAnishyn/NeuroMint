@@ -353,6 +353,26 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
               ? (decoded['fileName'] as String).trim()
               : 'neuromint-auto-backup.json';
 
+      if (action == 'openFolder') {
+        final Map<dynamic, dynamic>? res =
+            await _autoBackupChannel.invokeMethod<Map<dynamic, dynamic>>(
+          'openBackupFolder',
+          <String, dynamic>{
+            'fileName': fileName,
+          },
+        );
+        final String payload = jsonEncode(<String, dynamic>{
+          'ok': res?['ok'] == true,
+          'path': (res?['path'] as String?) ?? 'Documents/Neuromint/$fileName',
+        });
+        if (controller != null) {
+          await controller.runJavaScript(
+            'window.__nmAutoBackupResolve && window.__nmAutoBackupResolve(${jsonEncode(reqId)}, $payload);',
+          );
+        }
+        return;
+      }
+
       if (action == 'save') {
         final String content = (decoded['content'] as String?) ?? '{}';
         final Map<dynamic, dynamic>? res =
@@ -365,7 +385,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         );
         final String payload = jsonEncode(<String, dynamic>{
           'ok': res?['ok'] == true,
-          'path': (res?['path'] as String?) ?? 'Neuromint/$fileName',
+          'path': (res?['path'] as String?) ?? 'Documents/Neuromint/$fileName',
         });
         if (controller != null) {
           await controller.runJavaScript(
@@ -385,7 +405,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       final String payload = jsonEncode(<String, dynamic>{
         'ok': res?['ok'] == true,
         'content': res?['content'] as String?,
-        'path': (res?['path'] as String?) ?? 'Neuromint/$fileName',
+        'path': (res?['path'] as String?) ?? 'Documents/Neuromint/$fileName',
       });
       if (controller != null) {
         await controller.runJavaScript(

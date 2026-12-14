@@ -737,36 +737,72 @@ export async function fetchMonobankClientInfo(token: string): Promise<MonobankCl
   };
 }
 
+/**
+ * Computes the Unix start timestamp (seconds) for pulling the last `daysBack` full calendar days.
+ * Anchors to local midnight `daysBack` days ago (minus a 3-hour UTC/timezone cushion) so selecting
+ * "1 day" at any hour today ALWAYS includes the entirety of yesterday (00:00–23:59) plus today,
+ * while clamping safely inside Monobank's strict 31-day API limit (2,682,000s).
+ */
+export function computeMonobankPeriodFromSec(daysBack: number, nowMs = Date.now()): number {
+  const safeDays = Math.max(1, Math.min(30, Math.round(daysBack)));
+  const now = new Date(nowMs);
+  const startOfTargetDay = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - safeDays,
+    0,
+    0,
+    0,
+    0
+  );
+  const cushionSec = 3 * 3600;
+  const rawFromSec = Math.floor(startOfTargetDay.getTime() / 1000) - cushionSec;
+  const nowSec = Math.floor(nowMs / 1000);
+  // Monobank max window is 31 days + 1 hour (2,682,000s); keep 2h safety margin
+  const maxAllowedWindowSec = 31 * 86_400 - 7200;
+  const minAllowedSec = nowSec - maxAllowedWindowSec;
+  return Math.max(minAllowedSec, Math.min(nowSec - 60, rawFromSec));
+}
+
 export async function fetchMonobankStatement(
   token: string,
   accountId: string,
   daysBack: number,
   nowMs = Date.now()
 ): Promise<MonobankStatementItem[]> {
-  const safeDays = Math.max(1, Math.min(30, Math.round(daysBack)));
-  const toSec = Math.floor(nowMs / 1000);
-  const fromSec = toSec - safeDays * 86_400;
-  return fetchMonobankStatementSince(token, accountId, fromSec, toSec);
+  const fromSec = computeMonobankPeriodFromSec(daysBack, nowMs);
+  // Omit `toSec` so Monobank uses its authoritative server clock and never drops recent/pending holds
+  return fetchMonobankStatementSince(token, accountId, fromSec);
 }
 
 /**
- * Fetches Monobank statement starting strictly from `fromSec` (Unix seconds) up to `toSec`,
- * clamped to Monobank's 31-day maximum window. Used by live auto-sync so old historical
- * transactions are NEVER pulled automatically unless the user requests them.
+ * Fetches Monobank statement starting from `fromSec` (Unix seconds).
+ * When `toSec` is omitted (default for live & current-period pulls), omits `/{to}` from the URL
+ * per Monobank API docs so server current time is used with zero device clock-skew clipping.
  */
 export async function fetchMonobankStatementSince(
   token: string,
   accountId: string,
   fromSec: number,
-  toSec = Math.floor(Date.now() / 1000)
+  toSec?: number
 ): Promise<MonobankStatementItem[]> {
-  const safeTo = Math.max(1, Math.floor(toSec));
-  const maxWindowSec = 30 * 86_400;
-  const safeFrom = Math.max(safeTo - maxWindowSec, Math.min(safeTo - 1, Math.floor(fromSec)));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const maxWindowSec = 31 * 86_400 - 7200;
   const safeAccount = encodeURIComponent(accountId || '0');
 
+  if (typeof toSec === 'number' && Number.isFinite(toSec) && toSec > 0 && toSec < nowSec - 120) {
+    const safeTo = Math.max(1, Math.floor(toSec));
+    const safeFrom = Math.max(safeTo - maxWindowSec, Math.min(safeTo - 1, Math.floor(fromSec)));
+    const raw = await monobankFetchJson<MonobankStatementItem[]>(
+      `/personal/statement/${safeAccount}/${safeFrom}/${safeTo}`,
+      token
+    );
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  const safeFrom = Math.max(nowSec - maxWindowSec, Math.min(nowSec - 1, Math.floor(fromSec)));
   const raw = await monobankFetchJson<MonobankStatementItem[]>(
-    `/personal/statement/${safeAccount}/${safeFrom}/${safeTo}`,
+    `/personal/statement/${safeAccount}/${safeFrom}`,
     token
   );
   return Array.isArray(raw) ? raw : [];

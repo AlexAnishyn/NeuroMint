@@ -478,7 +478,7 @@ function resolveCategoryAndTypeForImport(
 
   return {
     type: finalType,
-    category: finalType === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[7].id,
+    category: finalType === 'income' ? INCOME_CATEGORIES[0].id : '📦 Прочие расходы',
   };
 }
 

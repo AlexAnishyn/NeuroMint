@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Calendar as CalendarIcon, Trash2, X } from 'lucide-react';
 import { EXPENSE_CATEGORIES, getCategoryDisplayName, pickLang } from '../data/constants';
 import type { CategoryLimit, CurrencyCode, LangCode, SavingsGoal } from '../types';
-import { getCategoriesForType, type CustomCategoryDef } from '../utils/customCategories';
+import { getCategoriesForType, type CategoryCustomizationState, type CustomCategoryDef } from '../utils/customCategories';
 import { formatIsoDateFriendly } from './UnifiedDatePickerModal';
 
 export type PlanEditorTarget =
@@ -16,6 +16,7 @@ export interface PlanEditorModalProps {
   defaultCurrency: CurrencyCode;
   availableCurrencies: CurrencyCode[];
   customCategories?: CustomCategoryDef[];
+  categoryPrefs?: CategoryCustomizationState;
   onPickDate: (currentIso: string, title: string, allowClear: boolean, cb: (iso: string) => void) => void;
   onSaveLimit: (limit: CategoryLimit) => void;
   onDeleteLimit: (id: string) => void;
@@ -30,6 +31,7 @@ export const PlanEditorModal = React.memo(function PlanEditorModal({
   defaultCurrency,
   availableCurrencies,
   customCategories = [],
+  categoryPrefs,
   onPickDate,
   onSaveLimit,
   onDeleteLimit,
@@ -146,7 +148,7 @@ export const PlanEditorModal = React.memo(function PlanEditorModal({
                 onChange={(e) => setLimCat(e.target.value)}
                 className="app-input w-full px-3 py-2 text-xs font-extrabold"
               >
-                {getCategoriesForType('expense', customCategories).filter((c) => c.id !== '🎯 Цели').map((c) => (
+                {getCategoriesForType('expense', customCategories, categoryPrefs).filter((c) => c.id !== '🎯 Цели').map((c) => (
                   <option key={c.id} value={c.id}>
                     {getCategoryDisplayName(c.id, lang)}
                   </option>

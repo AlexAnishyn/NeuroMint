@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Maximize2, RefreshCw, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Maximize2, RefreshCw, X } from 'lucide-react';
 import { pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import {
@@ -464,9 +464,16 @@ export const PicturesTab = React.memo(function PicturesTab({
   );
 
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  const [spotListExpanded, setSpotListExpanded] = useState(false);
+  const [spotVisibleLimit, setSpotVisibleLimit] = useState(40);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [spinning, setSpinning] = useState(false);
   const [savingPng, setSavingPng] = useState(false);
+
+  useEffect(() => {
+    setSpotListExpanded(false);
+    setSpotVisibleLimit(40);
+  }, [selectedSpotId]);
 
   // Fullscreen pinch-to-zoom & pan state
   const [fsZoom, setFsZoom] = useState<ZoomTransform>(IDENTITY_ZOOM);
@@ -830,7 +837,7 @@ export const PicturesTab = React.memo(function PicturesTab({
           onDownload={() => void handleSaveArtwork()}
         />
 
-        {/* Interactive Selected Object Breakdown Card (appears ONLY when user taps a figure) */}
+        {/* Interactive Selected Indicator Breakdown Card (appears ONLY when user taps a figure) */}
         {selectedSpot && (
           <div
             data-testid="art-hotspot-detail"
@@ -841,7 +848,11 @@ export const PicturesTab = React.memo(function PicturesTab({
                 <div className="text-xs font-black flex items-center gap-1.5 flex-wrap">
                   <span>{selectedSpot.emoji}</span>
                   <span>{selectedSpot.label}</span>
-                  <span className="text-muted font-bold">· {selectedSpot.objectHint}</span>
+                  {selectedSpot.transactions.length > 0 && (
+                    <span className="text-[10px] font-extrabold text-muted">
+                      ({selectedSpot.transactions.length})
+                    </span>
+                  )}
                 </div>
                 <div className="text-sm font-black tabular-nums mt-0.5">
                   {selectedSpot.formattedAmount}
@@ -867,33 +878,79 @@ export const PicturesTab = React.memo(function PicturesTab({
             </div>
 
             {selectedSpot.transactions.length > 0 ? (
-              <div className="space-y-1 max-h-36 overflow-y-auto pr-0.5">
-                {selectedSpot.transactions.slice(0, 8).map((tx) => (
-                  <div
-                    key={tx.id}
-                    className="flex items-start justify-between gap-2 text-[11px] py-1 border-t border-slate-500/12"
+              <div className="space-y-1.5">
+                <div
+                  data-testid="art-hotspot-tx-list"
+                  onScroll={(e) => {
+                    if (!spotListExpanded) return;
+                    const el = e.currentTarget;
+                    if (
+                      spotVisibleLimit < selectedSpot.transactions.length &&
+                      el.scrollTop + el.clientHeight >= el.scrollHeight - 60
+                    ) {
+                      setSpotVisibleLimit((prev) =>
+                        Math.min(selectedSpot.transactions.length, prev + 40)
+                      );
+                    }
+                  }}
+                  className={`space-y-1 pr-0.5 overflow-y-auto overscroll-contain transition-[max-height] duration-200 ${
+                    spotListExpanded ? 'max-h-[46vh]' : 'max-h-44'
+                  }`}
+                >
+                  {selectedSpot.transactions
+                    .slice(0, spotListExpanded ? spotVisibleLimit : 6)
+                    .map((tx) => (
+                      <div
+                        key={tx.id}
+                        className="flex items-start justify-between gap-2 text-[11px] py-1 border-t border-slate-500/12"
+                      >
+                        <div className="min-w-0 flex-1 whitespace-normal break-words [overflow-wrap:anywhere] leading-snug">
+                          <span className="font-mono text-[10px] text-muted mr-1.5">{tx.date}</span>
+                          <span className="font-extrabold">{tx.title}</span>
+                        </div>
+                        <span
+                          className={`font-black tabular-nums shrink-0 ${
+                            tx.type === 'income'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {tx.type === 'income' ? '+' : '−'}
+                          {formatMoney(txAmountUAH(tx, rates), lang, displayCurrency, rates, false)}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+
+                {selectedSpot.transactions.length > 6 && (
+                  <button
+                    type="button"
+                    data-testid="art-hotspot-expand-btn"
+                    onClick={() => {
+                      setSpotListExpanded((v) => !v);
+                      setSpotVisibleLimit(40);
+                    }}
+                    className="w-full py-1.5 px-2.5 rounded-xl app-surface border border-indigo-500/25 text-[11px] font-black text-indigo-600 dark:text-indigo-300 flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer transition-colors"
                   >
-                    <div className="min-w-0 flex-1 whitespace-normal break-words [overflow-wrap:anywhere] leading-snug">
-                      <span className="font-mono text-[10px] text-muted mr-1.5">{tx.date}</span>
-                      <span className="font-extrabold">{tx.title}</span>
-                    </div>
-                    <span
-                      className={`font-black tabular-nums shrink-0 ${
-                        tx.type === 'income'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {tx.type === 'income' ? '+' : '−'}
-                      {formatMoney(txAmountUAH(tx, rates), lang, displayCurrency, rates, false)}
-                    </span>
-                  </div>
-                ))}
-                {selectedSpot.transactions.length > 8 && (
-                  <div className="text-[10px] font-bold text-muted text-center pt-1">
-                    +{selectedSpot.transactions.length - 8}{' '}
-                    {pickLang(lang, 'more items', 'ещё записей', 'ще записів')}
-                  </div>
+                    {spotListExpanded ? (
+                      <>
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                        <span>{pickLang(lang, 'Collapse list', 'Свернуть список', 'Згорнути список')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {pickLang(
+                            lang,
+                            `Show all (${selectedSpot.transactions.length})`,
+                            `Развернуть весь список (${selectedSpot.transactions.length})`,
+                            `Розгорнути весь список (${selectedSpot.transactions.length})`
+                          )}
+                        </span>
+                      </>
+                    )}
+                  </button>
                 )}
               </div>
             ) : (

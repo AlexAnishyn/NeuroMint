@@ -14,6 +14,9 @@ import { SettingsModal } from './components/SettingsModal';
 import { SplashLoader } from './components/SplashLoader';
 import { TransactionModal } from './components/TransactionModal';
 import { UnifiedDatePickerModal } from './components/UnifiedDatePickerModal';
+import { UtilitiesTab, type BulkUtilityPatch } from './components/UtilitiesTab';
+import { UtilityHeroChartCard } from './components/UtilityHeroChartCard';
+import { UtilityModal } from './components/UtilityModal';
 import { VoiceModal } from './components/VoiceModal';
 import {
   EXPENSE_CATEGORIES,
@@ -30,8 +33,10 @@ import {
   STORAGE_KEY_STYLE,
   STORAGE_KEY_THEME,
   STORAGE_KEY_TX,
+  UTILITIES_CATEGORY_ID,
   countryById,
   pickLang,
+  setActiveCategoryOverrides,
 } from './data/constants';
 import type {
   ActiveTab,
@@ -45,6 +50,9 @@ import type {
   Transaction,
   TxType,
   UiStyle,
+  UtilityPayerFilter,
+  UtilityRecord,
+  UtilityServiceDef,
 } from './types';
 import { pad2 } from './utils/analyticsMath';
 import { availableCurrenciesForCountry, convertCurrency, formatMoney, toUAH, txAmountUAH } from './utils/currency';
@@ -59,6 +67,7 @@ import {
   XLSX_MIME,
   completeGoogleSheetsRedirectSignIn,
   createGoogleSheetsTemplate,
+  createUtilitiesGoogleSheetsTemplate,
   getCachedSheetsToken,
   initGoogleSheetsAuth,
   isNativeGoogleSheetsOpenAvailable,
@@ -82,6 +91,7 @@ import {
   stripLegacyDemoMonobankTransactions,
 } from './utils/monobankSync';
 import type { SmartImportResult } from './utils/smartSpreadsheetParser';
+import type { UtilitiesImportResult } from './utils/utilitiesSpreadsheet';
 import {
   loadSecurityConfig,
   saveSecurityConfig,
@@ -90,22 +100,44 @@ import {
 } from './utils/appSecurity';
 import {
   createCustomCategory,
+  deleteAnyCategory,
+  editAnyCategory,
   getCategoriesForType,
+  loadCategoryPrefs,
   loadCustomCategories,
+  mergeCategoryPrefs,
   mergeCustomCategories,
+  restoreHiddenBuiltInCategories,
+  saveCategoryPrefs,
   saveCustomCategories,
+  type CategoryCustomizationState,
   type CustomCategoryDef,
 } from './utils/customCategories';
 import {
   loadAutoBackupEnabled,
   loadAutoBackupMeta,
   notifyNewMonobankTransactions,
-  readAutoBackupSnapshotJson,
+  openAutoBackupFolder,
   saveAutoBackupEnabled,
   syncNativeMonobankBackground,
   writeAutoBackupSnapshot,
   type AutoBackupMeta,
 } from './utils/autoBackup';
+import {
+  addUtilityService,
+  buildCombinedUtilityEntries,
+  deleteUtilityService,
+  filterCombinedUtilitiesByPeriod,
+  filterUtilitiesByPeriod,
+  isUtilityCategory,
+  loadUtilities,
+  loadUtilityServices,
+  normalizeUtilityServiceKey,
+  sanitizeUtilityRecord,
+  saveUtilities,
+  saveUtilityServices,
+  updateUtilityService,
+} from './utils/utilities';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -266,6 +298,29 @@ export default function App() {
   const [customCategories, setCustomCategories] = useState<CustomCategoryDef[]>(() =>
     loadCustomCategories()
   );
+  const [categoryPrefs, setCategoryPrefs] = useState<CategoryCustomizationState>(() => {
+    const loaded = loadCategoryPrefs();
+    setActiveCategoryOverrides(loaded.overrides);
+    return loaded;
+  });
+
+  // Hybrid Utilities log: relatives' payments stored here (never change personal balance),
+  // automatically combined with personal 💡 Коммуналка expenses from Operations in Utilities & Analytics!
+  const [utilities, setUtilities] = useState<UtilityRecord[]>(() => loadUtilities());
+  const [utilityServices, setUtilityServices] = useState<UtilityServiceDef[]>(() =>
+    loadUtilityServices(lang)
+  );
+  const [utilityServiceKey, setUtilityServiceKey] = useState<string | null>(null);
+  const [utilityPayerFilter, setUtilityPayerFilter] = useState<UtilityPayerFilter>('all');
+  const [analyticsDrillRequest, setAnalyticsDrillRequest] = useState<{
+    category: string;
+    type: TxType;
+    payerFilter?: UtilityPayerFilter;
+    nonce: number;
+  } | null>(null);
+
+  // Sync category display overrides immediately on render so getCategoryDisplayName stays reactive everywhere
+  setActiveCategoryOverrides(categoryPrefs.overrides);
 
   // Auto-backup state
   const [autoBackupEnabled, setAutoBackupEnabled] = useState<boolean>(() =>
@@ -278,6 +333,19 @@ export default function App() {
   useEffect(() => {
     saveCustomCategories(customCategories);
   }, [customCategories]);
+
+  useEffect(() => {
+    saveCategoryPrefs(categoryPrefs);
+    setActiveCategoryOverrides(categoryPrefs.overrides);
+  }, [categoryPrefs]);
+
+  useEffect(() => {
+    saveUtilities(utilities);
+  }, [utilities]);
+
+  useEffect(() => {
+    saveUtilityServices(utilityServices);
+  }, [utilityServices]);
 
   // Navigation & period state
   const [activeTab, setActiveTab] = useState<ActiveTab>('operations');
@@ -312,6 +380,10 @@ export default function App() {
     editing: Transaction | null;
     initialType: TxType;
   }>({ open: false, editing: null, initialType: 'expense' });
+  const [utilityModalState, setUtilityModalState] = useState<{
+    open: boolean;
+    editing: UtilityRecord | null;
+  }>({ open: false, editing: null });
   const [planEditorTarget, setPlanEditorTarget] = useState<PlanEditorTarget>(null);
   const [datePickerReq, setDatePickerReq] = useState<UnifiedDateRequest | null>(null);
 
@@ -350,17 +422,20 @@ export default function App() {
   const [createdGoogleSheet, setCreatedGoogleSheet] = useState<CreatedGoogleSheetResult | null>(
     null
   );
+  const [utilitiesSheetsBusy, setUtilitiesSheetsBusy] = useState(false);
+  const [createdUtilitiesSheet, setCreatedUtilitiesSheet] =
+    useState<CreatedGoogleSheetResult | null>(null);
   const [gdriveHandoffOpen, setGdriveHandoffOpen] = useState<boolean>(gdriveTemplate);
 
   useEffect(() => {
-    if (!settingsOpen && !gdriveHandoffOpen) return;
+    if (!settingsOpen && !gdriveHandoffOpen && activeTab !== 'utilities') return;
     const unsubscribe = initGoogleSheetsAuth((state) => {
       setGoogleAuth(state);
     });
     return () => {
       unsubscribe();
     };
-  }, [settingsOpen, gdriveHandoffOpen]);
+  }, [settingsOpen, gdriveHandoffOpen, activeTab]);
 
   // Brief launch splash for returning users (tap anywhere to skip)
   const [launchSplashVisible, setLaunchSplashVisible] = useState<boolean>(() =>
@@ -580,7 +655,7 @@ export default function App() {
     };
   }, [uiScale, uiStyle, periodLabel, lang]);
 
-  // Measure #main-tabs label widths against 4-column slot width so tabs smoothly switch to 2x2 before clipping
+  // Measure #main-tabs label widths against 5-column slot width so tabs smoothly switch to balanced 3+2 wrapped grid before clipping
   useEffect(() => {
     const measureTabsFit = () => {
       if (uiScale >= 115) {
@@ -591,10 +666,10 @@ export default function App() {
       if (!nav) return;
       const cs = window.getComputedStyle(nav);
       const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-      const colWidth4 = (nav.clientWidth - padX - 12) / 4;
+      const colWidth5 = (nav.clientWidth - padX - 16) / 5;
       const labels = Array.from(nav.querySelectorAll<HTMLElement>('.tab-label-text'));
       const maxLabelW = labels.reduce((max, el) => Math.max(max, el.scrollWidth), 0);
-      setTabsWrapped2x2(maxLabelW + 10 > colWidth4);
+      setTabsWrapped2x2(maxLabelW + 10 > colWidth5);
     };
 
     const rafId = window.requestAnimationFrame(measureTabsFit);
@@ -622,6 +697,32 @@ export default function App() {
     const ym = `${activeYear}-${pad2(activeMonth + 1)}`;
     return transactions.filter((tx) => tx.date && tx.date.startsWith(ym));
   }, [transactions, isAllTime, activeRangeStart, activeRangeEnd, activeYear, activeMonth]);
+
+  const periodScope = useMemo(
+    () => ({
+      isAllTime,
+      activeYear,
+      activeMonth,
+      activeRangeStart,
+      activeRangeEnd,
+    }),
+    [isAllTime, activeYear, activeMonth, activeRangeStart, activeRangeEnd]
+  );
+
+  const periodUtilities = useMemo(
+    () => filterUtilitiesByPeriod(utilities, periodScope),
+    [utilities, periodScope]
+  );
+
+  // Unified combined utilities stream: personal 💡 Коммуналка operations + relatives' utility bills
+  const combinedAllUtilities = useMemo(
+    () => buildCombinedUtilityEntries(transactions, utilities, rates),
+    [transactions, utilities, rates]
+  );
+  const combinedPeriodUtilities = useMemo(
+    () => filterCombinedUtilitiesByPeriod(combinedAllUtilities, periodScope),
+    [combinedAllUtilities, periodScope]
+  );
 
   const { totalIncomeUAH, totalExpenseUAH } = useMemo(() => {
     let inc = 0;
@@ -722,10 +823,11 @@ export default function App() {
           const nextType = patch.type ?? tx.type;
           let nextCategory = patch.category ?? tx.category;
           if (patch.type && !patch.category) {
-            const validForType = getCategoriesForType(nextType, customCategories);
+            const validForType = getCategoriesForType(nextType, customCategories, categoryPrefs);
             if (!validForType.some((c) => c.id === nextCategory)) {
               nextCategory =
-                nextType === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[0].id;
+                validForType[0]?.id ||
+                (nextType === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[0].id);
             }
           }
           const nextCurrency = patch.currency ?? tx.currency;
@@ -753,7 +855,7 @@ export default function App() {
         )
       );
     },
-    [customCategories, lang, rates, showToast]
+    [customCategories, categoryPrefs, lang, rates, showToast]
   );
 
   const handleAddCustomCategory = useCallback(
@@ -776,12 +878,212 @@ export default function App() {
     [customCategories, lang, showToast]
   );
 
-  const handleDeleteCustomCategory = useCallback(
-    (id: string, type: TxType) => {
-      setCustomCategories((prev) => prev.filter((c) => !(c.id === id && c.type === type)));
+  const handleEditCategory = useCallback(
+    (
+      oldId: string,
+      type: TxType,
+      patch: { name: string; emoji: string; color?: string }
+    ): string | null => {
+      const res = editAnyCategory(oldId, type, patch, customCategories, categoryPrefs);
+      if (!res) return null;
+      setCustomCategories(res.customCategories);
+      setCategoryPrefs(res.prefs);
+      setActiveCategoryOverrides(res.prefs.overrides);
+      if (res.renamedFromId && res.renamedFromId !== res.nextId) {
+        const fromId = res.renamedFromId;
+        const toId = res.nextId;
+        setTransactions((prev) =>
+          prev.map((tx) => (tx.category === fromId ? { ...tx, category: toId } : tx))
+        );
+        setLimits((prev) =>
+          prev.map((lim) => (lim.category === fromId ? { ...lim, category: toId } : lim))
+        );
+      }
+      showToast(pickLang(lang, 'Category updated', 'Категория обновлена', 'Категорію оновлено'));
+      return res.nextId;
+    },
+    [customCategories, categoryPrefs, lang, showToast]
+  );
+
+  const handleDeleteCategory = useCallback(
+    (id: string, type: TxType): string | null => {
+      const res = deleteAnyCategory(id, type, customCategories, categoryPrefs);
+      if (!res.deleted) {
+        showToast(
+          pickLang(
+            lang,
+            'Keep at least one category',
+            'Должна остаться хотя бы одна категория',
+            'Має залишитися хоча б одна категорія'
+          )
+        );
+        return null;
+      }
+      setCustomCategories(res.customCategories);
+      setCategoryPrefs(res.prefs);
+      setActiveCategoryOverrides(res.prefs.overrides);
+      showToast(pickLang(lang, 'Category removed', 'Категория удалена', 'Категорію видалено'));
+      return res.fallbackId;
+    },
+    [customCategories, categoryPrefs, lang, showToast]
+  );
+
+  const handleRestoreHiddenCategories = useCallback(
+    (type: TxType) => {
+      const nextPrefs = restoreHiddenBuiltInCategories(type, categoryPrefs);
+      setCategoryPrefs(nextPrefs);
+      setActiveCategoryOverrides(nextPrefs.overrides);
       showToast(
-        pickLang(lang, 'Custom category removed', 'Своя категория удалена', 'Власну категорію видалено')
+        pickLang(
+          lang,
+          'Standard categories restored',
+          'Стандартные категории восстановлены',
+          'Стандартні категорії відновлено'
+        )
       );
+    },
+    [categoryPrefs, lang, showToast]
+  );
+
+  // Autonomous Utilities CRUD (strictly separate from transactions / balance)
+  const handleSaveUtility = useCallback(
+    (record: UtilityRecord, isEdit: boolean) => {
+      setUtilities((prev) =>
+        isEdit ? prev.map((item) => (item.id === record.id ? record : item)) : [record, ...prev]
+      );
+      showToast(
+        isEdit
+          ? pickLang(lang, 'Utility record updated', 'Запись коммуналки обновлена', 'Запис комуналки оновлено')
+          : pickLang(lang, 'Utility record added', 'Запись коммуналки добавлена', 'Запис комуналки додано')
+      );
+    },
+    [lang, showToast]
+  );
+
+  const handleDeleteUtility = useCallback(
+    (id: string) => {
+      setUtilities((prev) => prev.filter((item) => item.id !== id));
+      showToast(pickLang(lang, 'Utility record deleted', 'Запись удалена', 'Запис видалено'));
+    },
+    [lang, showToast]
+  );
+
+  const handleDeleteUtilities = useCallback(
+    (ids: string[]) => {
+      if (!ids.length) return;
+      const set = new Set(ids);
+      setUtilities((prev) => prev.filter((item) => !set.has(item.id)));
+      showToast(
+        pickLang(
+          lang,
+          `Deleted ${ids.length} utility record(s)`,
+          `Удалено записей: ${ids.length}`,
+          `Видалено записів: ${ids.length}`
+        )
+      );
+    },
+    [lang, showToast]
+  );
+
+  const handleBulkUpdateUtilities = useCallback(
+    (ids: string[], patch: BulkUtilityPatch) => {
+      if (!ids.length) return;
+      const set = new Set(ids);
+      setUtilities((prev) =>
+        prev.map((item) => {
+          if (!set.has(item.id)) return item;
+          const nextCurr = patch.currency ?? item.currency;
+          const nextAmountUAH =
+            patch.currency && patch.currency !== item.currency
+              ? toUAH(item.amount, nextCurr, rates)
+              : item.amountUAH;
+          return {
+            ...item,
+            currency: nextCurr,
+            amountUAH: nextAmountUAH,
+            date: patch.date ?? item.date,
+          };
+        })
+      );
+      showToast(
+        pickLang(
+          lang,
+          `Updated ${ids.length} record(s)`,
+          `Обновлено записей: ${ids.length}`,
+          `Оновлено записів: ${ids.length}`
+        )
+      );
+    },
+    [lang, rates, showToast]
+  );
+
+  const handleApplyVoiceUtilities = useCallback(
+    (items: UtilityRecord[]) => {
+      if (!items.length) return;
+      setUtilities((prev) => [...items, ...prev]);
+      showToast(
+        pickLang(
+          lang,
+          `Added ${items.length} utility record(s)`,
+          `Добавлено записей коммуналки: ${items.length}`,
+          `Додано записів комуналки: ${items.length}`
+        )
+      );
+    },
+    [lang, showToast]
+  );
+
+  // Editable Utility Services CRUD (renaming updates matching utility & linked operation titles!)
+  const handleAddUtilityService = useCallback(
+    (input: { label: string; icon: string; color: string }) => {
+      setUtilityServices((prev) => addUtilityService(prev, input));
+      showToast(
+        pickLang(
+          lang,
+          `Service "${input.label}" added`,
+          `Услуга «${input.label}» добавлена`,
+          `Послугу «${input.label}» додано`
+        )
+      );
+    },
+    [lang, showToast]
+  );
+
+  const handleUpdateUtilityService = useCallback(
+    (id: string, patch: { label: string; icon: string; color: string }) => {
+      const res = updateUtilityService(utilityServices, id, patch);
+      setUtilityServices(res.services);
+      if (
+        res.oldLabel &&
+        res.newLabel &&
+        normalizeUtilityServiceKey(res.oldLabel) !== normalizeUtilityServiceKey(res.newLabel)
+      ) {
+        const oldKey = normalizeUtilityServiceKey(res.oldLabel);
+        const nextTitle = res.newLabel;
+        setUtilities((prev) =>
+          prev.map((u) => (normalizeUtilityServiceKey(u.title) === oldKey ? { ...u, title: nextTitle } : u))
+        );
+        setTransactions((prev) =>
+          prev.map((tx) =>
+            tx.type === 'expense' &&
+            isUtilityCategory(tx.category) &&
+            normalizeUtilityServiceKey(tx.title) === oldKey
+              ? { ...tx, title: nextTitle }
+              : tx
+          )
+        );
+      }
+      showToast(
+        pickLang(lang, 'Service updated', 'Услуга обновлена', 'Послугу оновлено')
+      );
+    },
+    [utilityServices, lang, showToast]
+  );
+
+  const handleDeleteUtilityService = useCallback(
+    (id: string) => {
+      setUtilityServices((prev) => deleteUtilityService(prev, id));
+      showToast(pickLang(lang, 'Service removed', 'Услуга удалена', 'Послугу видалено'));
     },
     [lang, showToast]
   );
@@ -976,40 +1278,48 @@ export default function App() {
 
   const getExportJsonString = useCallback(() => {
     const payload = {
-      version: 'neuromint-v8',
+      version: 'neuromint-v9',
       exportedAt: new Date().toISOString(),
       transactions,
       limits,
       goals,
       customCategories,
+      categoryPrefs,
+      utilities,
     };
     return JSON.stringify(payload, null, 2);
-  }, [transactions, limits, goals, customCategories]);
+  }, [transactions, limits, goals, customCategories, categoryPrefs, utilities]);
 
-  // Automatic debounced backup to protected Neuromint folder whenever data changes
+  // Automatic debounced backup to public Documents/Neuromint folder whenever data changes
   useEffect(() => {
     if (!autoBackupEnabled) return;
     const timer = window.setTimeout(() => {
-      void writeAutoBackupSnapshot(transactions, limits, goals, customCategories).then((meta) => {
+      void writeAutoBackupSnapshot(transactions, limits, goals, customCategories, {
+        categoryPrefs,
+        utilities,
+      }).then((meta) => {
         if (meta) setAutoBackupMeta(meta);
       });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [autoBackupEnabled, transactions, limits, goals, customCategories]);
+  }, [autoBackupEnabled, transactions, limits, goals, customCategories, categoryPrefs, utilities]);
 
   const handleToggleAutoBackup = useCallback(
     (enabled: boolean) => {
       setAutoBackupEnabled(enabled);
       saveAutoBackupEnabled(enabled);
       if (enabled) {
-        void writeAutoBackupSnapshot(transactions, limits, goals, customCategories).then((meta) => {
+        void writeAutoBackupSnapshot(transactions, limits, goals, customCategories, {
+          categoryPrefs,
+          utilities,
+        }).then((meta) => {
           if (meta) setAutoBackupMeta(meta);
           showToast(
             pickLang(
               lang,
-              'Auto-backup enabled (Neuromint folder)',
-              'Автобэкап включён (папка Neuromint)',
-              'Автобекап увімкнено (папка Neuromint)'
+              'Auto-backup enabled (Documents/Neuromint)',
+              'Автобэкап включён (Documents/Neuromint)',
+              'Автобекап увімкнено (Documents/Neuromint)'
             )
           );
         });
@@ -1019,11 +1329,14 @@ export default function App() {
         );
       }
     },
-    [transactions, limits, goals, customCategories, lang, showToast]
+    [transactions, limits, goals, customCategories, categoryPrefs, utilities, lang, showToast]
   );
 
   const handleRunAutoBackupNow = useCallback(() => {
-    void writeAutoBackupSnapshot(transactions, limits, goals, customCategories).then((meta) => {
+    void writeAutoBackupSnapshot(transactions, limits, goals, customCategories, {
+      categoryPrefs,
+      utilities,
+    }).then((meta) => {
       if (meta) {
         setAutoBackupMeta(meta);
         showToast(
@@ -1038,7 +1351,7 @@ export default function App() {
         showToast(pickLang(lang, 'Auto-backup failed', 'Ошибка автобэкапа', 'Помилка автобекапу'));
       }
     });
-  }, [transactions, limits, goals, customCategories, lang, showToast]);
+  }, [transactions, limits, goals, customCategories, categoryPrefs, utilities, lang, showToast]);
 
   const handleExportJson = () => {
     try {
@@ -1160,6 +1473,27 @@ export default function App() {
         if (Array.isArray(parsed.customCategories)) {
           setCustomCategories((prev) => mergeCustomCategories(prev, parsed.customCategories));
         }
+        if (parsed.categoryPrefs && typeof parsed.categoryPrefs === 'object') {
+          setCategoryPrefs((prev) => {
+            const merged = mergeCategoryPrefs(prev, parsed.categoryPrefs);
+            setActiveCategoryOverrides(merged.overrides);
+            return merged;
+          });
+        }
+        if (Array.isArray(parsed.utilities)) {
+          const nextUtils: UtilityRecord[] = [];
+          for (let i = 0; i < parsed.utilities.length; i += 1) {
+            const u = sanitizeUtilityRecord(
+              parsed.utilities[i],
+              rates,
+              defaultTxDateIso,
+              defaultCurrency,
+              i
+            );
+            if (u) nextUtils.push(u);
+          }
+          setUtilities(nextUtils);
+        }
       } else {
         throw new Error('invalid');
       }
@@ -1178,20 +1512,36 @@ export default function App() {
     }
   };
 
-  const handleRestoreAutoBackup = () => {
-    void readAutoBackupSnapshotJson().then((raw) => {
-      if (!raw) {
+  const handleOpenAutoBackupFolder = () => {
+    void openAutoBackupFolder(getExportJsonString()).then((res) => {
+      if (res.opened === 'android_folder') {
         showToast(
           pickLang(
             lang,
-            'No auto-backup found yet',
-            'Сохранённый автобэкап ещё не найден',
-            'Збережений автобекап ще не знайдено'
+            'Opened folder Documents/Neuromint',
+            'Открыта папка Documents/Neuromint',
+            'Відкрито папку Documents/Neuromint'
           )
         );
-        return;
+      } else if (res.opened === 'web_download') {
+        showToast(
+          pickLang(
+            lang,
+            'Backup file downloaded (neuromint-auto-backup.json)',
+            'Файл бэкапа скачан (neuromint-auto-backup.json)',
+            'Файл бекапу завантажено (neuromint-auto-backup.json)'
+          )
+        );
+      } else {
+        showToast(
+          pickLang(
+            lang,
+            'Folder: Documents/Neuromint',
+            'Папка файла: Documents/Neuromint',
+            'Папка файлу: Documents/Neuromint'
+          )
+        );
       }
-      handleImportJsonText(raw);
     });
   };
 
@@ -1440,6 +1790,7 @@ export default function App() {
     }
     setGoogleAuth({ signedIn: false, email: null, hasToken: false });
     setCreatedGoogleSheet(null);
+    setCreatedUtilitiesSheet(null);
     showToast(
       pickLang(
         lang,
@@ -1448,6 +1799,322 @@ export default function App() {
         'Ви вийшли з облікового запису Google'
       )
     );
+  };
+
+  // --- Utilities Tab: Export, Import & Google Sheets / Excel Template ---
+  const handleExportUtilitiesXlsx = async () => {
+    if (utilities.length === 0) {
+      showToast(
+        pickLang(
+          lang,
+          'No utility records to export yet',
+          'Пока нет записей коммуналки для экспорта',
+          'Поки немає записів комуналки для експорту'
+        )
+      );
+      return;
+    }
+    try {
+      const { buildUtilitiesExportBuffer } = await import('./utils/utilitiesSpreadsheet');
+      const { buffer, fileName } = buildUtilitiesExportBuffer(
+        utilities,
+        lang,
+        defaultCurrency,
+        new Date()
+      );
+      handleDownloadBinary(
+        new Uint8Array(buffer),
+        fileName,
+        XLSX_MIME,
+        pickLang(
+          lang,
+          `Exported ${utilities.length} utility bills (.xlsx)`,
+          `Экспортировано записей коммуналки: ${utilities.length} (.xlsx)`,
+          `Експортовано записів комуналки: ${utilities.length} (.xlsx)`
+        )
+      );
+    } catch {
+      showToast(
+        pickLang(
+          lang,
+          'Could not export utilities Excel file',
+          'Не удалось экспортировать Excel коммуналки',
+          'Не вдалося експортувати Excel комуналки'
+        )
+      );
+    }
+  };
+
+  const handleExportUtilitiesJson = async () => {
+    if (utilities.length === 0) {
+      showToast(
+        pickLang(
+          lang,
+          'No utility records to export yet',
+          'Пока нет записей коммуналки для экспорта',
+          'Поки немає записів комуналки для експорту'
+        )
+      );
+      return;
+    }
+    try {
+      const { buildUtilitiesExportJson } = await import('./utils/utilitiesSpreadsheet');
+      const jsonText = buildUtilitiesExportJson(utilities);
+      const stamp = new Date().toISOString().slice(0, 10);
+      const fileName = `NeuroMint_Utilities_${stamp}.json`;
+      const bytes = new TextEncoder().encode(jsonText);
+      handleDownloadBinary(
+        bytes,
+        fileName,
+        'application/json',
+        pickLang(
+          lang,
+          `Exported ${utilities.length} utility bills (.json)`,
+          `Экспортировано записей коммуналки: ${utilities.length} (.json)`,
+          `Експортовано записів комуналки: ${utilities.length} (.json)`
+        )
+      );
+    } catch {
+      showToast(
+        pickLang(
+          lang,
+          'Could not export utilities JSON',
+          'Не удалось экспортировать JSON коммуналки',
+          'Не вдалося експортувати JSON комуналки'
+        )
+      );
+    }
+  };
+
+  const handleParseUtilitiesFile = async (file: File): Promise<UtilitiesImportResult> => {
+    const [buffer, mod] = await Promise.all([
+      file.arrayBuffer(),
+      import('./utils/utilitiesSpreadsheet'),
+    ]);
+    return mod.parseUtilitiesSpreadsheetBuffer(buffer, file.name, {
+      defaultCurrency,
+      rates,
+      now: new Date(),
+    });
+  };
+
+  const handleCommitImportedUtilities = async (records: UtilityRecord[]) => {
+    if (!records.length) return;
+    const { mergeUtilityRecords } = await import('./utils/utilitiesSpreadsheet');
+    const preview = mergeUtilityRecords(utilities, records);
+    const { addedCount, skippedDuplicates: skippedCount } = preview;
+    setUtilities((prev) => mergeUtilityRecords(prev, records).merged);
+
+    setUtilityServiceKey(null);
+    const months = new Set(
+      records
+        .map((r) => (typeof r.date === 'string' && r.date.length >= 7 ? r.date.slice(0, 7) : ''))
+        .filter(Boolean)
+    );
+    if (months.size === 1) {
+      const [ym] = [...months];
+      const [yStr, mStr] = ym.split('-');
+      const y = Number(yStr);
+      const m = Number(mStr) - 1;
+      if (Number.isFinite(y) && Number.isFinite(m) && m >= 0 && m <= 11) {
+        setIsAllTime(false);
+        setActiveRangeStart(null);
+        setActiveRangeEnd(null);
+        setActiveYear(y);
+        setActiveMonth(m);
+      }
+    } else if (months.size > 1) {
+      setIsAllTime(true);
+      setActiveRangeStart(null);
+      setActiveRangeEnd(null);
+    }
+
+    if (addedCount === 0 && skippedCount > 0) {
+      showToast(
+        pickLang(
+          lang,
+          `All ${skippedCount} bills already exist (duplicates skipped)`,
+          `Все ${skippedCount} записей уже есть (дубликаты пропущены)`,
+          `Усі ${skippedCount} записів уже є (дублікати пропущено)`
+        )
+      );
+    } else if (skippedCount > 0) {
+      showToast(
+        pickLang(
+          lang,
+          `Imported ${addedCount} utility bills (${skippedCount} duplicates skipped)`,
+          `Импортировано записей: ${addedCount} (пропущено дублей: ${skippedCount})`,
+          `Імпортовано записів: ${addedCount} (пропущено дублів: ${skippedCount})`
+        )
+      );
+    } else {
+      showToast(
+        pickLang(
+          lang,
+          `Imported ${addedCount} utility bills`,
+          `Импортировано записей коммуналки: ${addedCount}`,
+          `Імпортовано записів комуналки: ${addedCount}`
+        )
+      );
+    }
+  };
+
+  const handleDownloadUtilitiesExcelTemplate = async () => {
+    try {
+      const { buildUtilitiesTemplateBuffer } = await import('./utils/utilitiesSpreadsheet');
+      const { buffer, fileName } = buildUtilitiesTemplateBuffer(
+        lang,
+        defaultCurrency,
+        new Date()
+      );
+      handleDownloadBinary(
+        new Uint8Array(buffer),
+        fileName,
+        XLSX_MIME,
+        pickLang(
+          lang,
+          'Utilities Excel template downloaded (.xlsx)',
+          'Образец коммуналки Excel скачан (.xlsx)',
+          'Зразок комуналки Excel завантажено (.xlsx)'
+        )
+      );
+    } catch {
+      showToast(
+        pickLang(
+          lang,
+          'Could not generate utilities Excel template',
+          'Не удалось создать образец коммуналки Excel',
+          'Не вдалося створити зразок комуналки Excel'
+        )
+      );
+    }
+  };
+
+  const handleOpenUtilitiesGoogleSheetsTemplate = async () => {
+    if (utilitiesSheetsBusy) return;
+    setCreatedUtilitiesSheet(null);
+    setUtilitiesSheetsBusy(true);
+    try {
+      if (isNativeGoogleSheetsOpenAvailable()) {
+        const { buildUtilitiesTemplateBuffer } = await import('./utils/utilitiesSpreadsheet');
+        const { buffer, fileName } = buildUtilitiesTemplateBuffer(
+          lang,
+          defaultCurrency,
+          new Date()
+        );
+        const outcome = await tryOpenNativeGoogleSheets(buffer, fileName);
+        if (outcome === 'sheets') {
+          showToast(
+            pickLang(
+              lang,
+              'Utilities template opened in Google Sheets',
+              'Образец коммуналки открыт в Google Таблицах',
+              'Зразок комуналки відкрито в Google Таблицях'
+            )
+          );
+          return;
+        }
+        if (outcome === 'drive') {
+          showToast(
+            pickLang(
+              lang,
+              'Utilities template opened in Google Drive',
+              'Образец коммуналки открыт в Google Диске',
+              'Зразок комуналки відкрито в Google Диску'
+            )
+          );
+          return;
+        }
+        if (outcome === 'viewer') {
+          showToast(
+            pickLang(
+              lang,
+              'Utilities template opened',
+              'Таблица коммуналки открыта',
+              'Таблицю комуналки відкрито'
+            )
+          );
+          return;
+        }
+        handleDownloadBinary(
+          new Uint8Array(buffer),
+          fileName,
+          XLSX_MIME,
+          pickLang(
+            lang,
+            'Install Google Sheets — template saved (.xlsx)',
+            'Установите Google Таблицы — файл сохранён (.xlsx)',
+            'Встановіть Google Таблиці — файл збережено (.xlsx)'
+          )
+        );
+        return;
+      }
+
+      let email = googleAuth.email;
+      if (!getCachedSheetsToken()) {
+        const signed = await signInForGoogleSheets();
+        if (signed.redirected) {
+          return;
+        }
+        email = signed.email;
+        setGoogleAuth({ signedIn: true, email, hasToken: true });
+      }
+      const created = await createUtilitiesGoogleSheetsTemplate(lang, defaultCurrency, new Date());
+      setCreatedUtilitiesSheet(created);
+      openExternalUrlInNewTab(created.spreadsheetUrl);
+      showToast(
+        pickLang(
+          lang,
+          'Utilities template opened in Google Sheets',
+          'Образец коммуналки открыт в Google Таблицах',
+          'Зразок комуналки відкрито в Google Таблицях'
+        )
+      );
+    } catch (err) {
+      const code = (err as { code?: string; message?: string })?.code || '';
+      const msg = (err as { message?: string })?.message || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast(
+          pickLang(
+            lang,
+            'Google sign-in canceled',
+            'Вход через Google отменён',
+            'Вхід через Google скасовано'
+          )
+        );
+      } else if (msg === 'AUTH_EXPIRED') {
+        setGoogleAuth((prev) => ({ ...prev, hasToken: false }));
+        showToast(
+          pickLang(
+            lang,
+            'Google session expired — tap again to reconnect',
+            'Сессия Google истекла — нажмите ещё раз для входа',
+            'Сесія Google закінчилася — натисніть ще раз для входу'
+          )
+        );
+      } else if (msg.startsWith('API_FORBIDDEN')) {
+        setGoogleAuth((prev) => ({ ...prev, hasToken: false }));
+        showToast(
+          pickLang(
+            lang,
+            'Google Drive access was denied — confirm Drive permission when signing in',
+            'Нет доступа к Google Диску — подтвердите доступ к Диску при выборе аккаунта',
+            'Немає доступу до Google Диску — підтвердіть доступ до Диску при виборі акаунта'
+          )
+        );
+      } else {
+        showToast(
+          pickLang(
+            lang,
+            'Could not open Google Sheets — allow popups or download Excel template',
+            'Не удалось открыть Google Таблицы — разрешите всплывающие окна или скачайте образец Excel',
+            'Не вдалося відкрити Google Таблиці — дозвольте спливаючі вікна або завантажте зразок Excel'
+          )
+        );
+      }
+    } finally {
+      setUtilitiesSheetsBusy(false);
+    }
   };
 
   const handleParseSpreadsheetFile = async (file: File): Promise<SmartImportResult> => {
@@ -1794,29 +2461,57 @@ export default function App() {
 
       {/* Main Responsive Shell */}
       <div className="max-w-lg mx-auto px-3 pt-1">
-        {/* HERO BALANCE CARD (Switches to Plan Balance on Plan tab; Operations & Analytics unchanged) */}
-        <HeroBalanceCard
-          lang={lang}
-          uiStyle={uiStyle}
-          displayCurrency={displayCurrency}
-          defaultCurrency={defaultCurrency}
-          rates={rates}
-          totalIncomeUAH={totalIncomeUAH}
-          totalExpenseUAH={totalExpenseUAH}
-          healthyLimits={healthyLimits}
-          onCycleCurrency={handleCycleCurrency}
-          mode={activeTab === 'plan' ? 'plan' : 'balance'}
-          planSummary={planBalanceSummary}
-        />
+        {/* HERO CARD: Utility dynamic chart on Utilities tab; Balance / Plan card everywhere else */}
+        {activeTab === 'utilities' ? (
+          <UtilityHeroChartCard
+            lang={lang}
+            uiStyle={uiStyle}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            allEntries={combinedAllUtilities}
+            scopedEntries={combinedPeriodUtilities}
+            services={utilityServices}
+            periodLabel={periodLabel}
+            scope={periodScope}
+            payerFilter={utilityPayerFilter}
+            onChangePayerFilter={setUtilityPayerFilter}
+            selectedServiceKey={utilityServiceKey}
+            onSelectServiceKey={setUtilityServiceKey}
+            onCycleCurrency={handleCycleCurrency}
+            onOpenAnalytics={() => {
+              setAnalyticsDrillRequest({
+                category: UTILITIES_CATEGORY_ID,
+                type: 'expense',
+                payerFilter: utilityPayerFilter,
+                nonce: Date.now(),
+              });
+              handleSelectTab('analytics');
+            }}
+          />
+        ) : (
+          <HeroBalanceCard
+            lang={lang}
+            uiStyle={uiStyle}
+            displayCurrency={displayCurrency}
+            defaultCurrency={defaultCurrency}
+            rates={rates}
+            totalIncomeUAH={totalIncomeUAH}
+            totalExpenseUAH={totalExpenseUAH}
+            healthyLimits={healthyLimits}
+            onCycleCurrency={handleCycleCurrency}
+            mode={activeTab === 'plan' ? 'plan' : 'balance'}
+            planSummary={planBalanceSummary}
+          />
+        )}
 
-        {/* MAIN 4-TAB NAVIGATION (auto-reflows to 2x2 when zoomed so labels never clip) */}
+        {/* MAIN 5-TAB NAVIGATION (auto-reflows to balanced 3+2 grid on phones/zoom so labels never clip) */}
         <nav
           ref={mainTabsRef}
           id="main-tabs"
-          data-layout={tabsWrapped2x2 ? '2x2' : '1x4'}
+          data-layout={tabsWrapped2x2 ? '3+2' : '1x5'}
           aria-label="Main navigation"
           className={`app-surface p-1.5 grid gap-1 mb-3 ${
-            tabsWrapped2x2 ? 'grid-cols-2 tabs-grid-2x2' : 'grid-cols-4'
+            tabsWrapped2x2 ? 'grid-cols-6 tabs-grid-wrapped' : 'grid-cols-5'
           }`}
         >
           {(
@@ -1825,16 +2520,18 @@ export default function App() {
               ['analytics', dict.analyticsTitle, 'tab-active-analytics'],
               ['plan', dict.postersTitle, 'tab-active-plan'],
               ['pictures', dict.picturesTitle, 'tab-active-pictures'],
+              ['utilities', dict.utilitiesTitle, 'tab-active-utilities'],
             ] as Array<[ActiveTab, string, string]>
-          ).map(([tabId, label, activeCls]) => {
+          ).map(([tabId, label, activeCls], idx) => {
             const isActive = activeTab === tabId;
+            const spanCls = tabsWrapped2x2 ? (idx < 3 ? 'col-span-2' : 'col-span-3') : '';
             return (
               <button
                 key={tabId}
                 type="button"
                 data-testid={`nav-tab-${tabId}`}
                 onClick={() => handleSelectTab(tabId)}
-                className={`py-2 px-1 rounded-2xl text-xs font-black transition-all truncate ${
+                className={`py-2 px-1 rounded-2xl text-xs font-black transition-all truncate ${spanCls} ${
                   isActive
                     ? `tab-btn-active ${activeCls} bg-indigo-600 text-white shadow-sm`
                     : 'text-muted hover:opacity-85'
@@ -1857,6 +2554,7 @@ export default function App() {
               rates={rates}
               transactions={periodTransactions}
               customCategories={customCategories}
+              categoryPrefs={categoryPrefs}
               periodKey={
                 isAllTime
                   ? 'all'
@@ -1885,7 +2583,10 @@ export default function App() {
               rates={rates}
               allTransactions={transactions}
               periodTransactions={periodTransactions}
+              allUtilities={utilities}
+              periodUtilities={periodUtilities}
               customCategories={customCategories}
+              categoryPrefs={categoryPrefs}
               periodLabel={periodLabel}
               activeYear={activeYear}
               activeMonth={activeMonth}
@@ -1896,6 +2597,8 @@ export default function App() {
               onOpenFullscreen={(payload) => setFullscreenChart(payload)}
               showChartNumbers={showChartNumbers}
               onToggleChartNumbers={() => setShowChartNumbers((v) => !v)}
+              initialDrillRequest={analyticsDrillRequest}
+              onConsumeDrillRequest={() => setAnalyticsDrillRequest(null)}
             />
           )}
 
@@ -1936,42 +2639,117 @@ export default function App() {
               onToast={showToast}
             />
           )}
+
+          {activeTab === 'utilities' && (
+            <UtilitiesTab
+              lang={lang}
+              displayCurrency={displayCurrency}
+              defaultCurrency={defaultCurrency}
+              availableCurrencies={availableCurrencies}
+              rates={rates}
+              entries={combinedPeriodUtilities}
+              totalRelativesCount={utilities.length}
+              services={utilityServices}
+              payerFilter={utilityPayerFilter}
+              selectedServiceKey={utilityServiceKey}
+              onClearServiceFilter={() => setUtilityServiceKey(null)}
+              onEditUtilityById={(utilId) => {
+                const found = utilities.find((u) => u.id === utilId);
+                if (found) setUtilityModalState({ open: true, editing: found });
+              }}
+              onDeleteUtility={handleDeleteUtility}
+              onDeleteUtilities={handleDeleteUtilities}
+              onBulkUpdateUtilities={handleBulkUpdateUtilities}
+              onEditLinkedTransaction={(txId) => {
+                const found = transactions.find((t) => t.id === txId);
+                if (found) setTxModalState({ open: true, editing: found, initialType: found.type });
+              }}
+              onDeleteLinkedTransaction={handleDeleteTransaction}
+              onAddService={handleAddUtilityService}
+              onUpdateService={handleUpdateUtilityService}
+              onDeleteService={handleDeleteUtilityService}
+              onPickDate={openUnifiedDatePicker}
+              onToast={showToast}
+              onExportUtilitiesXlsx={() => void handleExportUtilitiesXlsx()}
+              onExportUtilitiesJson={() => void handleExportUtilitiesJson()}
+              onParseUtilitiesFile={handleParseUtilitiesFile}
+              onCommitImportedUtilities={(recs) => void handleCommitImportedUtilities(recs)}
+              onDownloadUtilitiesExcelTemplate={() => void handleDownloadUtilitiesExcelTemplate()}
+              onOpenUtilitiesGoogleSheetsTemplate={() => void handleOpenUtilitiesGoogleSheetsTemplate()}
+              utilitiesSheetsBusy={utilitiesSheetsBusy}
+              createdUtilitiesSheet={createdUtilitiesSheet}
+              googleHasToken={googleAuth.hasToken}
+              periodKey={
+                isAllTime
+                  ? 'all'
+                  : activeRangeStart && activeRangeEnd
+                    ? `${activeRangeStart}_${activeRangeEnd}`
+                    : `${activeYear}-${activeMonth}`
+              }
+            />
+          )}
         </main>
       </div>
 
-      {/* FIXED BOTTOM ACTION BAR: + Доход | 🎤 Голос | − Расход */}
+      {/* FIXED BOTTOM ACTION BAR: autonomous 2-button bar on Utilities, 3-button bar on Budget tabs */}
       <div className="fixed bottom-0 inset-x-0 z-40 bottom-bar-glass px-3">
-        <div className="max-w-lg mx-auto bottom-bar-grid">
-          <button
-            type="button"
-            data-testid="bottom-btn-income"
-            onClick={() => setTxModalState({ open: true, editing: null, initialType: 'income' })}
-            className="btn-action-income font-black flex items-center justify-center gap-1 transition-transform active:scale-95"
-          >
-            <span>+</span>
-            <span className="truncate">{dict.btnIncome}</span>
-          </button>
+        {activeTab === 'utilities' ? (
+          <div className="max-w-lg mx-auto bottom-bar-grid-utilities">
+            <button
+              type="button"
+              data-testid="bottom-btn-add-utility"
+              onClick={() => setUtilityModalState({ open: true, editing: null })}
+              className="btn-action-utility font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
+            >
+              <span>+</span>
+              <span className="truncate">
+                {pickLang(lang, 'Add bill', 'Добавить запись', 'Додати запис')}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            data-testid="bottom-btn-voice"
-            onClick={() => setVoiceOpen(true)}
-            className="btn-action-voice font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95"
-          >
-            <Mic className="w-4 h-4 shrink-0" />
-            <span className="truncate">{dict.btnVoice}</span>
-          </button>
+            <button
+              type="button"
+              data-testid="bottom-btn-voice"
+              onClick={() => setVoiceOpen(true)}
+              className="btn-action-voice font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
+            >
+              <Mic className="w-4 h-4 shrink-0" />
+              <span className="truncate">{dict.btnVoice}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="max-w-lg mx-auto bottom-bar-grid">
+            <button
+              type="button"
+              data-testid="bottom-btn-income"
+              onClick={() => setTxModalState({ open: true, editing: null, initialType: 'income' })}
+              className="btn-action-income font-black flex items-center justify-center gap-1 transition-transform active:scale-95"
+            >
+              <span>+</span>
+              <span className="truncate">{dict.btnIncome}</span>
+            </button>
 
-          <button
-            type="button"
-            data-testid="bottom-btn-expense"
-            onClick={() => setTxModalState({ open: true, editing: null, initialType: 'expense' })}
-            className="btn-action-expense font-black flex items-center justify-center gap-1 transition-transform active:scale-95"
-          >
-            <span>−</span>
-            <span className="truncate">{dict.btnExpense}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              data-testid="bottom-btn-voice"
+              onClick={() => setVoiceOpen(true)}
+              className="btn-action-voice font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95"
+            >
+              <Mic className="w-4 h-4 shrink-0" />
+              <span className="truncate">{dict.btnVoice}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="bottom-btn-expense"
+              onClick={() => setTxModalState({ open: true, editing: null, initialType: 'expense' })}
+              className="btn-action-expense font-black flex items-center justify-center gap-1 transition-transform active:scale-95"
+            >
+              <span>−</span>
+              <span className="truncate">{dict.btnExpense}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* MODALS */}
@@ -2019,12 +2797,31 @@ export default function App() {
         rates={rates}
         defaultDateIso={defaultTxDateIso}
         customCategories={customCategories}
+        categoryPrefs={categoryPrefs}
         onAddCustomCategory={handleAddCustomCategory}
-        onDeleteCustomCategory={handleDeleteCustomCategory}
+        onEditCategory={handleEditCategory}
+        onDeleteCategory={handleDeleteCategory}
+        onRestoreHiddenCategories={handleRestoreHiddenCategories}
         onPickDate={openUnifiedDatePicker}
         onSave={handleSaveTransaction}
         onDelete={handleDeleteTransaction}
         onClose={() => setTxModalState((prev) => ({ ...prev, open: false }))}
+        onToast={showToast}
+      />
+
+      <UtilityModal
+        open={utilityModalState.open}
+        editingRecord={utilityModalState.editing}
+        lang={lang}
+        defaultCurrency={defaultCurrency}
+        availableCurrencies={availableCurrencies}
+        rates={rates}
+        services={utilityServices}
+        defaultDateIso={defaultTxDateIso}
+        onPickDate={openUnifiedDatePicker}
+        onSave={handleSaveUtility}
+        onDelete={handleDeleteUtility}
+        onClose={() => setUtilityModalState((prev) => ({ ...prev, open: false }))}
         onToast={showToast}
       />
 
@@ -2036,8 +2833,10 @@ export default function App() {
         rates={rates}
         activeYear={activeYear}
         activeMonth={activeMonth}
+        mode={activeTab === 'utilities' ? 'utilities' : 'budget'}
         onPickDate={openUnifiedDatePicker}
         onApplyTransactions={handleApplyVoiceTransactions}
+        onApplyUtilities={handleApplyVoiceUtilities}
         onClose={() => setVoiceOpen(false)}
         onToast={showToast}
       />
@@ -2048,6 +2847,7 @@ export default function App() {
         defaultCurrency={defaultCurrency}
         availableCurrencies={availableCurrencies}
         customCategories={customCategories}
+        categoryPrefs={categoryPrefs}
         onPickDate={openUnifiedDatePicker}
         onSaveLimit={handleSaveLimit}
         onDeleteLimit={handleDeleteLimit}
@@ -2101,7 +2901,7 @@ export default function App() {
         autoBackupMeta={autoBackupMeta}
         onToggleAutoBackup={handleToggleAutoBackup}
         onRunAutoBackupNow={handleRunAutoBackupNow}
-        onRestoreAutoBackup={handleRestoreAutoBackup}
+        onOpenAutoBackupFolder={handleOpenAutoBackupFolder}
         onToast={showToast}
         onClose={() => setSettingsOpen(false)}
       />

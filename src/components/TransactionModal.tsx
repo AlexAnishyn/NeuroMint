@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Calendar as CalendarIcon, Check, Mic, MicOff, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Calendar as CalendarIcon, Check, Mic, MicOff, Pencil, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
   getCategoryDisplayName,
@@ -11,9 +11,15 @@ import type { CurrencyCode, ExchangeRates, LangCode, Transaction, TxType } from 
 import { pad2 } from '../utils/analyticsMath';
 import { convertCurrency, formatDisplayNumber, getCurrencySymbol, toUAH } from '../utils/currency';
 import {
+  CUSTOM_CATEGORY_PALETTE,
   CUSTOM_EXPENSE_EMOJIS,
   CUSTOM_INCOME_EMOJIS,
+  EMPTY_CATEGORY_PREFS,
   getCategoriesForType,
+  getCategoryColor,
+  getCategoryLabelWithCustom,
+  splitCategoryEmojiAndName,
+  type CategoryCustomizationState,
   type CustomCategoryDef,
 } from '../utils/customCategories';
 import { analyzeCommentForTransaction, parseVoiceTransactions } from '../utils/voiceParser';
@@ -29,8 +35,15 @@ export interface TransactionModalProps {
   rates: ExchangeRates;
   defaultDateIso: string;
   customCategories?: CustomCategoryDef[];
+  categoryPrefs?: CategoryCustomizationState;
   onAddCustomCategory?: (name: string, emoji: string, type: TxType) => CustomCategoryDef | null;
-  onDeleteCustomCategory?: (id: string, type: TxType) => void;
+  onEditCategory?: (
+    catId: string,
+    type: TxType,
+    patch: { name: string; emoji: string; color?: string }
+  ) => string | null;
+  onDeleteCategory?: (id: string, type: TxType) => string | null;
+  onRestoreHiddenCategories?: (type: TxType) => void;
   onPickDate: (currentIso: string, title: string, allowClear: boolean, cb: (iso: string) => void) => void;
   onSave: (tx: Transaction, isEdit: boolean) => void;
   onDelete?: (id: string) => void;
@@ -49,6 +62,8 @@ type SpeechRecognitionCtor = new () => {
   stop: () => void;
 };
 
+const CAT_LONG_PRESS_MS = 450;
+
 export function TransactionModal({
   open,
   editingTx,
@@ -59,8 +74,11 @@ export function TransactionModal({
   rates,
   defaultDateIso,
   customCategories = [],
+  categoryPrefs = EMPTY_CATEGORY_PREFS,
   onAddCustomCategory,
-  onDeleteCustomCategory,
+  onEditCategory,
+  onDeleteCategory,
+  onRestoreHiddenCategories,
   onPickDate,
   onSave,
   onDelete,
@@ -77,15 +95,25 @@ export function TransactionModal({
   const [recording, setRecording] = useState(false);
   const [autoDetectedCat, setAutoDetectedCat] = useState(false);
 
+  // Add new custom category panel
   const [showCustomCreator, setShowCustomCreator] = useState(false);
   const [newCatName, setNewCatName] = useState('');
   const [newCatEmoji, setNewCatEmoji] = useState('🐾');
+
+  // Edit / Delete ANY category panel (triggered by long-press on chip or edit pencil)
+  const [managingCatId, setManagingCatId] = useState<string | null>(null);
+  const [editCatName, setEditCatName] = useState('');
+  const [editCatEmoji, setEditCatEmoji] = useState('✨');
+  const [editCatColor, setEditCatColor] = useState('#6366f1');
 
   const recRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
   const manualCategoryRef = useRef(false);
   const typeRef = useRef<TxType>(type);
   const amountRef = useRef<string>(amount);
   const titleRef = useRef<string>(title);
+  const catPressTimerRef = useRef<number | null>(null);
+  const catPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const catLongPressedRef = useRef<string | null>(null);
 
   typeRef.current = type;
   amountRef.current = amount;
@@ -96,6 +124,7 @@ export function TransactionModal({
     manualCategoryRef.current = false;
     setAutoDetectedCat(false);
     setShowCustomCreator(false);
+    setManagingCatId(null);
     setNewCatName('');
     setNewCatEmoji(initialType === 'income' ? CUSTOM_INCOME_EMOJIS[0] : CUSTOM_EXPENSE_EMOJIS[0]);
     if (editingTx) {
@@ -110,11 +139,16 @@ export function TransactionModal({
       setAmount('');
       setCurrency(defaultCurrency);
       setTitle('');
-      setCategory(initialType === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[0].id);
+      const initialList = getCategoriesForType(initialType, customCategories, categoryPrefs);
+      setCategory(initialList[0]?.id || (initialType === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[0].id));
       const now = new Date();
       setDate(defaultDateIso || `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`);
     }
     return () => {
+      if (catPressTimerRef.current !== null) {
+        window.clearTimeout(catPressTimerRef.current);
+        catPressTimerRef.current = null;
+      }
       try {
         recRef.current?.stop();
       } catch {
@@ -126,9 +160,89 @@ export function TransactionModal({
 
   if (!open) return null;
 
-  const categories = getCategoriesForType(type, customCategories);
+  const categories = getCategoriesForType(type, customCategories, categoryPrefs);
   const emojiGrid = type === 'income' ? CUSTOM_INCOME_EMOJIS : CUSTOM_EXPENSE_EMOJIS;
-  const selectedIsCustom = customCategories.some((c) => c.type === type && c.id === category);
+  const hiddenCountForType = (type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).filter(
+    (c) => categoryPrefs.hiddenBuiltInIds.includes(c.id)
+  ).length;
+
+  const openManageCategory = (catId: string) => {
+    const label = getCategoryLabelWithCustom(catId, lang, customCategories, categoryPrefs);
+    const { emoji, name } = splitCategoryEmojiAndName(label, type);
+    const color = getCategoryColor(catId, type, customCategories, categoryPrefs);
+    setShowCustomCreator(false);
+    setManagingCatId(catId);
+    setEditCatEmoji(emoji);
+    setEditCatName(name);
+    setEditCatColor(color);
+  };
+
+  const clearCatPressTimer = () => {
+    if (catPressTimerRef.current !== null) {
+      window.clearTimeout(catPressTimerRef.current);
+      catPressTimerRef.current = null;
+    }
+    catPressStartRef.current = null;
+  };
+
+  const startCatLongPress = (catId: string, clientX: number, clientY: number) => {
+    clearCatPressTimer();
+    catPressStartRef.current = { x: clientX, y: clientY };
+    catPressTimerRef.current = window.setTimeout(() => {
+      catPressTimerRef.current = null;
+      catLongPressedRef.current = catId;
+      openManageCategory(catId);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(18);
+        } catch {
+          // ignore
+        }
+      }
+    }, CAT_LONG_PRESS_MS);
+  };
+
+  const handleSaveCategoryEdit = () => {
+    if (!managingCatId || !onEditCategory) return;
+    const trimmed = editCatName.trim();
+    if (!trimmed) {
+      onToast(pickLang(lang, 'Enter a category name', 'Введите название категории', 'Введіть назву категорії'));
+      return;
+    }
+    const nextId = onEditCategory(managingCatId, type, {
+      name: trimmed,
+      emoji: editCatEmoji,
+      color: editCatColor,
+    });
+    if (nextId) {
+      if (category === managingCatId) {
+        setCategory(nextId);
+      }
+      setManagingCatId(null);
+    }
+  };
+
+  const handleDeleteManagedCategory = () => {
+    if (!managingCatId || !onDeleteCategory) return;
+    if (categories.length <= 1) {
+      onToast(
+        pickLang(
+          lang,
+          'At least one category must remain',
+          'Должна остаться хотя бы одна категория',
+          'Має залишитися хоча б одна категорія'
+        )
+      );
+      return;
+    }
+    const fallbackId = onDeleteCategory(managingCatId, type);
+    if (fallbackId) {
+      if (category === managingCatId) {
+        setCategory(fallbackId);
+      }
+      setManagingCatId(null);
+    }
+  };
 
   const applySmartCategoryFromText = (text: string, forceOverride = false) => {
     if (!forceOverride && manualCategoryRef.current) return;
@@ -148,8 +262,9 @@ export function TransactionModal({
   const handleTypeSwitch = (nextType: TxType) => {
     setType(nextType);
     typeRef.current = nextType;
+    setManagingCatId(null);
     setNewCatEmoji(nextType === 'income' ? CUSTOM_INCOME_EMOJIS[0] : CUSTOM_EXPENSE_EMOJIS[0]);
-    const list = getCategoriesForType(nextType, customCategories);
+    const list = getCategoriesForType(nextType, customCategories, categoryPrefs);
     if (!list.some((c) => c.id === category)) {
       setCategory(list[0].id);
     }
@@ -434,22 +549,39 @@ export function TransactionModal({
           </button>
         </div>
 
-        {/* Category + Custom Category Creator with Emoji Picker */}
+        {/* Interactive Long-Pressable Category Chips + Inline Editor & Custom Creator */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <label className="block text-xs font-extrabold text-muted">{dict.category}</label>
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <label className="block text-xs font-extrabold text-muted">{dict.category}</label>
               {autoDetectedCat && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400">
                   <Sparkles className="w-3 h-3" />
-                  {pickLang(lang, 'Auto-detected', 'Определена авто', 'Визначено авто')}
+                  {pickLang(lang, 'Auto', 'Авто', 'Авто')}
                 </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {onEditCategory && (
+                <button
+                  type="button"
+                  data-testid="tx-edit-selected-cat-btn"
+                  onClick={() => openManageCategory(category)}
+                  className="inline-flex items-center gap-1 text-[11px] font-extrabold text-muted hover:text-indigo-500 cursor-pointer"
+                  title={pickLang(lang, 'Edit selected category', 'Редактировать категорию', 'Редагувати категорію')}
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span>{pickLang(lang, 'Edit', 'Изм.', 'Змін.')}</span>
+                </button>
               )}
               {onAddCustomCategory && (
                 <button
                   type="button"
                   data-testid="tx-add-custom-cat-toggle"
-                  onClick={() => setShowCustomCreator((v) => !v)}
+                  onClick={() => {
+                    setManagingCatId(null);
+                    setShowCustomCreator((v) => !v);
+                  }}
                   className="inline-flex items-center gap-1 text-[11px] font-black text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -459,39 +591,202 @@ export function TransactionModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <select
-              data-testid="tx-category-select"
-              value={category}
-              onChange={(e) => {
-                manualCategoryRef.current = true;
-                setAutoDetectedCat(false);
-                setCategory(e.target.value);
-              }}
-              className="app-input flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm font-extrabold cursor-pointer"
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {getCategoryDisplayName(c.id, lang)}
-                </option>
-              ))}
-            </select>
-            {selectedIsCustom && onDeleteCustomCategory && (
+          <div
+            data-testid="tx-category-grid"
+            className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto overscroll-contain pr-0.5"
+            role="radiogroup"
+            aria-label={dict.category}
+          >
+            {categories.map((c) => {
+              const active = category === c.id;
+              const isManaging = managingCatId === c.id;
+              const displayLabel = getCategoryLabelWithCustom(c.id, lang, customCategories, categoryPrefs);
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-testid={`tx-cat-chip-${c.id}`}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0 && e.pointerType === 'mouse') return;
+                    startCatLongPress(c.id, e.clientX, e.clientY);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!catPressStartRef.current) return;
+                    if (
+                      Math.hypot(
+                        e.clientX - catPressStartRef.current.x,
+                        e.clientY - catPressStartRef.current.y
+                      ) > 8
+                    ) {
+                      clearCatPressTimer();
+                    }
+                  }}
+                  onPointerUp={clearCatPressTimer}
+                  onPointerCancel={clearCatPressTimer}
+                  onPointerLeave={clearCatPressTimer}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    clearCatPressTimer();
+                    openManageCategory(c.id);
+                  }}
+                  onClick={() => {
+                    if (catLongPressedRef.current === c.id) {
+                      catLongPressedRef.current = null;
+                      return;
+                    }
+                    manualCategoryRef.current = true;
+                    setAutoDetectedCat(false);
+                    setCategory(c.id);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all select-none cursor-pointer border leading-snug ${
+                    isManaging
+                      ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500 ring-2 ring-amber-500/35'
+                      : active
+                        ? type === 'income'
+                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                          : 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                        : 'app-subsurface border-transparent hover:border-indigo-400/40'
+                  }`}
+                >
+                  {displayLabel}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-muted">
+            <span>
+              {pickLang(
+                lang,
+                'Long-press any category to edit or delete',
+                'Удерживайте любую категорию для редактирования или удаления',
+                'Утримуйте будь-яку категорію для редагування або видалення'
+              )}
+            </span>
+            {hiddenCountForType > 0 && onRestoreHiddenCategories && (
               <button
                 type="button"
-                data-testid="tx-delete-custom-cat-btn"
-                onClick={() => {
-                  onDeleteCustomCategory(category, type);
-                  setCategory(type === 'income' ? INCOME_CATEGORIES[0].id : EXPENSE_CATEGORIES[0].id);
-                }}
-                aria-label={pickLang(lang, 'Remove custom category', 'Удалить свою категорию', 'Видалити свою категорію')}
-                title={pickLang(lang, 'Remove custom category', 'Удалить свою категорию', 'Видалити свою категорію')}
-                className="w-9 h-9 rounded-xl bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 hover:bg-rose-500/22 cursor-pointer"
+                data-testid="tx-restore-hidden-cats"
+                onClick={() => onRestoreHiddenCategories(type)}
+                className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-black hover:underline shrink-0 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3 h-3" />
+                <span>
+                  {pickLang(
+                    lang,
+                    `Restore (${hiddenCountForType})`,
+                    `Вернуть (${hiddenCountForType})`,
+                    `Повернути (${hiddenCountForType})`
+                  )}
+                </span>
               </button>
             )}
           </div>
+
+          {/* Inline Edit / Delete Panel for ANY Category (Built-in or Custom) */}
+          {managingCatId && onEditCategory && (
+            <div
+              data-testid="tx-cat-manage-panel"
+              className="app-subsurface rounded-2xl p-2.5 space-y-2 border-2 border-amber-500/45"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black">
+                  {pickLang(lang, 'Edit category', 'Редактировать категорию', 'Редагувати категорію')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setManagingCatId(null)}
+                  aria-label={pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
+                  className="text-muted hover:opacity-80 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  data-testid="tx-cat-edit-emoji"
+                  aria-label={pickLang(lang, 'Emoji', 'Смайлик', 'Смайлик')}
+                  value={editCatEmoji}
+                  onChange={(e) => setEditCatEmoji(e.target.value.slice(0, 8))}
+                  className="app-input w-12 px-1.5 py-1.5 text-center text-base font-bold shrink-0"
+                />
+                <input
+                  type="text"
+                  data-testid="tx-cat-edit-name"
+                  value={editCatName}
+                  onChange={(e) => setEditCatName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSaveCategoryEdit();
+                    }
+                  }}
+                  placeholder={pickLang(lang, 'Category name', 'Название категории', 'Назва категорії')}
+                  className="app-input flex-1 min-w-0 px-2.5 py-1.5 text-xs font-bold"
+                />
+              </div>
+
+              {/* Quick Emoji Picker */}
+              <div className="grid grid-cols-8 gap-1">
+                {emojiGrid.slice(0, 16).map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => setEditCatEmoji(em)}
+                    className={`h-7 rounded-lg text-sm flex items-center justify-center transition-all cursor-pointer ${
+                      editCatEmoji === em
+                        ? 'bg-amber-500/25 ring-2 ring-amber-500 scale-105'
+                        : 'hover:bg-slate-500/10'
+                    }`}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+
+              {/* Color Swatches */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {CUSTOM_CATEGORY_PALETTE.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={hex}
+                    onClick={() => setEditCatColor(hex)}
+                    className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
+                      editCatColor === hex ? 'ring-2 ring-offset-2 ring-indigo-500 scale-110' : 'hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 pt-0.5">
+                {onDeleteCategory && (
+                  <button
+                    type="button"
+                    data-testid="tx-cat-edit-delete"
+                    onClick={handleDeleteManagedCategory}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 text-xs font-black flex items-center gap-1 hover:bg-rose-500/25 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{pickLang(lang, 'Delete', 'Удалить', 'Видалити')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="tx-cat-edit-save"
+                  onClick={handleSaveCategoryEdit}
+                  className="flex-1 py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{pickLang(lang, 'Save changes', 'Сохранить', 'Зберегти')}</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {showCustomCreator && onAddCustomCategory && (
             <div
@@ -592,4 +887,3 @@ export function TransactionModal({
     </div>
   );
 }
-

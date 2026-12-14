@@ -443,10 +443,12 @@ export function MonobankCardSection({
     )[0];
 
     const targetCardLabel = formatMonobankAccountLabel(targetAccount, lang);
+    const freshBeforeSync = loadMonobankConfig() || config;
+    const effectiveSyncDays = freshBeforeSync.syncDays || config.syncDays || 7;
     setSyncing(true);
     setSyncingCardLabel(targetCardLabel);
     try {
-      const items = await fetchMonobankStatement(activeToken, targetAccount.id, config.syncDays);
+      const items = await fetchMonobankStatement(activeToken, targetAccount.id, effectiveSyncDays);
       const nowMs = Date.now();
       const txs = await convertMonobankStatementWithLocalization(
         items,

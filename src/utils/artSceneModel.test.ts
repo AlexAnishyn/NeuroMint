@@ -236,8 +236,8 @@ test('all 45 plates keep Balance centered-high, Income left, Expense right, zero
       assert.ok(salarySpot.formattedAmount.startsWith('+'));
       const [sr, sg, sb] = hexToRgb(salarySpot.inkColor);
       assert.ok(
-        sr >= 240 && sg >= 200 && sb <= 130 && sr - ir >= 160,
-        `Salary ink (${salarySpot.inkColor}) must be a luminous warm gold clearly distinct from green Income (${inc.inkColor})`
+        sr <= 110 && sg >= 210 && sb >= 195 && sb - ib >= 70,
+        `Salary ink (${salarySpot.inkColor}) must be a luminous turquoise-aqua income hue clearly distinct from emerald Income (${inc.inkColor}) and never yellow`
       );
 
       for (let i = 0; i < m.hotspots.length; i += 1) {

@@ -1,15 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Download,
   ExternalLink,
   FileSpreadsheet,
   Fingerprint,
   FolderLock,
+  FolderOpen,
   KeyRound,
+  Landmark,
   Lock,
   LogOut,
-  RotateCcw,
   Save,
   ShieldCheck,
   Sparkles,
@@ -84,7 +86,7 @@ export interface SettingsModalProps {
   autoBackupMeta: AutoBackupMeta | null;
   onToggleAutoBackup: (enabled: boolean) => void;
   onRunAutoBackupNow: () => void;
-  onRestoreAutoBackup: () => void;
+  onOpenAutoBackupFolder: () => void;
   onToast: (msg: string) => void;
   onClose: () => void;
 }
@@ -165,7 +167,7 @@ export const SettingsModal = React.memo(function SettingsModal({
   autoBackupMeta,
   onToggleAutoBackup,
   onRunAutoBackupNow,
-  onRestoreAutoBackup,
+  onOpenAutoBackupFolder,
   onToast,
   onClose,
 }: SettingsModalProps) {
@@ -187,6 +189,23 @@ export const SettingsModal = React.memo(function SettingsModal({
   const [touchEnrollState, setTouchEnrollState] = useState<'idle' | 'scanning' | 'done'>('idle');
   const touchEnrollTimerRef = useRef<number | null>(null);
   const googleCardRef = useRef<HTMLDivElement | null>(null);
+
+  // Collapsible accordion groups below Styles (collapsed by default for clean scannability)
+  const [openAcc, setOpenAcc] = useState<{
+    security: boolean;
+    monobank: boolean;
+    data: boolean;
+    templates: boolean;
+  }>({
+    security: false,
+    monobank: false,
+    data: false,
+    templates: false,
+  });
+
+  const toggleAcc = (key: 'security' | 'monobank' | 'data' | 'templates') => {
+    setOpenAcc((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   useEffect(() => {
     return () => {
@@ -215,10 +234,19 @@ export const SettingsModal = React.memo(function SettingsModal({
   }, [open]);
 
   useEffect(() => {
-    if ((createdGoogleSheet || googleSheetsBusy) && googleCardRef.current) {
-      googleCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (createdGoogleSheet || googleSheetsBusy) {
+      setOpenAcc((prev) => (prev.templates ? prev : { ...prev, templates: true }));
+      if (googleCardRef.current) {
+        googleCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
     }
   }, [createdGoogleSheet, googleSheetsBusy]);
+
+  useEffect(() => {
+    if (pendingImport) {
+      setOpenAcc((prev) => (prev.data ? prev : { ...prev, data: true }));
+    }
+  }, [pendingImport]);
 
   const handleConfirmTouchEnroll = () => {
     if (touchEnrollState !== 'idle') return;
@@ -368,8 +396,8 @@ export const SettingsModal = React.memo(function SettingsModal({
     >
       <div className="app-surface w-full max-w-md max-h-[92svh] overflow-y-auto overscroll-contain [contain:layout_paint] p-4 pb-28 space-y-3.5">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-black text-base truncate">⚙️ {dict.settings}</h2>
+        <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-500/15">
+          <h2 className="font-black text-lg tracking-tight truncate">⚙️ {dict.settings}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -380,11 +408,15 @@ export const SettingsModal = React.memo(function SettingsModal({
           </button>
         </div>
 
-        {/* Country & Language */}
-        <div className="space-y-2.5">
+        {/* Region & Language */}
+        <div className="space-y-2.5 pt-1">
+          <h3 className="text-sm font-black tracking-tight flex items-center gap-1.5">
+            <span>🌍</span>
+            <span>{pickLang(lang, 'Region & Language', 'Регион и язык', 'Регіон і мова')}</span>
+          </h3>
           <div>
-            <label className="block text-[11px] font-extrabold text-muted mb-1">
-              🌍 {pickLang(lang, 'Country', 'Страна', 'Країна')}
+            <label className="block text-xs font-extrabold text-muted mb-1">
+              {pickLang(lang, 'Country', 'Страна', 'Країна')}
             </label>
             <select
               data-testid="settings-country-select"
@@ -401,8 +433,8 @@ export const SettingsModal = React.memo(function SettingsModal({
           </div>
 
           <div>
-            <label className="block text-[11px] font-extrabold text-muted mb-1">
-              🗣️ {pickLang(lang, 'Language', 'Язык', 'Мова')}
+            <label className="block text-xs font-extrabold text-muted mb-1">
+              {pickLang(lang, 'Language', 'Язык', 'Мова')}
             </label>
             {allowedLangs.length === 1 ? (
               <div
@@ -447,8 +479,8 @@ export const SettingsModal = React.memo(function SettingsModal({
         </div>
 
         {/* Default currency */}
-        <div>
-          <label className="block text-[11px] font-extrabold text-muted mb-1.5">{dict.defCurr}</label>
+        <div className="pt-2 border-t border-slate-500/15 space-y-2">
+          <h3 className="text-sm font-black tracking-tight">{dict.defCurr}</h3>
           <div className="grid grid-cols-4 gap-1.5">
             {availableCurrencies.map((c) => (
               <button
@@ -468,9 +500,9 @@ export const SettingsModal = React.memo(function SettingsModal({
         </div>
 
         {/* UI Scale (85% – 125%) with one-tap 100% reset */}
-        <div className="app-subsurface p-3 space-y-2">
-          <div className="flex items-center justify-between text-xs font-extrabold">
-            <span>{dict.scale}</span>
+        <div className="pt-2 border-t border-slate-500/15 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-black tracking-tight">{dict.scale}</h3>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -488,27 +520,29 @@ export const SettingsModal = React.memo(function SettingsModal({
               </span>
             </div>
           </div>
-          <input
-            type="range"
-            min={85}
-            max={125}
-            step={5}
-            value={uiScale}
-            onChange={(e) => onChangeUiScale(Number(e.target.value))}
-            aria-label={dict.scale}
-            className="w-full accent-indigo-600 cursor-pointer"
-          />
-          <div className="flex justify-between text-[10px] font-bold text-muted">
-            <span>85%</span>
-            <span>100%</span>
-            <span>115%</span>
-            <span>125%</span>
+          <div className="app-subsurface p-3 space-y-1.5">
+            <input
+              type="range"
+              min={85}
+              max={125}
+              step={5}
+              value={uiScale}
+              onChange={(e) => onChangeUiScale(Number(e.target.value))}
+              aria-label={dict.scale}
+              className="w-full accent-indigo-600 cursor-pointer"
+            />
+            <div className="flex justify-between text-[10px] font-bold text-muted">
+              <span>85%</span>
+              <span>100%</span>
+              <span>115%</span>
+              <span>125%</span>
+            </div>
           </div>
         </div>
 
         {/* UI Style Grid */}
-        <div>
-          <div className="text-[11px] font-extrabold text-muted mb-1.5">🎨 {dict.styleTitle}</div>
+        <div className="pt-2 border-t border-slate-500/15 space-y-2">
+          <h3 className="text-sm font-black tracking-tight">🎨 {dict.styleTitle}</h3>
           <div className="grid grid-cols-2 gap-2.5">
             {styles.map((st) => {
               const art = STYLE_ART[st.id];
@@ -552,19 +586,46 @@ export const SettingsModal = React.memo(function SettingsModal({
           </div>
         </div>
 
-        {/* Security & App Lock — 2 Mutually Exclusive Modes: (1) 2-Step PIN Code OR (2) Fingerprint Switch */}
-        <div className="space-y-2 pt-1" data-testid="settings-security-section">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="text-[11px] font-extrabold text-muted flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-teal-500 shrink-0" />
-              <span>{pickLang(lang, 'Security', 'Безопасность', 'Безпека')}</span>
-            </div>
-            <span className="text-[10px] font-bold text-muted">
-              {pickLang(lang, 'Choose one option', 'Выберите 1 вариант', 'Оберіть 1 варіант')}
-            </span>
-          </div>
+        {/* COLLAPSIBLE ACCORDION PACKAGES BELOW STYLES */}
+        <div className="pt-2 border-t border-slate-500/15 space-y-2.5">
+          {/* 1. Security & App Lock Accordion */}
+          <div
+            data-testid="settings-security-section"
+            className="app-subsurface rounded-[var(--radius-sub)] border border-slate-500/18 overflow-hidden"
+          >
+            <button
+              type="button"
+              data-testid="settings-acc-security"
+              aria-expanded={openAcc.security}
+              onClick={() => toggleAcc('security')}
+              className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-left cursor-pointer hover:opacity-95"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-black tracking-tight leading-snug">
+                    {pickLang(lang, 'Security', 'Безопасность', 'Безпека')}
+                  </div>
+                  <div className="text-[11px] font-bold text-muted leading-tight">
+                    {securityConfig.lockMode === 'pin'
+                      ? pickLang(lang, 'PIN active', 'PIN-код включён', 'PIN-код увімкнено')
+                      : securityConfig.lockMode === 'biometric'
+                        ? pickLang(lang, 'Fingerprint active', 'Отпечаток включён', 'Відбиток увімкнено')
+                        : pickLang(lang, 'PIN code or fingerprint', 'PIN-код или отпечаток', 'PIN-код або відбиток')}
+                  </div>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4.5 h-4.5 text-muted shrink-0 transition-transform duration-200 ${
+                  openAcc.security ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
 
-          <div className="space-y-2">
+            {openAcc.security && (
+              <div className="px-3 pb-3 pt-1 space-y-2 border-t border-slate-500/12">
             {/* Option 1: 4-Digit PIN Code (opens 2-step themed popup modal) */}
             <div
               data-testid="settings-security-pin-card"
@@ -757,23 +818,88 @@ export const SettingsModal = React.memo(function SettingsModal({
                 </button>
               </div>
             )}
+              </div>
+            )}
           </div>
-        </div>
 
-        {/* Monobank API Card Sync */}
-        <MonobankCardSection
-          lang={lang}
-          uiStyle={uiStyle}
-          rates={rates}
-          onMergeBankTransactions={onMergeBankTransactions}
-          onToast={onToast}
-        />
+          {/* 2. Bank Auto-Sync Accordion (Monobank) */}
+          <div className="app-subsurface rounded-[var(--radius-sub)] border border-slate-500/18 overflow-hidden">
+            <button
+              type="button"
+              data-testid="settings-acc-monobank"
+              aria-expanded={openAcc.monobank}
+              onClick={() => toggleAcc('monobank')}
+              className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-left cursor-pointer hover:opacity-95"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <Landmark className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-black tracking-tight leading-snug">
+                    {pickLang(lang, 'Bank Auto-Sync', 'Синхронизация с банком', 'Синхронізація з банком')}
+                  </div>
+                  <div className="text-[11px] font-bold text-muted leading-tight">
+                    Monobank API
+                  </div>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4.5 h-4.5 text-muted shrink-0 transition-transform duration-200 ${
+                  openAcc.monobank ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
 
-        {/* Data Export / Import & Smart Excel Parser */}
-        <div className="space-y-2 pt-1" data-testid="settings-data-section">
-          <div className="text-[11px] font-extrabold text-muted">
-            💾 {pickLang(lang, 'Data & Smart Import', 'Данные и умный импорт', 'Дані та розумний імпорт')}
+            {openAcc.monobank && (
+              <div className="px-3 pb-3 pt-1 border-t border-slate-500/12">
+                <MonobankCardSection
+                  lang={lang}
+                  uiStyle={uiStyle}
+                  rates={rates}
+                  onMergeBankTransactions={onMergeBankTransactions}
+                  onToast={onToast}
+                />
+              </div>
+            )}
           </div>
+
+          {/* 3. Data, Auto-Backup & Excel Import Accordion */}
+          <div
+            data-testid="settings-data-section"
+            className="app-subsurface rounded-[var(--radius-sub)] border border-slate-500/18 overflow-hidden"
+          >
+            <button
+              type="button"
+              data-testid="settings-acc-data"
+              aria-expanded={openAcc.data}
+              onClick={() => toggleAcc('data')}
+              className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-left cursor-pointer hover:opacity-95"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <FolderLock className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-black tracking-tight leading-snug">
+                    {pickLang(lang, 'Data & Auto-Backup', 'Данные и автобэкап', 'Дані та автобекап')}
+                  </div>
+                  <div className="text-[11px] font-bold text-muted leading-tight">
+                    {autoBackupEnabled
+                      ? pickLang(lang, 'Auto-backup ON · JSON / Excel', 'Автобэкап вкл · JSON / Excel', 'Автобекап увімкн. · JSON / Excel')
+                      : pickLang(lang, 'Export, Import, Excel & Backup', 'Экспорт, импорт, Excel и бэкап', 'Експорт, імпорт, Excel та бекап')}
+                  </div>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-4.5 h-4.5 text-muted shrink-0 transition-transform duration-200 ${
+                  openAcc.data ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {openAcc.data && (
+              <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-slate-500/12">
 
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -826,103 +952,231 @@ export const SettingsModal = React.memo(function SettingsModal({
                   <div className="text-xs font-black leading-snug">
                     {pickLang(lang, 'Auto-backup', 'Автобэкап', 'Автобекап')}
                   </div>
-                  <div className="text-[10px] font-bold text-muted leading-snug break-words">
-                    {pickLang(
-                      lang,
-                      'Protected Neuromint folder (standard .json for easy transfer)',
-                      'Защищённая папка Neuromint (стандартный .json для переноса)',
-                      'Захищена папка Neuromint (стандартний .json для перенесення)'
-                    )}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={autoBackupEnabled}
-                data-testid="settings-autobackup-toggle"
-                onClick={() => onToggleAutoBackup(!autoBackupEnabled)}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                  autoBackupEnabled
-                    ? 'bg-emerald-500'
-                    : 'bg-slate-400/45 dark:bg-slate-600/70'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow transition-transform ${
-                    autoBackupEnabled ? 'translate-x-5.5' : 'translate-x-0.75'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {autoBackupMeta && (
-              <div
-                data-testid="settings-autobackup-meta"
-                className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 rounded-lg px-2.5 py-1.5 leading-snug break-all"
-              >
-                {pickLang(lang, 'Saved', 'Сохранено', 'Збережено')}:{' '}
-                {new Date(autoBackupMeta.savedAt).toLocaleString(
-                  lang === 'en' ? 'en-US' : lang === 'uk' ? 'uk-UA' : 'ru-RU',
-                  { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
-                )}{' '}
-                · {autoBackupMeta.txCount} {pickLang(lang, 'ops', 'опер.', 'опер.')} ·{' '}
-                <span className="font-mono">{autoBackupMeta.folderPath}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                data-testid="settings-autobackup-save"
-                onClick={onRunAutoBackupNow}
-                className="app-surface py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer border border-emerald-500/25"
-              >
-                <Save className="w-3 h-3 text-emerald-500 shrink-0" />
-                <span>{pickLang(lang, 'Save now', 'Сохранить сейчас', 'Зберегти зараз')}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="settings-autobackup-restore"
-                onClick={onRestoreAutoBackup}
-                className="app-surface py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer border border-indigo-500/25"
-              >
-                <RotateCcw className="w-3 h-3 text-indigo-500 shrink-0" />
-                <span>{pickLang(lang, 'Restore', 'Восстановить', 'Відновити')}</span>
-              </button>
+            <div className="text-[10px] font-bold text-muted leading-snug break-words">
+              {pickLang(
+                lang,
+                'Saved in Documents/Neuromint (standard .json for easy transfer)',
+                'Сохраняется в Документы/Neuromint (стандартный .json для переноса)',
+                'Зберігається в Документи/Neuromint (стандартний .json для перенесення)'
+              )}
             </div>
           </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={autoBackupEnabled}
+          data-testid="settings-autobackup-toggle"
+          onClick={() => onToggleAutoBackup(!autoBackupEnabled)}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+            autoBackupEnabled
+              ? 'bg-emerald-500'
+              : 'bg-slate-400/45 dark:bg-slate-600/70'
+          }`}
+        >
+          <span
+            className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow transition-transform ${
+              autoBackupEnabled ? 'translate-x-5.5' : 'translate-x-0.75'
+            }`}
+          />
+        </button>
+      </div>
 
-          {/* Dedicated Styled Frame for Import Templates (clearly separated from Export / Import / Upload) */}
-          <div
-            data-testid="settings-templates-frame"
-            className="mt-2.5 rounded-[var(--radius-sub)] p-3 space-y-2.5 border-2 border-indigo-500/30 bg-indigo-500/[0.045] dark:bg-indigo-400/[0.06] shadow-sm"
+      {autoBackupMeta && (
+        <div
+          data-testid="settings-autobackup-meta"
+          className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 rounded-lg px-2.5 py-1.5 leading-snug break-all"
+        >
+          {pickLang(lang, 'Saved', 'Сохранено', 'Збережено')}:{' '}
+          {new Date(autoBackupMeta.savedAt).toLocaleString(
+            lang === 'en' ? 'en-US' : lang === 'uk' ? 'uk-UA' : 'ru-RU',
+            { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
+          )}{' '}
+          · {autoBackupMeta.txCount} {pickLang(lang, 'ops', 'опер.', 'опер.')} ·{' '}
+          <span className="font-mono">{autoBackupMeta.folderPath}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          data-testid="settings-autobackup-save"
+          onClick={onRunAutoBackupNow}
+          className="app-surface py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer border border-emerald-500/25"
+        >
+          <Save className="w-3 h-3 text-emerald-500 shrink-0" />
+          <span>{pickLang(lang, 'Save now', 'Сохранить сейчас', 'Зберегти зараз')}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="settings-autobackup-open-folder"
+          onClick={onOpenAutoBackupFolder}
+          className="app-surface py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer border border-indigo-500/25"
+        >
+          <FolderOpen className="w-3 h-3 text-indigo-500 shrink-0" />
+          <span>{pickLang(lang, 'Open folder', 'Открыть папку', 'Відкрити папку')}</span>
+        </button>
+      </div>
+    </div>
+
+    {/* Smart Excel Preview Confirmation Card */}
+    {pendingImport && previewStats && (
+      <div
+        data-testid="smart-import-preview"
+        className="app-surface p-3 space-y-2.5 border border-teal-500/35 rounded-2xl"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Sparkles className="w-4 h-4 text-teal-500 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-black truncate">{pendingImport.sourceName}</div>
+              <div className="text-[10px] font-bold text-muted">
+                {layoutLabel(pendingImport.result.detectedLayout, lang)} ·{' '}
+                {pendingImport.result.transactions.length}{' '}
+                {pickLang(lang, 'rows', 'опер.', 'опер.')}
+                {previewStats.minDate
+                  ? ` · ${previewStats.minDate.slice(8, 10)}.${previewStats.minDate.slice(5, 7)}–${previewStats.maxDate.slice(8, 10)}.${previewStats.maxDate.slice(5, 7)}`
+                  : ''}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPendingImport(null)}
+            className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:opacity-80"
+            aria-label={pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
           >
-            <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-indigo-500/18">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5 text-[11px] font-extrabold tabular-nums">
+          <div className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            ↑ +{formatMoney(previewStats.incUAH, lang, defaultCurrency, rates, false)}
+          </div>
+          <div className="px-2 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
+            ↓ −{formatMoney(previewStats.expUAH, lang, defaultCurrency, rates, false)}
+          </div>
+        </div>
+
+        <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
+          {pendingImport.result.transactions.slice(0, 5).map((tx) => (
+            <div
+              key={tx.id}
+              className="flex items-center justify-between gap-2 text-[10px] py-1 border-b border-slate-500/10 last:border-b-0"
+            >
+              <div className="min-w-0 flex-1">
+                <span className="font-mono text-muted mr-1.5">{tx.date}</span>
+                <span className="font-extrabold truncate">{tx.title}</span>
+                <span className="text-muted ml-1">({getCategoryDisplayName(tx.category, lang)})</span>
+              </div>
+              <span
+                className={`font-black tabular-nums shrink-0 ${
+                  tx.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {tx.type === 'income' ? '+' : '−'}
+                {tx.amount} {tx.currency}
+              </span>
+            </div>
+          ))}
+          {pendingImport.result.transactions.length > 5 && (
+            <div className="text-[10px] font-bold text-muted text-center pt-0.5">
+              +{pendingImport.result.transactions.length - 5}{' '}
+              {pickLang(lang, 'more items', 'ещё записей', 'ще записів')}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 pt-0.5">
+          <button
+            type="button"
+            onClick={() => setPendingImport(null)}
+            className="px-3 py-2 rounded-xl text-xs font-extrabold app-subsurface text-muted"
+          >
+            {pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
+          </button>
+          <button
+            type="button"
+            data-testid="smart-import-confirm"
+            onClick={handleConfirmSmartImport}
+            className="flex-1 py-2 px-3 rounded-xl text-xs font-black text-white bg-teal-600 hover:bg-teal-700 shadow-sm"
+          >
+            {pickLang(
+              lang,
+              `Import ${pendingImport.result.transactions.length} items`,
+              `Импортировать (${pendingImport.result.transactions.length})`,
+              `Імпортувати (${pendingImport.result.transactions.length})`
+            )}
+          </button>
+        </div>
+      </div>
+    )}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Spreadsheet Template Accordion (Google Sheets Direct Open + Excel Download) */}
+          <div className="app-subsurface rounded-[var(--radius-sub)] border border-indigo-500/25 overflow-hidden">
+            <button
+              type="button"
+              data-testid="settings-acc-templates"
+              aria-expanded={openAcc.templates}
+              onClick={() => toggleAcc('templates')}
+              className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-left cursor-pointer hover:opacity-95"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-black leading-snug break-words">
-                    {pickLang(
-                      lang,
-                      'Import template',
-                      'Образец таблицы для заполнения',
-                      'Зразок таблиці для заповнення'
-                    )}
+                  <div className="text-sm font-black tracking-tight leading-snug">
+                    {pickLang(lang, 'Table Template', 'Образец таблицы', 'Зразок таблиці')}
                   </div>
-                  <div className="text-[10px] font-bold text-muted leading-snug break-words">
-                    {pickLang(
-                      lang,
-                      'Open directly in Google Sheets or download as Excel (.xlsx)',
-                      'Откройте сразу в Google Таблицах или скачайте файлом Excel',
-                      'Відкрийте одразу в Google Таблицях або завантажте файлом Excel'
-                    )}
+                  <div className="text-[11px] font-bold text-muted leading-tight">
+                    {pickLang(lang, 'Google Sheets or Excel (.xlsx)', 'Google Таблицы или Excel (.xlsx)', 'Google Таблиці або Excel (.xlsx)')}
                   </div>
                 </div>
               </div>
-            </div>
+              <ChevronDown
+                className={`w-4.5 h-4.5 text-muted shrink-0 transition-transform duration-200 ${
+                  openAcc.templates ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {openAcc.templates && (
+              <div className="px-3 pb-3 pt-2 border-t border-indigo-500/15">
+                {/* Dedicated Styled Frame for Import Templates (preserved Google Sheets bridge) */}
+                <div
+                  data-testid="settings-templates-frame"
+                  className="rounded-[var(--radius-sub)] p-3 space-y-2.5 border-2 border-indigo-500/30 bg-indigo-500/[0.045] dark:bg-indigo-400/[0.06] shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-indigo-500/18">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black leading-snug break-words">
+                          {pickLang(
+                            lang,
+                            'Import template',
+                            'Образец таблицы для заполнения',
+                            'Зразок таблиці для заповнення'
+                          )}
+                        </div>
+                        <div className="text-[10px] font-bold text-muted leading-snug break-words">
+                          {pickLang(
+                            lang,
+                            'Open directly in Google Sheets or download as Excel (.xlsx)',
+                            'Откройте сразу в Google Таблицах или скачайте файлом Excel',
+                            'Відкрийте одразу в Google Таблицях або завантажте файлом Excel'
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
 
             {/* Option 1: Open template directly in Google Sheets */}
             <div className="space-y-1.5">
@@ -1090,128 +1344,37 @@ export const SettingsModal = React.memo(function SettingsModal({
                 )}
               </span>
             </button>
+                </div>
+              </div>
+            )}
           </div>
-
-          {/* Smart Excel Preview Confirmation Card */}
-          {pendingImport && previewStats && (
-            <div
-              data-testid="smart-import-preview"
-              className="app-subsurface p-3 space-y-2.5 border border-teal-500/35"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Sparkles className="w-4 h-4 text-teal-500 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-black truncate">{pendingImport.sourceName}</div>
-                    <div className="text-[10px] font-bold text-muted">
-                      {layoutLabel(pendingImport.result.detectedLayout, lang)} ·{' '}
-                      {pendingImport.result.transactions.length}{' '}
-                      {pickLang(lang, 'rows', 'опер.', 'опер.')}
-                      {previewStats.minDate
-                        ? ` · ${previewStats.minDate.slice(8, 10)}.${previewStats.minDate.slice(5, 7)}–${previewStats.maxDate.slice(8, 10)}.${previewStats.maxDate.slice(5, 7)}`
-                        : ''}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPendingImport(null)}
-                  className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:opacity-80"
-                  aria-label={pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5 text-[11px] font-extrabold tabular-nums">
-                <div className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                  ↑ +{formatMoney(previewStats.incUAH, lang, defaultCurrency, rates, false)}
-                </div>
-                <div className="px-2 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                  ↓ −{formatMoney(previewStats.expUAH, lang, defaultCurrency, rates, false)}
-                </div>
-              </div>
-
-              <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
-                {pendingImport.result.transactions.slice(0, 5).map((tx) => (
-                  <div
-                    key={tx.id}
-                    className="flex items-center justify-between gap-2 text-[10px] py-1 border-b border-slate-500/10 last:border-b-0"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <span className="font-mono text-muted mr-1.5">{tx.date}</span>
-                      <span className="font-extrabold truncate">{tx.title}</span>
-                      <span className="text-muted ml-1">({getCategoryDisplayName(tx.category, lang)})</span>
-                    </div>
-                    <span
-                      className={`font-black tabular-nums shrink-0 ${
-                        tx.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {tx.type === 'income' ? '+' : '−'}
-                      {tx.amount} {tx.currency}
-                    </span>
-                  </div>
-                ))}
-                {pendingImport.result.transactions.length > 5 && (
-                  <div className="text-[10px] font-bold text-muted text-center pt-0.5">
-                    +{pendingImport.result.transactions.length - 5}{' '}
-                    {pickLang(lang, 'more items', 'ещё записей', 'ще записів')}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setPendingImport(null)}
-                  className="px-3 py-2 rounded-xl text-xs font-extrabold app-subsurface text-muted"
-                >
-                  {pickLang(lang, 'Cancel', 'Отмена', 'Скасувати')}
-                </button>
-                <button
-                  type="button"
-                  data-testid="smart-import-confirm"
-                  onClick={handleConfirmSmartImport}
-                  className="flex-1 py-2 px-3 rounded-xl text-xs font-black text-white bg-teal-600 hover:bg-teal-700 shadow-sm"
-                >
-                  {pickLang(
-                    lang,
-                    `Import ${pendingImport.result.transactions.length} items`,
-                    `Импортировать (${pendingImport.result.transactions.length})`,
-                    `Імпортувати (${pendingImport.result.transactions.length})`
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Hidden file inputs — off-screen opacity-0 rather than display:none for best Android WebView compatibility */}
-          <input
-            ref={jsonInputRef}
-            data-testid="settings-json-file-input"
-            type="file"
-            accept=".json,application/json,text/plain"
-            className="sr-only"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) onImportJsonFile(f);
-              e.target.value = '';
-            }}
-          />
-          <input
-            ref={sheetInputRef}
-            data-testid="settings-excel-file-input"
-            type="file"
-            accept=".xlsx,.xls,.ods,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain"
-            className="sr-only"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleSheetFileSelected(f);
-              e.target.value = '';
-            }}
-          />
         </div>
+
+        {/* Hidden file inputs — always mounted outside collapsed accordions for reliable Android WebView triggers */}
+        <input
+          ref={jsonInputRef}
+          data-testid="settings-json-file-input"
+          type="file"
+          accept=".json,application/json,text/plain"
+          className="sr-only"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onImportJsonFile(f);
+            e.target.value = '';
+          }}
+        />
+        <input
+          ref={sheetInputRef}
+          data-testid="settings-excel-file-input"
+          type="file"
+          accept=".xlsx,.xls,.ods,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain"
+          className="sr-only"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void handleSheetFileSelected(f);
+            e.target.value = '';
+          }}
+        />
       </div>
 
       <PinSetupModal

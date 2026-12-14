@@ -3,7 +3,9 @@ import test from 'node:test';
 import {
   MONOBANK_RATE_LIMIT_MS,
   computeMonobankOwnBalance,
+  computeMonobankPeriodFromSec,
   convertMonobankStatementToTransactions,
+  fetchMonobankStatement,
   filterAndSortMonobankAccounts,
   formatMonobankAccountLabel,
   formatMonobankOwnBalance,
@@ -386,6 +388,54 @@ test('auto-categorizes Donate, Lent, Borrowed, and popular Ukrainian/internation
     '🏠 Жильё'
   );
 });
+
+test('computeMonobankPeriodFromSec anchors to local calendar midnight so 1-day and 3-day pulls always include yesterday morning', () => {
+  // Simulate today at 22:30 local time
+  const todayLateEvening = new Date(2026, 11, 13, 22, 30, 0).getTime();
+  const yesterdayEarlyMorningSec = Math.floor(new Date(2026, 11, 12, 0, 5, 0).getTime() / 1000);
+  const threeDaysAgoEarlyMorningSec = Math.floor(new Date(2026, 11, 10, 0, 5, 0).getTime() / 1000);
+
+  const from1Day = computeMonobankPeriodFromSec(1, todayLateEvening);
+  assert.ok(
+    from1Day <= yesterdayEarlyMorningSec,
+    `1-day window (from=${from1Day}) MUST include yesterday 00:05 (${yesterdayEarlyMorningSec})`
+  );
+
+  const from3Days = computeMonobankPeriodFromSec(3, todayLateEvening);
+  assert.ok(
+    from3Days <= threeDaysAgoEarlyMorningSec,
+    `3-day window (from=${from3Days}) MUST include 3 days ago 00:05 (${threeDaysAgoEarlyMorningSec})`
+  );
+
+  // 30-day window stays safely within Monobank's strict 31-day API limit (2,682,000s)
+  const from30Days = computeMonobankPeriodFromSec(30, todayLateEvening);
+  const nowSec = Math.floor(todayLateEvening / 1000);
+  assert.ok(nowSec - from30Days <= 2_682_000, '30-day window must never exceed Monobank 31-day max');
+});
+
+test('fetchMonobankStatement omits /{to} so Monobank returns all operations up to authoritative server time', async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = '';
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    capturedUrl = String(input);
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await fetchMonobankStatement('uX9kL2mN8pQ4rS7tV1wY5zA3bC6dE9fG2hJ4kM8n', 'acc_black', 1);
+    assert.match(
+      capturedUrl,
+      /^https:\/\/api\.monobank\.ua\/personal\/statement\/acc_black\/\d+$/,
+      `Live statement URL should omit /{to} (got ${capturedUrl})`
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 
 
 

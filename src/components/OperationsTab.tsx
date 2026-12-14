@@ -9,7 +9,7 @@ import {
 } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, OperationsFilter, Transaction, TxType } from '../types';
 import { formatDisplayNumber, formatMoney, formatOriginalTxAmount, getCurrencySymbol, txAmountInCurrency, txAmountUAH } from '../utils/currency';
-import { getCategoriesForType, type CustomCategoryDef } from '../utils/customCategories';
+import { getCategoriesForType, type CategoryCustomizationState, type CustomCategoryDef } from '../utils/customCategories';
 import { filterTransactionsBySearch } from '../utils/operationsSearch';
 
 interface SpeechRecognitionAlternativeLike {
@@ -48,6 +48,7 @@ export interface OperationsTabProps {
   defaultCurrency: CurrencyCode;
   availableCurrencies?: CurrencyCode[];
   customCategories?: CustomCategoryDef[];
+  categoryPrefs?: CategoryCustomizationState;
   rates: ExchangeRates;
   transactions: Transaction[];
   filter: OperationsFilter;
@@ -71,6 +72,7 @@ export const OperationsTab = React.memo(function OperationsTab({
   defaultCurrency,
   availableCurrencies = KNOWN_CURRENCIES,
   customCategories = [],
+  categoryPrefs,
   rates,
   transactions,
   filter,
@@ -334,8 +336,8 @@ export const OperationsTab = React.memo(function OperationsTab({
     return `${d} ${dict.monthsGen[m - 1]} ${y} · ${wd}`;
   };
 
-  const expenseCats = useMemo(() => getCategoriesForType('expense', customCategories), [customCategories]);
-  const incomeCats = useMemo(() => getCategoriesForType('income', customCategories), [customCategories]);
+  const expenseCats = useMemo(() => getCategoriesForType('expense', customCategories, categoryPrefs), [customCategories, categoryPrefs]);
+  const incomeCats = useMemo(() => getCategoriesForType('income', customCategories, categoryPrefs), [customCategories, categoryPrefs]);
 
   const selectedTxList = useMemo(
     () => transactions.filter((t) => selectedIds.has(t.id)),

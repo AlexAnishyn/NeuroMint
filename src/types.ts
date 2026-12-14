@@ -2,7 +2,7 @@ export type LangCode = 'ru' | 'en' | 'uk';
 export type CurrencyCode = 'UAH' | 'USD' | 'EUR' | 'RUB';
 export type UiStyle = 'base' | 'minimal' | 'glass' | 'neomorph' | 'organic' | 'gothic';
 export type TxType = 'income' | 'expense';
-export type ActiveTab = 'operations' | 'analytics' | 'plan' | 'pictures';
+export type ActiveTab = 'operations' | 'analytics' | 'plan' | 'pictures' | 'utilities';
 export type OperationsFilter = 'all' | 'expense' | 'income';
 export type AnalyticsMode = 'categories' | 'period';
 export type PeriodGrouping = 'day' | 'week' | 'month' | 'year';
@@ -18,6 +18,38 @@ export interface Transaction {
   category: string;
   date: string; // YYYY-MM-DD
   goalId?: string;
+}
+
+export interface UtilityRecord {
+  id: string;
+  title: string; // e.g. Свет, Газ, Вода, Домофон, Интернет, Отопление
+  amount: number;
+  currency: CurrencyCode;
+  amountUAH: number;
+  date: string; // YYYY-MM-DD
+  note?: string; // legacy optional field preserved for backward compatibility
+}
+
+export interface UtilityServiceDef {
+  id: string;
+  label: string;
+  icon: string;
+  color: string;
+}
+
+export type UtilityPayerSource = 'mine' | 'relatives';
+export type UtilityPayerFilter = 'all' | 'mine' | 'relatives';
+
+export interface CombinedUtilityEntry {
+  id: string;
+  title: string;
+  amount: number;
+  currency: CurrencyCode;
+  amountUAH: number;
+  date: string;
+  source: UtilityPayerSource;
+  linkedTxId?: string;
+  utilityRecordId?: string;
 }
 
 export interface CategoryLimit {

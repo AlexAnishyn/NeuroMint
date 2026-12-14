@@ -3,6 +3,7 @@ import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, Hash, Maximize2 } fro
 import {
   extractCategoryEmojiAndText,
   I18N,
+  UTILITIES_CATEGORY_ID,
   pickLang,
 } from '../data/constants';
 import type {
@@ -17,6 +18,8 @@ import type {
   Transaction,
   TxType,
   UiStyle,
+  UtilityPayerFilter,
+  UtilityRecord,
 } from '../types';
 import {
   buildDrilldownData,
@@ -25,7 +28,12 @@ import {
   MAX_VISIBLE_DRILL_SERIES,
 } from '../utils/analyticsMath';
 import { formatCompactChartNumber, formatMoney, fromUAH, txAmountUAH } from '../utils/currency';
-import { getCategoryColor, type CustomCategoryDef } from '../utils/customCategories';
+import { getCategoryColor, type CategoryCustomizationState, type CustomCategoryDef } from '../utils/customCategories';
+import {
+  isUtilityCategory,
+  toSyntheticUtilityTransactions,
+  utilityAmountUAH,
+} from '../utils/utilities';
 
 export interface AnalyticsTabProps {
   lang: LangCode;
@@ -34,6 +42,8 @@ export interface AnalyticsTabProps {
   rates: ExchangeRates;
   allTransactions: Transaction[];
   periodTransactions: Transaction[];
+  allUtilities?: UtilityRecord[];
+  periodUtilities?: UtilityRecord[];
   periodLabel: string;
   activeYear: number;
   activeMonth: number;
@@ -41,10 +51,18 @@ export interface AnalyticsTabProps {
   activeRangeEnd: string | null;
   isAllTime: boolean;
   customCategories?: CustomCategoryDef[];
+  categoryPrefs?: CategoryCustomizationState;
   onOpenCalendar: () => void;
   onOpenFullscreen: (payload: FullscreenChartPayload) => void;
   showChartNumbers: boolean;
   onToggleChartNumbers: () => void;
+  initialDrillRequest?: {
+    category: string;
+    type: TxType;
+    payerFilter?: UtilityPayerFilter;
+    nonce: number;
+  } | null;
+  onConsumeDrillRequest?: () => void;
 }
 
 interface DrillVisualTheme {
@@ -158,6 +176,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   rates,
   allTransactions,
   periodTransactions,
+  allUtilities = [],
+  periodUtilities = [],
   periodLabel,
   activeYear,
   activeMonth,
@@ -165,10 +185,13 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   activeRangeEnd,
   isAllTime,
   customCategories = [],
+  categoryPrefs,
   onOpenCalendar,
   onOpenFullscreen,
   showChartNumbers,
   onToggleChartNumbers,
+  initialDrillRequest = null,
+  onConsumeDrillRequest,
 }: AnalyticsTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [txType, setTxType] = useState<TxType>('expense');
@@ -176,12 +199,74 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   const [grouping, setGrouping] = useState<PeriodGrouping>('day');
   const [chartStyle, setChartStyle] = useState<ChartStyle>('bars');
   const [drill, setDrill] = useState<AnalyticsDrillState | null>(null);
+  const [includeRelatives, setIncludeRelatives] = useState<boolean>(true);
+  const [drillPayerFilter, setDrillPayerFilter] = useState<UtilityPayerFilter>('all');
+  const pendingPayerFilterRef = React.useRef<UtilityPayerFilter | null>(null);
   const [moreDropdownOpen, setMoreDropdownOpen] = useState(false);
   const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 1, ease: 1 });
 
+  // Handle 1-tap jump from Utilities tab ("📊 Графики →") straight into 💡 Коммуналка drilldown
+  useEffect(() => {
+    if (!initialDrillRequest) return;
+    setTxType(initialDrillRequest.type);
+    setMode('categories');
+    setIncludeRelatives(true);
+    pendingPayerFilterRef.current = initialDrillRequest.payerFilter ?? 'all';
+    setDrill({
+      category: initialDrillRequest.category,
+      type: initialDrillRequest.type,
+      focus: null,
+    });
+    onConsumeDrillRequest?.();
+  }, [initialDrillRequest?.nonce]);
+
+  const hasAnyRelativesUtilities = allUtilities.length > 0;
+  const combineRelativesNow = txType === 'expense' && hasAnyRelativesUtilities && includeRelatives;
+
+  const syntheticAllUtilities = useMemo(
+    () => (hasAnyRelativesUtilities ? toSyntheticUtilityTransactions(allUtilities, rates) : []),
+    [hasAnyRelativesUtilities, allUtilities, rates]
+  );
+  const syntheticPeriodUtilities = useMemo(
+    () => (periodUtilities.length > 0 ? toSyntheticUtilityTransactions(periodUtilities, rates) : []),
+    [periodUtilities, rates]
+  );
+
+  // Split totals for 💡 Коммуналка in the active period (My part vs Relatives' part)
+  const utilitiesPeriodSplit = useMemo(() => {
+    let mineUAH = 0;
+    for (let i = 0; i < periodTransactions.length; i += 1) {
+      const tx = periodTransactions[i];
+      if (tx.type === 'expense' && isUtilityCategory(tx.category)) {
+        mineUAH += txAmountUAH(tx, rates);
+      }
+    }
+    let relativesUAH = 0;
+    for (let i = 0; i < periodUtilities.length; i += 1) {
+      relativesUAH += utilityAmountUAH(periodUtilities[i], rates);
+    }
+    return {
+      mineUAH,
+      relativesUAH,
+      totalUAH: mineUAH + relativesUAH,
+    };
+  }, [periodTransactions, periodUtilities, rates]);
+
+  const effectiveAllTx = useMemo(
+    () => (combineRelativesNow ? [...allTransactions, ...syntheticAllUtilities] : allTransactions),
+    [combineRelativesNow, allTransactions, syntheticAllUtilities]
+  );
+  const effectivePeriodTx = useMemo(
+    () =>
+      combineRelativesNow
+        ? [...periodTransactions, ...syntheticPeriodUtilities]
+        : periodTransactions,
+    [combineRelativesNow, periodTransactions, syntheticPeriodUtilities]
+  );
+
   const typePeriodTx = useMemo(
-    () => periodTransactions.filter((tx) => tx.type === txType),
-    [periodTransactions, txType]
+    () => effectivePeriodTx.filter((tx) => tx.type === txType),
+    [effectivePeriodTx, txType]
   );
 
   // Auto-switch grouping from "day" to "month" when All Time spans many days to prevent massive SVG lag
@@ -192,22 +277,30 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     }
   }, [isAllTime, grouping, typePeriodTx.length]);
 
-  // Close overflow dropdown whenever drilldown target changes
+  // Reset drill-specific sub-controls whenever drill target changes
   useEffect(() => {
     setMoreDropdownOpen(false);
-  }, [drill?.category, drill?.type, periodLabel]);
+    if (pendingPayerFilterRef.current) {
+      setDrillPayerFilter(pendingPayerFilterRef.current);
+      pendingPayerFilterRef.current = null;
+    } else {
+      setDrillPayerFilter(includeRelatives ? 'all' : 'mine');
+    }
+  }, [drill?.category, drill?.type, periodLabel, includeRelatives]);
 
   const totalTypeUAH = useMemo(
     () => typePeriodTx.reduce((acc, tx) => acc + txAmountUAH(tx, rates), 0),
     [typePeriodTx, rates]
   );
 
-  // Category breakdown (O(N) single pass — zero redundant subsInCategory scans!)
+  // Category breakdown (O(N) single pass — merges My + Relatives into 💡 Коммуналка when Full Picture is on!)
   const categoryRows = useMemo(() => {
     const map = new Map<string, number>();
     for (let i = 0; i < typePeriodTx.length; i += 1) {
       const tx = typePeriodTx[i];
-      map.set(tx.category, (map.get(tx.category) || 0) + txAmountUAH(tx, rates));
+      const catKey =
+        txType === 'expense' && isUtilityCategory(tx.category) ? UTILITIES_CATEGORY_ID : tx.category;
+      map.set(catKey, (map.get(catKey) || 0) + txAmountUAH(tx, rates));
     }
     return [...map.entries()]
       .sort((a, b) => b[1] - a[1])
@@ -217,13 +310,14 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
           catId,
           emoji,
           label,
-          color: getCategoryColor(catId, txType, customCategories),
+          color: getCategoryColor(catId, txType, customCategories, categoryPrefs),
           amountUAH,
           pct: totalTypeUAH > 0 ? (amountUAH / totalTypeUAH) * 100 : 0,
           canDrill: amountUAH > 0,
+          isUtilitiesCat: txType === 'expense' && isUtilityCategory(catId),
         };
       });
-  }, [typePeriodTx, txType, rates, lang, totalTypeUAH, customCategories]);
+  }, [typePeriodTx, txType, rates, lang, totalTypeUAH, customCategories, categoryPrefs]);
 
   // All-incomes breakdown availability strictly for the selected calendar period
   const canDrillAllIncomes = useMemo(() => {
@@ -264,12 +358,56 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     return () => cancelAnimationFrame(rafId);
   }, [txType, mode, grouping, chartStyle, drill?.category, drill?.type, drill?.focus, periodLabel, isAllTime, typePeriodTx.length, periodBuckets.length]);
 
-  // Drilldown series (Stage 6)
+  // Drilldown series (Stage 6 + hybrid Utilities All / Mine / Relatives switcher!)
+  const isUtilitiesDrill = Boolean(
+    drill && drill.type === 'expense' && drill.category && isUtilityCategory(drill.category)
+  );
+
+  const drillSourceAllTx = useMemo(() => {
+    if (!isUtilitiesDrill) return effectiveAllTx;
+    const normalizedMine = allTransactions.map((tx) =>
+      tx.type === 'expense' && isUtilityCategory(tx.category)
+        ? { ...tx, category: UTILITIES_CATEGORY_ID }
+        : tx
+    );
+    if (drillPayerFilter === 'mine') return normalizedMine;
+    if (drillPayerFilter === 'relatives') {
+      return [
+        ...normalizedMine.filter((tx) => !(tx.type === 'expense' && tx.category === UTILITIES_CATEGORY_ID)),
+        ...syntheticAllUtilities,
+      ];
+    }
+    return [...normalizedMine, ...syntheticAllUtilities];
+  }, [isUtilitiesDrill, effectiveAllTx, allTransactions, syntheticAllUtilities, drillPayerFilter]);
+
+  const drillSourcePeriodTx = useMemo(() => {
+    if (!isUtilitiesDrill) return effectivePeriodTx;
+    const normalizedMine = periodTransactions.map((tx) =>
+      tx.type === 'expense' && isUtilityCategory(tx.category)
+        ? { ...tx, category: UTILITIES_CATEGORY_ID }
+        : tx
+    );
+    if (drillPayerFilter === 'mine') return normalizedMine;
+    if (drillPayerFilter === 'relatives') {
+      return [
+        ...normalizedMine.filter((tx) => !(tx.type === 'expense' && tx.category === UTILITIES_CATEGORY_ID)),
+        ...syntheticPeriodUtilities,
+      ];
+    }
+    return [...normalizedMine, ...syntheticPeriodUtilities];
+  }, [
+    isUtilitiesDrill,
+    effectivePeriodTx,
+    periodTransactions,
+    syntheticPeriodUtilities,
+    drillPayerFilter,
+  ]);
+
   const drillData = useMemo(() => {
     if (!drill) return null;
     return buildDrilldownData(
-      allTransactions,
-      periodTransactions,
+      drillSourceAllTx,
+      drillSourcePeriodTx,
       drill.category,
       drill.type,
       drill.focus,
@@ -283,8 +421,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     );
   }, [
     drill,
-    allTransactions,
-    periodTransactions,
+    drillSourceAllTx,
+    drillSourcePeriodTx,
     lang,
     rates,
     activeYear,
@@ -426,6 +564,70 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
               </div>
             </div>
           </div>
+
+          {/* Utilities-specific Payer Breakdown & Switcher inside 💡 Коммуналка Drilldown */}
+          {isUtilitiesDrill && hasAnyRelativesUtilities && (
+            <div
+              data-testid="analytics-drill-util-split"
+              className="grid grid-cols-3 gap-1.5"
+              role="group"
+              aria-label={pickLang(lang, 'Utilities payer breakdown', 'Разбивка по плательщикам', 'Розбивка за платниками')}
+            >
+              <button
+                type="button"
+                data-testid="analytics-drill-payer-all"
+                onClick={() => setDrillPayerFilter('all')}
+                className={`rounded-xl px-2 py-1.5 text-left border transition-all cursor-pointer ${
+                  drillPayerFilter === 'all'
+                    ? 'bg-cyan-600 text-white border-cyan-500 shadow-xs'
+                    : 'app-subsurface border-transparent hover:border-cyan-500/40'
+                }`}
+              >
+                <div className="text-[10px] font-extrabold opacity-80 truncate">
+                  {pickLang(lang, 'Total', 'Всего', 'Разом')}
+                </div>
+                <div className="text-xs font-black tabular-nums truncate">
+                  {formatMoney(utilitiesPeriodSplit.totalUAH, lang, displayCurrency, rates, false)}
+                </div>
+              </button>
+              <button
+                type="button"
+                data-testid="analytics-drill-payer-mine"
+                onClick={() => setDrillPayerFilter(drillPayerFilter === 'mine' ? 'all' : 'mine')}
+                className={`rounded-xl px-2 py-1.5 text-left border transition-all cursor-pointer ${
+                  drillPayerFilter === 'mine'
+                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                    : 'app-subsurface border-transparent hover:border-emerald-500/40'
+                }`}
+              >
+                <div className="text-[10px] font-extrabold opacity-85 truncate">
+                  👤 {pickLang(lang, 'Mine', 'Мои', 'Мої')}
+                </div>
+                <div className="text-xs font-black tabular-nums truncate">
+                  {formatMoney(utilitiesPeriodSplit.mineUAH, lang, displayCurrency, rates, false)}
+                </div>
+              </button>
+              <button
+                type="button"
+                data-testid="analytics-drill-payer-relatives"
+                onClick={() =>
+                  setDrillPayerFilter(drillPayerFilter === 'relatives' ? 'all' : 'relatives')
+                }
+                className={`rounded-xl px-2 py-1.5 text-left border transition-all cursor-pointer ${
+                  drillPayerFilter === 'relatives'
+                    ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-xs'
+                    : 'app-subsurface border-transparent hover:border-amber-500/40'
+                }`}
+              >
+                <div className="text-[10px] font-extrabold opacity-85 truncate">
+                  👨‍👩‍👧 {pickLang(lang, 'Relatives', 'Родств.', 'Родичі')}
+                </div>
+                <div className="text-xs font-black tabular-nums truncate">
+                  {formatMoney(utilitiesPeriodSplit.relativesUAH, lang, displayCurrency, rates, false)}
+                </div>
+              </button>
+            </div>
+          )}
 
           {/* Upgraded Colorful Style-Adaptive Multi-Line SVG Chart (tap to open Fullscreen!) */}
           {(() => {
@@ -920,11 +1122,44 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
           </div>
         </div>
 
+        {/* Full Picture vs Mine Only scope toggle (shown for Expenses when relatives' utilities exist) */}
+        {txType === 'expense' && hasAnyRelativesUtilities && (
+          <div
+            data-testid="analytics-utilities-scope-toggle"
+            className="grid grid-cols-2 gap-1 p-1 app-subsurface rounded-2xl border border-cyan-500/25"
+          >
+            <button
+              type="button"
+              data-testid="analytics-scope-full"
+              onClick={() => setIncludeRelatives(true)}
+              className={`py-1.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer truncate ${
+                includeRelatives
+                  ? 'bg-cyan-600 text-white shadow-sm'
+                  : 'text-muted hover:opacity-90'
+              }`}
+            >
+              💡 {pickLang(lang, 'Full (+ relatives)', 'Полная (+ родств.)', 'Повна (+ родичі)')}
+            </button>
+            <button
+              type="button"
+              data-testid="analytics-scope-mine"
+              onClick={() => setIncludeRelatives(false)}
+              className={`py-1.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer truncate ${
+                !includeRelatives
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-muted hover:opacity-90'
+              }`}
+            >
+              👤 {pickLang(lang, 'Mine only', 'Только мои', 'Тільки мої')}
+            </button>
+          </div>
+        )}
+
         {/* Period total summary + All-Incomes "Подробнее" trigger */}
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-muted truncate">{periodLabel}</div>
-            <div className="font-black text-lg tabular-nums leading-tight">
+            <div data-testid="analytics-period-total" className="font-black text-lg tabular-nums leading-tight">
               {formatMoney(totalTypeUAH * anim.ease, lang, displayCurrency, rates, false)}
             </div>
           </div>
@@ -979,6 +1214,25 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                     }}
                   />
                 </div>
+
+                {/* Inline Mine vs Relatives breakdown on 💡 Коммуналка when relatives' data exists */}
+                {row.isUtilitiesCat &&
+                  combineRelativesNow &&
+                  (utilitiesPeriodSplit.mineUAH > 0 || utilitiesPeriodSplit.relativesUAH > 0) && (
+                    <div
+                      data-testid="analytics-cat-utilities-split"
+                      className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[11px] font-extrabold tabular-nums"
+                    >
+                      <span className="text-emerald-600 dark:text-emerald-300">
+                        👤 {pickLang(lang, 'Mine', 'Мои', 'Мої')}:{' '}
+                        {formatMoney(utilitiesPeriodSplit.mineUAH, lang, displayCurrency, rates, false)}
+                      </span>
+                      <span className="text-amber-600 dark:text-amber-300">
+                        👨‍👩‍👧 {pickLang(lang, 'Relatives', 'Родственники', 'Родичі')}:{' '}
+                        {formatMoney(utilitiesPeriodSplit.relativesUAH, lang, displayCurrency, rates, false)}
+                      </span>
+                    </div>
+                  )}
 
                 {row.canDrill && (
                   <div className="flex justify-end pt-0.5">

@@ -1,0 +1,876 @@
+import { I18N, SUB_COLORS, UTILITIES_CATEGORY_ID, pickLang } from '../data/constants';
+import type {
+  CombinedUtilityEntry,
+  CurrencyCode,
+  ExchangeRates,
+  LangCode,
+  PeriodGrouping,
+  Transaction,
+  UtilityPayerFilter,
+  UtilityRecord,
+  UtilityServiceDef,
+} from '../types';
+import {
+  groupTransactionsByPeriod,
+  monthTickLabelNominative,
+  pad2,
+  type PeriodBucket,
+} from './analyticsMath';
+import { convertCurrency, fromUAH, toUAH, txAmountUAH } from './currency';
+import { parseVoiceTransactions } from './voiceParser';
+
+export const STORAGE_KEY_UTILITIES = 'my_budget_utilities_v1';
+export const STORAGE_KEY_UTILITY_SERVICES = 'my_budget_utility_services_v1';
+
+export interface UtilityPeriodScope {
+  isAllTime: boolean;
+  activeYear: number;
+  activeMonth: number;
+  activeRangeStart: string | null;
+  activeRangeEnd: string | null;
+}
+
+export interface UtilityServiceOption {
+  key: string;
+  label: string;
+  icon: string;
+  count: number;
+  totalUAH: number;
+}
+
+export interface UtilityTrendPoint {
+  key: string;
+  label: string;
+  fullLabel: string;
+  valueUAH: number;
+  isCurrent: boolean;
+}
+
+export interface UtilityTrendResult {
+  points: UtilityTrendPoint[];
+  mode: 'month' | 'day';
+  currentTotalUAH: number;
+  prevTotalUAH: number;
+  deltaPct: number | null;
+  entryCount: number;
+}
+
+export function utilityAmountUAH(item: UtilityRecord, rates: ExchangeRates): number {
+  const amt = Number(item.amount);
+  if (Number.isFinite(amt) && amt > 0 && item.currency) {
+    return toUAH(amt, item.currency, rates);
+  }
+  return Number(item.amountUAH) || 0;
+}
+
+export function utilityAmountInCurrency(
+  item: UtilityRecord,
+  targetCurr: CurrencyCode,
+  rates: ExchangeRates
+): number {
+  const amt = Number(item.amount);
+  const srcCurr: CurrencyCode = item.currency || 'UAH';
+  if (Number.isFinite(amt) && amt > 0) {
+    if (srcCurr === targetCurr) return amt;
+    return convertCurrency(amt, srcCurr, targetCurr, rates);
+  }
+  return fromUAH(Number(item.amountUAH) || 0, targetCurr, rates);
+}
+
+export function getUtilityIcon(title: string): string {
+  const low = String(title || '').toLowerCase();
+  if (/свет|світло|електр|электр|electric|power|дтек|dtek|yasno|ясно|квт/.test(low)) return '⚡';
+  if (/газ|gas|нафтогаз|naftogaz/.test(low)) return '🔥';
+  if (/вод|water|водоканал|каналіз|канализ|куб/.test(low)) return '💧';
+  if (/отопл|опален|тепло|heat|батаре/.test(low)) return '🌡️';
+  if (/интернет|інтернет|internet|wifi|вайфай|связь|звʼязок|телеком|тв|tv/.test(low)) return '🌐';
+  if (/квартплат|осбб|осб|жэк|жек|управ|содержан|утриман|жиль|житл|аренд|оренд|rent|дом|будин/.test(low)) return '🏠';
+  if (/мусор|смітт|вивіз|вывоз|waste|trash/.test(low)) return '🗑️';
+  if (/домофон|охран|охорон|сигнал|лифт|ліфт|парк/.test(low)) return '🔑';
+  return '💡';
+}
+
+export function normalizeUtilityServiceKey(title: string): string {
+  const cleaned = String(title || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return cleaned || 'utility';
+}
+
+export function sanitizeUtilityRecord(
+  raw: unknown,
+  rates: ExchangeRates,
+  fallbackDate: string,
+  defaultCurrency: CurrencyCode = 'UAH',
+  fallbackIdx = 0
+): UtilityRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const amount = Math.round(Math.abs(Number(r.amount) || 0) * 100) / 100;
+  if (!(amount > 0)) return null;
+
+  const currRaw = String(r.currency || defaultCurrency).toUpperCase();
+  const currency: CurrencyCode =
+    currRaw === 'USD' || currRaw === 'EUR' || currRaw === 'RUB' || currRaw === 'UAH'
+      ? currRaw
+      : defaultCurrency;
+
+  const date =
+    typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date)
+      ? r.date
+      : fallbackDate;
+
+  const title =
+    typeof r.title === 'string' && r.title.trim()
+      ? r.title.trim().slice(0, 80)
+      : 'Коммуналка';
+
+  const note =
+    typeof r.note === 'string' && r.note.trim()
+      ? r.note.trim().slice(0, 140)
+      : undefined;
+
+  const id =
+    typeof r.id === 'string' && r.id.trim()
+      ? r.id.trim()
+      : `util_${Date.now()}_${fallbackIdx}_${Math.random().toString(36).slice(2, 6)}`;
+
+  const rawUah = Number(r.amountUAH);
+  const amountUAH = Number.isFinite(rawUah) && rawUah > 0 ? rawUah : toUAH(amount, currency, rates);
+
+  return {
+    id,
+    title,
+    amount,
+    currency,
+    amountUAH,
+    date,
+    note,
+  };
+}
+
+export function loadUtilities(): UtilityRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_UTILITIES);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const today = new Date();
+    const fallbackDate = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
+    const defaultRates: ExchangeRates = { USD: 41.5, EUR: 45.2, RUB: 0.47 };
+    const out: UtilityRecord[] = [];
+    for (let i = 0; i < parsed.length; i += 1) {
+      const rec = sanitizeUtilityRecord(parsed[i], defaultRates, fallbackDate, 'UAH', i);
+      if (rec) out.push(rec);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function saveUtilities(list: UtilityRecord[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY_UTILITIES, JSON.stringify(list));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function filterUtilitiesByPeriod(
+  list: UtilityRecord[],
+  scope: UtilityPeriodScope
+): UtilityRecord[] {
+  if (scope.isAllTime) return list;
+  if (scope.activeRangeStart && scope.activeRangeEnd) {
+    return list.filter(
+      (item) => item.date >= scope.activeRangeStart! && item.date <= scope.activeRangeEnd!
+    );
+  }
+  const ym = `${scope.activeYear}-${pad2(scope.activeMonth + 1)}`;
+  return list.filter((item) => item.date && item.date.startsWith(ym));
+}
+
+export function filterUtilitiesBySearch(
+  list: UtilityRecord[],
+  query: string,
+  displayCurrency: CurrencyCode,
+  rates: ExchangeRates
+): UtilityRecord[] {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    return [...list].sort(
+      (a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)
+    );
+  }
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return list
+    .filter((item) => {
+      const converted = Math.round(utilityAmountInCurrency(item, displayCurrency, rates));
+      const haystack = `${item.title} ${item.note || ''} ${item.date} ${item.amount} ${item.currency} ${converted}`.toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
+    })
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
+}
+
+export function extractUniqueUtilityServices(
+  list: UtilityRecord[],
+  rates: ExchangeRates
+): UtilityServiceOption[] {
+  const map = new Map<string, UtilityServiceOption>();
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    const key = normalizeUtilityServiceKey(item.title);
+    const uah = utilityAmountUAH(item, rates);
+    const existing = map.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.totalUAH += uah;
+    } else {
+      map.set(key, {
+        key,
+        label: item.title.trim(),
+        icon: getUtilityIcon(item.title),
+        count: 1,
+        totalUAH: uah,
+      });
+    }
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || b.totalUAH - a.totalUAH);
+}
+
+function isoRangeSpanDays(startIso: string, endIso: string): number {
+  const [sy, sm, sd] = startIso.split('-').map(Number);
+  const [ey, em, ed] = endIso.split('-').map(Number);
+  const s = new Date(sy, sm - 1, sd).getTime();
+  const e = new Date(ey, em - 1, ed).getTime();
+  return Math.max(1, Math.round((e - s) / 86400000) + 1);
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + deltaDays);
+  return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+}
+
+/**
+ * Builds the dynamic spending timeline for the Utilities hero SVG line chart:
+ * - Single month / All Time -> smooth monthly progression (last 6 months up to active month,
+ *   or full span of recorded months on All Time) so utility trends are always readable.
+ * - Custom short date range (<= 45 days) -> daily progression with previous-period delta %.
+ */
+export function buildUtilityTrendSeries(
+  allUtilities: UtilityRecord[],
+  scopedUtilities: UtilityRecord[],
+  scope: UtilityPeriodScope,
+  serviceKey: string | null,
+  lang: LangCode,
+  rates: ExchangeRates
+): UtilityTrendResult {
+  const dict = I18N[lang] || I18N.ru;
+  const matchesService = (item: UtilityRecord) =>
+    !serviceKey || normalizeUtilityServiceKey(item.title) === serviceKey;
+
+  const allFiltered = allUtilities.filter(matchesService);
+  const scopedFiltered = scopedUtilities.filter(matchesService);
+
+  let currentTotalUAH = 0;
+  for (let i = 0; i < scopedFiltered.length; i += 1) {
+    currentTotalUAH += utilityAmountUAH(scopedFiltered[i], rates);
+  }
+
+  const isCustomShortRange = Boolean(
+    !scope.isAllTime &&
+      scope.activeRangeStart &&
+      scope.activeRangeEnd &&
+      isoRangeSpanDays(scope.activeRangeStart, scope.activeRangeEnd) <= 45
+  );
+
+  if (isCustomShortRange && scope.activeRangeStart && scope.activeRangeEnd) {
+    const span = isoRangeSpanDays(scope.activeRangeStart, scope.activeRangeEnd);
+    const prevEnd = shiftIsoDate(scope.activeRangeStart, -1);
+    const prevStart = shiftIsoDate(prevEnd, -(span - 1));
+
+    let prevTotalUAH = 0;
+    for (let i = 0; i < allFiltered.length; i += 1) {
+      const item = allFiltered[i];
+      if (item.date >= prevStart && item.date <= prevEnd) {
+        prevTotalUAH += utilityAmountUAH(item, rates);
+      }
+    }
+
+    const byDay = new Map<string, number>();
+    for (let i = 0; i < scopedFiltered.length; i += 1) {
+      const item = scopedFiltered[i];
+      byDay.set(item.date, (byDay.get(item.date) || 0) + utilityAmountUAH(item, rates));
+    }
+
+    const keys = [...byDay.keys()].sort();
+    if (keys.length === 0) {
+      keys.push(scope.activeRangeStart);
+      if (scope.activeRangeEnd !== scope.activeRangeStart) keys.push(scope.activeRangeEnd);
+    }
+
+    const points: UtilityTrendPoint[] = keys.map((iso) => {
+      const [y, m, d] = iso.split('-').map(Number);
+      return {
+        key: iso,
+        label: `${pad2(d)}.${pad2(m)}`,
+        fullLabel: `${pad2(d)}.${pad2(m)}.${y}`,
+        valueUAH: byDay.get(iso) || 0,
+        isCurrent: true,
+      };
+    });
+
+    const deltaPct =
+      prevTotalUAH > 0 && scopedFiltered.length > 0
+        ? Math.round(((currentTotalUAH - prevTotalUAH) / prevTotalUAH) * 100)
+        : null;
+
+    return {
+      points,
+      mode: 'day',
+      currentTotalUAH,
+      prevTotalUAH,
+      deltaPct,
+      entryCount: scopedFiltered.length,
+    };
+  }
+
+  // Monthly progression
+  const byMonth = new Map<string, number>();
+  for (let i = 0; i < allFiltered.length; i += 1) {
+    const item = allFiltered[i];
+    if (!item.date || item.date.length < 7) continue;
+    const ym = item.date.slice(0, 7);
+    byMonth.set(ym, (byMonth.get(ym) || 0) + utilityAmountUAH(item, rates));
+  }
+
+  const activeYm = `${scope.activeYear}-${pad2(scope.activeMonth + 1)}`;
+  const prevMonthDt = new Date(scope.activeYear, scope.activeMonth - 1, 1);
+  const prevYm = `${prevMonthDt.getFullYear()}-${pad2(prevMonthDt.getMonth() + 1)}`;
+
+  let monthKeys: string[] = [];
+  if (scope.isAllTime) {
+    const recorded = [...byMonth.keys()].sort();
+    if (recorded.length >= 2) {
+      // Cap to latest 12 months if huge history so SVG stays super clean
+      monthKeys = recorded.slice(-12);
+    } else {
+      const anchor = recorded[0] ? recorded[0].split('-').map(Number) : [scope.activeYear, scope.activeMonth + 1];
+      const baseY = anchor[0] || scope.activeYear;
+      const baseM = (anchor[1] || scope.activeMonth + 1) - 1;
+      for (let offset = -5; offset <= 0; offset += 1) {
+        const dt = new Date(baseY, baseM + offset, 1);
+        monthKeys.push(`${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}`);
+      }
+    }
+  } else if (scope.activeRangeStart && scope.activeRangeEnd) {
+    const [sy, sm] = scope.activeRangeStart.split('-').map(Number);
+    const [ey, em] = scope.activeRangeEnd.split('-').map(Number);
+    const cur = new Date(sy, sm - 1, 1);
+    const end = new Date(ey, em - 1, 1);
+    let guard = 0;
+    while (cur <= end && guard < 18) {
+      monthKeys.push(`${cur.getFullYear()}-${pad2(cur.getMonth() + 1)}`);
+      cur.setMonth(cur.getMonth() + 1);
+      guard += 1;
+    }
+  } else {
+    // Single month view: show 6-month trajectory ending at the active month
+    for (let offset = -5; offset <= 0; offset += 1) {
+      const dt = new Date(scope.activeYear, scope.activeMonth + offset, 1);
+      monthKeys.push(`${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}`);
+    }
+  }
+
+  const hasMultiYear = new Set(monthKeys.map((k) => k.slice(0, 4))).size > 1;
+  const points: UtilityTrendPoint[] = monthKeys.map((ym) => {
+    const [y, m] = ym.split('-').map(Number);
+    const mIdx = Math.max(0, Math.min(11, (m || 1) - 1));
+    return {
+      key: ym,
+      label: monthTickLabelNominative(ym, lang, hasMultiYear),
+      fullLabel: `${dict.months[mIdx]} ${y}`,
+      valueUAH: byMonth.get(ym) || 0,
+      isCurrent: scope.isAllTime ? ym === monthKeys[monthKeys.length - 1] : ym === activeYm,
+    };
+  });
+
+  let prevTotalUAH = 0;
+  let deltaPct: number | null = null;
+  if (scope.isAllTime) {
+    if (points.length >= 2) {
+      const lastVal = points[points.length - 1].valueUAH;
+      const prevVal = points[points.length - 2].valueUAH;
+      prevTotalUAH = prevVal;
+      if (prevVal > 0) {
+        deltaPct = Math.round(((lastVal - prevVal) / prevVal) * 100);
+      }
+    }
+  } else if (!scope.activeRangeStart) {
+    prevTotalUAH = byMonth.get(prevYm) || 0;
+    if (prevTotalUAH > 0 && scopedFiltered.length > 0) {
+      deltaPct = Math.round(((currentTotalUAH - prevTotalUAH) / prevTotalUAH) * 100);
+    }
+  }
+
+  return {
+    points,
+    mode: 'month',
+    currentTotalUAH,
+    prevTotalUAH,
+    deltaPct,
+    entryCount: scopedFiltered.length,
+  };
+}
+
+export interface UtilityVoiceDraft {
+  title: string;
+  amount: number;
+  currency: CurrencyCode;
+  amountUAH: number;
+  date: string;
+  note?: string;
+}
+
+/**
+ * Parses natural spoken or typed utility phrases (e.g. "Свет 1250 гривен, вода 420 вчера")
+ * into category-free UtilityVoiceDraft items.
+ */
+export function parseVoiceUtilityRecords(
+  transcript: string,
+  opts: {
+    defaultCurrency: CurrencyCode;
+    activeYear: number;
+    activeMonth: number;
+    rates: ExchangeRates;
+    lang?: LangCode;
+  }
+): UtilityVoiceDraft[] {
+  const rawDrafts = parseVoiceTransactions(transcript, {
+    defaultCurrency: opts.defaultCurrency,
+    activeYear: opts.activeYear,
+    activeMonth: opts.activeMonth,
+    rates: opts.rates,
+  });
+
+  const fallbackTitle = pickLang(
+    opts.lang || 'ru',
+    'Utility payment',
+    'Коммунальный платёж',
+    'Комунальний платіж'
+  );
+
+  return rawDrafts
+    .filter((d) => Number(d.amount) > 0)
+    .map((d) => {
+      const cleanedTitle = (d.title || '').trim() || fallbackTitle;
+      return {
+        title: cleanedTitle.charAt(0).toUpperCase() + cleanedTitle.slice(1),
+        amount: Math.round(Number(d.amount) * 100) / 100,
+        currency: d.currency,
+        amountUAH: toUAH(d.amount, d.currency, opts.rates),
+        date: d.date,
+      };
+    });
+}
+
+// ============================================================================
+// Editable Utility Services Catalog (includes Домофон by default)
+// ============================================================================
+
+export const UTILITY_SERVICE_ICONS = [
+  '⚡', '🔥', '💧', '🌡️', '🌐', '🏠', '🔑', '🗑️',
+  '📺', '🛡️', '🚗', '🛗', '🧹', '📡', '☎️', '💡',
+];
+
+export const UTILITY_SERVICE_COLORS = [
+  '#f59e0b', '#f97316', '#0ea5e9', '#ef4444', '#6366f1',
+  '#14b8a6', '#8b5cf6', '#64748b', '#10b981', '#ec4899',
+];
+
+export function getDefaultUtilityServices(lang: LangCode): UtilityServiceDef[] {
+  return [
+    { id: 'svc_electricity', icon: '⚡', color: '#f59e0b', label: pickLang(lang, 'Electricity', 'Свет', 'Світло') },
+    { id: 'svc_gas', icon: '🔥', color: '#f97316', label: pickLang(lang, 'Gas', 'Газ', 'Газ') },
+    { id: 'svc_water', icon: '💧', color: '#0ea5e9', label: pickLang(lang, 'Water', 'Вода', 'Вода') },
+    { id: 'svc_heating', icon: '🌡️', color: '#ef4444', label: pickLang(lang, 'Heating', 'Отопление', 'Опалення') },
+    { id: 'svc_internet', icon: '🌐', color: '#6366f1', label: pickLang(lang, 'Internet', 'Интернет', 'Інтернет') },
+    { id: 'svc_rent_hoa', icon: '🏠', color: '#14b8a6', label: pickLang(lang, 'HOA / Rent', 'Квартплата', 'Квартплата') },
+    { id: 'svc_intercom', icon: '🔑', color: '#8b5cf6', label: pickLang(lang, 'Intercom', 'Домофон', 'Домофон') },
+    { id: 'svc_waste', icon: '🗑️', color: '#64748b', label: pickLang(lang, 'Waste', 'Вывоз мусора', 'Вивіз сміття') },
+  ];
+}
+
+export function loadUtilityServices(lang: LangCode): UtilityServiceDef[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_UTILITY_SERVICES);
+    if (!raw) return getDefaultUtilityServices(lang);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return getDefaultUtilityServices(lang);
+    const valid: UtilityServiceDef[] = [];
+    for (let i = 0; i < parsed.length; i += 1) {
+      const s = parsed[i];
+      if (!s || typeof s !== 'object') continue;
+      const label = typeof s.label === 'string' ? s.label.trim().slice(0, 48) : '';
+      if (!label) continue;
+      valid.push({
+        id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : `svc_${i}_${Date.now()}`,
+        label,
+        icon: typeof s.icon === 'string' && s.icon.trim() ? s.icon.trim() : getUtilityIcon(label),
+        color: typeof s.color === 'string' && s.color.trim() ? s.color.trim() : SUB_COLORS[i % SUB_COLORS.length],
+      });
+    }
+    return valid.length > 0 ? valid : getDefaultUtilityServices(lang);
+  } catch {
+    return getDefaultUtilityServices(lang);
+  }
+}
+
+export function saveUtilityServices(services: UtilityServiceDef[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY_UTILITY_SERVICES, JSON.stringify(services));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function addUtilityService(
+  services: UtilityServiceDef[],
+  input: { label: string; icon?: string; color?: string }
+): UtilityServiceDef[] {
+  const cleanLabel = input.label.trim().slice(0, 48);
+  if (!cleanLabel) return services;
+  const norm = normalizeUtilityServiceKey(cleanLabel);
+  if (services.some((s) => normalizeUtilityServiceKey(s.label) === norm)) {
+    return services;
+  }
+  const next: UtilityServiceDef = {
+    id: `svc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    label: cleanLabel,
+    icon: (input.icon || '').trim() || getUtilityIcon(cleanLabel),
+    color: (input.color || '').trim() || UTILITY_SERVICE_COLORS[services.length % UTILITY_SERVICE_COLORS.length],
+  };
+  return [...services, next];
+}
+
+export function updateUtilityService(
+  services: UtilityServiceDef[],
+  id: string,
+  patch: { label?: string; icon?: string; color?: string }
+): { services: UtilityServiceDef[]; oldLabel: string | null; newLabel: string | null } {
+  let oldLabel: string | null = null;
+  let newLabel: string | null = null;
+  const updated = services.map((s) => {
+    if (s.id !== id) return s;
+    const nextLabel =
+      typeof patch.label === 'string' && patch.label.trim()
+        ? patch.label.trim().slice(0, 48)
+        : s.label;
+    oldLabel = s.label;
+    newLabel = nextLabel;
+    return {
+      ...s,
+      label: nextLabel,
+      icon: typeof patch.icon === 'string' && patch.icon.trim() ? patch.icon.trim() : s.icon,
+      color: typeof patch.color === 'string' && patch.color.trim() ? patch.color.trim() : s.color,
+    };
+  });
+  return { services: updated, oldLabel, newLabel };
+}
+
+export function deleteUtilityService(
+  services: UtilityServiceDef[],
+  id: string
+): UtilityServiceDef[] {
+  return services.filter((s) => s.id !== id);
+}
+
+export function getUtilityServiceMeta(
+  title: string,
+  services: UtilityServiceDef[],
+  fallbackIdx = 0
+): { key: string; label: string; icon: string; color: string } {
+  const key = normalizeUtilityServiceKey(title);
+  const found = services.find((s) => normalizeUtilityServiceKey(s.label) === key);
+  if (found) {
+    return { key, label: found.label, icon: found.icon, color: found.color };
+  }
+  return {
+    key,
+    label: title.trim() || 'Коммуналка',
+    icon: getUtilityIcon(title),
+    color: UTILITY_SERVICE_COLORS[Math.abs(fallbackIdx) % UTILITY_SERVICE_COLORS.length],
+  };
+}
+
+// ============================================================================
+// Hybrid Utilities Engine: Links Personal Operations (💡 Коммуналка) + Relatives
+// ============================================================================
+
+export function isUtilityCategory(category: string): boolean {
+  const raw = String(category || '').trim();
+  if (!raw) return false;
+  if (raw === UTILITIES_CATEGORY_ID) return true;
+  const low = raw.toLowerCase();
+  return low.includes('коммуналк') || low.includes('комуналк') || low === 'utilities' || low.endsWith(' utilities');
+}
+
+export function combinedUtilityAmountUAH(
+  entry: CombinedUtilityEntry,
+  rates: ExchangeRates
+): number {
+  const amt = Number(entry.amount);
+  if (Number.isFinite(amt) && amt > 0 && entry.currency) {
+    return toUAH(amt, entry.currency, rates);
+  }
+  return Number(entry.amountUAH) || 0;
+}
+
+export function combinedUtilityAmountInCurrency(
+  entry: CombinedUtilityEntry,
+  targetCurr: CurrencyCode,
+  rates: ExchangeRates
+): number {
+  const amt = Number(entry.amount);
+  const srcCurr: CurrencyCode = entry.currency || 'UAH';
+  if (Number.isFinite(amt) && amt > 0) {
+    if (srcCurr === targetCurr) return amt;
+    return convertCurrency(amt, srcCurr, targetCurr, rates);
+  }
+  return fromUAH(Number(entry.amountUAH) || 0, targetCurr, rates);
+}
+
+/**
+ * Merges personal utility expenses from Operations (category = 💡 Коммуналка)
+ * with relatives' utility records stored in the Utilities tab into one unified stream.
+ */
+export function buildCombinedUtilityEntries(
+  transactions: Transaction[],
+  utilities: UtilityRecord[],
+  rates: ExchangeRates
+): CombinedUtilityEntry[] {
+  const combined: CombinedUtilityEntry[] = [];
+
+  for (let i = 0; i < transactions.length; i += 1) {
+    const tx = transactions[i];
+    if (tx.type !== 'expense' || !isUtilityCategory(tx.category)) continue;
+    combined.push({
+      id: `mine_${tx.id}`,
+      title: (tx.title || '').trim() || 'Коммуналка',
+      amount: tx.amount,
+      currency: tx.currency,
+      amountUAH: txAmountUAH(tx, rates),
+      date: tx.date,
+      source: 'mine',
+      linkedTxId: tx.id,
+    });
+  }
+
+  for (let i = 0; i < utilities.length; i += 1) {
+    const u = utilities[i];
+    combined.push({
+      id: `rel_${u.id}`,
+      title: (u.title || '').trim() || 'Коммуналка',
+      amount: u.amount,
+      currency: u.currency,
+      amountUAH: utilityAmountUAH(u, rates),
+      date: u.date,
+      source: 'relatives',
+      utilityRecordId: u.id,
+    });
+  }
+
+  return combined.sort(
+    (a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)
+  );
+}
+
+export function filterCombinedUtilitiesByPeriod(
+  list: CombinedUtilityEntry[],
+  scope: UtilityPeriodScope
+): CombinedUtilityEntry[] {
+  if (scope.isAllTime) return list;
+  if (scope.activeRangeStart && scope.activeRangeEnd) {
+    return list.filter(
+      (item) => item.date >= scope.activeRangeStart! && item.date <= scope.activeRangeEnd!
+    );
+  }
+  const ym = `${scope.activeYear}-${pad2(scope.activeMonth + 1)}`;
+  return list.filter((item) => item.date && item.date.startsWith(ym));
+}
+
+export function filterCombinedUtilitiesByPayer(
+  list: CombinedUtilityEntry[],
+  payer: UtilityPayerFilter
+): CombinedUtilityEntry[] {
+  if (payer === 'all') return list;
+  return list.filter((item) => item.source === payer);
+}
+
+export function filterCombinedUtilitiesBySearch(
+  list: CombinedUtilityEntry[],
+  query: string,
+  displayCurrency: CurrencyCode,
+  rates: ExchangeRates
+): CombinedUtilityEntry[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return list;
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return list.filter((item) => {
+    const converted = Math.round(combinedUtilityAmountInCurrency(item, displayCurrency, rates));
+    const sourceLabel = item.source === 'mine' ? 'мои мой я mine' : 'родственники родители relatives';
+    const haystack = `${item.title} ${item.date} ${item.amount} ${item.currency} ${converted} ${sourceLabel}`.toLowerCase();
+    return tokens.every((tok) => haystack.includes(tok));
+  });
+}
+
+export interface UtilitySplitTotals {
+  totalUAH: number;
+  mineUAH: number;
+  relativesUAH: number;
+  minePct: number;
+  relativesPct: number;
+  totalCount: number;
+  mineCount: number;
+  relativesCount: number;
+}
+
+export function buildUtilitySplitTotals(
+  entries: CombinedUtilityEntry[],
+  rates: ExchangeRates
+): UtilitySplitTotals {
+  let mineUAH = 0;
+  let relativesUAH = 0;
+  let mineCount = 0;
+  let relativesCount = 0;
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const e = entries[i];
+    const uah = combinedUtilityAmountUAH(e, rates);
+    if (e.source === 'mine') {
+      mineUAH += uah;
+      mineCount += 1;
+    } else {
+      relativesUAH += uah;
+      relativesCount += 1;
+    }
+  }
+  const totalUAH = mineUAH + relativesUAH;
+  const minePct = totalUAH > 0 ? Math.round((mineUAH / totalUAH) * 100) : 0;
+  const relativesPct = totalUAH > 0 ? Math.max(0, 100 - minePct) : 0;
+
+  return {
+    totalUAH,
+    mineUAH,
+    relativesUAH,
+    minePct,
+    relativesPct,
+    totalCount: entries.length,
+    mineCount,
+    relativesCount,
+  };
+}
+
+export interface UtilityServiceBreakdownRow {
+  key: string;
+  label: string;
+  icon: string;
+  color: string;
+  totalUAH: number;
+  mineUAH: number;
+  relativesUAH: number;
+  pct: number;
+  count: number;
+}
+
+export function buildUtilityServiceBreakdown(
+  entries: CombinedUtilityEntry[],
+  services: UtilityServiceDef[],
+  rates: ExchangeRates
+): UtilityServiceBreakdownRow[] {
+  const map = new Map<string, UtilityServiceBreakdownRow>();
+  let grandTotal = 0;
+  let colorIdx = 0;
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const e = entries[i];
+    const uah = combinedUtilityAmountUAH(e, rates);
+    grandTotal += uah;
+    const key = normalizeUtilityServiceKey(e.title);
+    const existing = map.get(key);
+    if (existing) {
+      existing.totalUAH += uah;
+      if (e.source === 'mine') existing.mineUAH += uah;
+      else existing.relativesUAH += uah;
+      existing.count += 1;
+    } else {
+      const meta = getUtilityServiceMeta(e.title, services, colorIdx);
+      colorIdx += 1;
+      map.set(key, {
+        key,
+        label: meta.label,
+        icon: meta.icon,
+        color: meta.color,
+        totalUAH: uah,
+        mineUAH: e.source === 'mine' ? uah : 0,
+        relativesUAH: e.source === 'relatives' ? uah : 0,
+        pct: 0,
+        count: 1,
+      });
+    }
+  }
+
+  const rows = [...map.values()].sort((a, b) => b.totalUAH - a.totalUAH);
+  for (let i = 0; i < rows.length; i += 1) {
+    rows[i].pct = grandTotal > 0 ? (rows[i].totalUAH / grandTotal) * 100 : 0;
+  }
+  return rows;
+}
+
+/**
+ * Converts relatives' UtilityRecords into synthetic expense Transactions under 💡 Коммуналка
+ * strictly for read-only Analytics full-picture aggregation (NEVER persisted to transactions).
+ */
+export function toSyntheticUtilityTransactions(
+  utilities: UtilityRecord[],
+  rates: ExchangeRates
+): Transaction[] {
+  return utilities.map((u) => ({
+    id: `rel_util_${u.id}`,
+    title: u.title,
+    amount: u.amount,
+    currency: u.currency,
+    amountUAH: utilityAmountUAH(u, rates),
+    type: 'expense',
+    category: UTILITIES_CATEGORY_ID,
+    date: u.date,
+  }));
+}
+
+/**
+ * Groups combined utility entries by day / week / month / year using the exact same
+ * bucket math as AnalyticsTab Period Mode.
+ */
+export function groupCombinedUtilitiesByPeriod(
+  entries: CombinedUtilityEntry[],
+  grouping: PeriodGrouping,
+  lang: LangCode,
+  rates: ExchangeRates
+): PeriodBucket[] {
+  const asTx: Transaction[] = entries.map((e) => ({
+    id: e.id,
+    title: e.title,
+    amount: e.amount,
+    currency: e.currency,
+    amountUAH: combinedUtilityAmountUAH(e, rates),
+    type: 'expense',
+    category: UTILITIES_CATEGORY_ID,
+    date: e.date,
+  }));
+  return groupTransactionsByPeriod(asTx, grouping, lang, rates);
+}
+

@@ -1,55 +1,111 @@
-import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../data/constants';
 import {
+  EMPTY_CATEGORY_PREFS,
   createCustomCategory,
+  deleteAnyCategory,
+  editAnyCategory,
   getCategoriesForType,
   getCategoryColor,
   getCategoryLabelWithCustom,
-  mergeCustomCategories,
+  mergeCategoryPrefs,
+  restoreHiddenBuiltInCategories,
 } from './customCategories';
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../data/constants';
 
-describe('customCategories & new built-in categories', () => {
-  it('includes Donate, Lent, and Borrowed in built-in category lists', () => {
-    assert.ok(EXPENSE_CATEGORIES.some((c) => c.id === '💛 Донат'));
-    assert.ok(EXPENSE_CATEGORIES.some((c) => c.id === '🤝 Одолжил'));
-    assert.ok(INCOME_CATEGORIES.some((c) => c.id === '💳 Взял в долг'));
-  });
+test('edits built-in expense and income categories via overrides while keeping stable IDs', () => {
+  const res = editAnyCategory(
+    '🛒 Продукты',
+    'expense',
+    { name: 'Супермаркет', emoji: '🛍️', color: '#0ea5e9' },
+    [],
+    EMPTY_CATEGORY_PREFS
+  );
+  assert.ok(res);
+  assert.equal(res.nextId, '🛒 Продукты');
+  assert.equal(res.renamedFromId, null);
 
-  it('creates custom categories with chosen emoji and deduplicates by normalized name', () => {
-    const first = createCustomCategory('Питомец', '🐾', 'expense', []);
-    assert.ok(first);
-    assert.equal(first.duplicate, false);
-    assert.equal(first.category.id, '🐾 Питомец');
-    assert.equal(first.category.type, 'expense');
-    assert.ok(first.category.color.startsWith('#'));
+  const label = getCategoryLabelWithCustom('🛒 Продукты', 'ru', [], res.prefs);
+  assert.equal(label, '🛍️ Супермаркет');
+  assert.equal(getCategoryColor('🛒 Продукты', 'expense', [], res.prefs), '#0ea5e9');
 
-    // Duplicate name returns existing with duplicate=true
-    const dup = createCustomCategory('питомец', '🐱', 'expense', first.list);
-    assert.equal(dup?.duplicate, true);
-    assert.equal(dup?.category.id, first.category.id);
+  const incRes = editAnyCategory(
+    '💰 Зарплата',
+    'income',
+    { name: 'Оклад', emoji: '💎', color: '#14b8a6' },
+    [],
+    res.prefs
+  );
+  assert.ok(incRes);
+  assert.equal(getCategoryLabelWithCustom('💰 Зарплата', 'ru', [], incRes.prefs), '💎 Оклад');
+  assert.equal(getCategoryColor('💰 Зарплата', 'income', [], incRes.prefs), '#14b8a6');
+});
 
-    // Same or different name under income is allowed as separate category
-    const inc = createCustomCategory('Дизайн', '🎨', 'income', first.list);
-    assert.ok(inc);
-    assert.equal(inc.duplicate, false);
-    assert.equal(inc.category.type, 'income');
+test('edits custom category and returns renamedFromId for cascading transaction updates', () => {
+  const created = createCustomCategory('Питомцы', '🐾', 'expense', []);
+  assert.ok(created && !created.duplicate);
 
-    const expList = getCategoriesForType('expense', inc.list);
-    assert.ok(expList.some((c) => c.id === '🐾 Питомец'));
-    assert.ok(!expList.some((c) => c.id === '🎨 Дизайн'));
-    assert.equal(getCategoryColor('🐾 Питомец', 'expense', inc.list), first.category.color);
-    assert.equal(getCategoryLabelWithCustom('🐾 Питомец', 'ru', inc.list), '🐾 Питомец');
-  });
+  const edited = editAnyCategory(
+    created.category.id,
+    'expense',
+    { name: 'Собака', emoji: '🐶', color: '#a855f7' },
+    created.list,
+    EMPTY_CATEGORY_PREFS
+  );
+  assert.ok(edited);
+  assert.equal(edited.renamedFromId, '🐾 Питомцы');
+  assert.equal(edited.nextId, '🐶 Собака');
+  assert.equal(edited.customCategories.length, 1);
+  assert.equal(edited.customCategories[0].id, '🐶 Собака');
+  assert.equal(edited.customCategories[0].color, '#a855f7');
+});
 
-  it('merges imported custom categories without duplicating existing ones', () => {
-    const first = createCustomCategory('Питомец', '🐾', 'expense', [])!;
-    const merged = mergeCustomCategories(first.list, [
-      { id: '🐾 Питомец', emoji: '🐾', name: 'Питомец', type: 'expense', color: '#111111' },
-      { id: '🎵 Музыка', emoji: '🎵', name: 'Музыка', type: 'expense', color: '#ec4899' },
-      { invalid: true },
-    ]);
-    assert.equal(merged.length, 2);
-    assert.equal(merged[1].id, '🎵 Музыка');
-  });
+test('deletes both built-in and custom categories, protects last remaining category, and restores hidden built-ins', () => {
+  const created = createCustomCategory('Хобби', '🎨', 'expense', []);
+  assert.ok(created);
+
+  // Delete custom category
+  const delCustom = deleteAnyCategory('🎨 Хобби', 'expense', created.list, EMPTY_CATEGORY_PREFS);
+  assert.equal(delCustom.deleted, true);
+  assert.equal(delCustom.customCategories.length, 0);
+
+  // Delete built-in category
+  const delBuiltIn = deleteAnyCategory('☕ Кафе', 'expense', [], EMPTY_CATEGORY_PREFS);
+  assert.equal(delBuiltIn.deleted, true);
+  assert.ok(delBuiltIn.prefs.hiddenBuiltInIds.includes('☕ Кафе'));
+  const visibleAfter = getCategoriesForType('expense', [], delBuiltIn.prefs);
+  assert.equal(visibleAfter.some((c) => c.id === '☕ Кафе'), false);
+
+  // Guard: cannot delete last remaining category for a type
+  const almostAllIncomeHidden = {
+    overrides: {},
+    hiddenBuiltInIds: INCOME_CATEGORIES.slice(1).map((c) => c.id),
+  };
+  const blocked = deleteAnyCategory(INCOME_CATEGORIES[0].id, 'income', [], almostAllIncomeHidden);
+  assert.equal(blocked.deleted, false);
+  assert.equal(getCategoriesForType('income', [], blocked.prefs).length, 1);
+
+  // Restore hidden built-ins for expense only
+  const restored = restoreHiddenBuiltInCategories('expense', delBuiltIn.prefs);
+  assert.equal(restored.hiddenBuiltInIds.length, 0);
+  assert.equal(getCategoriesForType('expense', [], restored).length, EXPENSE_CATEGORIES.length);
+});
+
+test('mergeCategoryPrefs cleanly merges imported overrides and hidden IDs', () => {
+  const merged = mergeCategoryPrefs(
+    {
+      overrides: {
+        '🛒 Продукты': { id: '🛒 Продукты', name: 'Еда', emoji: '🥗', color: '#22c55e', type: 'expense' },
+      },
+      hiddenBuiltInIds: ['☕ Кафе'],
+    },
+    {
+      overrides: {
+        '💰 Зарплата': { id: '💰 Зарплата', name: 'Доход', emoji: '💵', color: '#06b6d4', type: 'income' },
+      },
+      hiddenBuiltInIds: ['☕ Кафе', '🎁 Подарки'],
+    }
+  );
+  assert.equal(Object.keys(merged.overrides).length, 2);
+  assert.deepEqual(merged.hiddenBuiltInIds, ['☕ Кафе', '🎁 Подарки']);
 });

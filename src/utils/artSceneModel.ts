@@ -1016,8 +1016,8 @@ export const PLATE_ANCHORS: Record<ArtPlateKey, PlateAnchors> = {
 };
 
 const DEFAULT_SLOTS: Record<SlotKey, string> = {
-  salary: '#ffe066',
-  incomeExtra: '#ffd94a',
+  salary: '#38f2d8',
+  incomeExtra: '#5eead4',
   housing: '#ffffff',
   cafe: '#ffffff',
   groceries: '#ffffff',
@@ -1030,7 +1030,7 @@ const PALETTES_GOLDEN_SKY: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#1cff6b',
-    incomeCategoryInk: '#ffe066',
+    incomeCategoryInk: '#38f2d8',
     expenseInk: '#ff2e4c',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,
@@ -1038,7 +1038,7 @@ const PALETTES_GOLDEN_SKY: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#00f57a',
-    incomeCategoryInk: '#ffd94a',
+    incomeCategoryInk: '#2ee8d0',
     expenseInk: '#ff2442',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,
@@ -1046,7 +1046,7 @@ const PALETTES_GOLDEN_SKY: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#22ff66',
-    incomeCategoryInk: '#ffe473',
+    incomeCategoryInk: '#52f7e0',
     expenseInk: '#ff3355',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,
@@ -1057,7 +1057,7 @@ const PALETTES_NOCTURNE: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#1cff6b',
-    incomeCategoryInk: '#ffe066',
+    incomeCategoryInk: '#38f2d8',
     expenseInk: '#ff2e4c',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,
@@ -1065,7 +1065,7 @@ const PALETTES_NOCTURNE: ArtInkPalette[] = [
   {
     balanceInk: '#ffffff',
     incomeInk: '#22ff77',
-    incomeCategoryInk: '#ffd94a',
+    incomeCategoryInk: '#2ee8d0',
     expenseInk: '#ff3355',
     periodInk: '#ffffff',
     slotInks: DEFAULT_SLOTS,

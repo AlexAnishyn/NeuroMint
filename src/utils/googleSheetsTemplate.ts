@@ -13,6 +13,10 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import { pickLang } from '../data/constants';
 import type { CurrencyCode, LangCode } from '../types';
 import { buildExcelTemplateBuffer, buildExcelTemplateRows } from './excelTemplate';
+import {
+  buildUtilitiesTemplateBuffer,
+  buildUtilitiesTemplateRows,
+} from './utilitiesSpreadsheet';
 
 export const SHEETS_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
@@ -1086,3 +1090,385 @@ export async function createGoogleSheetsTemplate(
     };
   }
 }
+
+/**
+ * Pure payload builder for Google Sheets API v4 (Utilities tab — 5 defined columns):
+ * Date | Service | Amount | Currency | Meter / Note + Guide sheet.
+ */
+export function buildUtilitiesGoogleSheetsTemplatePayload(
+  title: string,
+  lang: LangCode,
+  defaultCurrency: CurrencyCode,
+  now = new Date()
+) {
+  const template = buildUtilitiesTemplateRows(lang, defaultCurrency, now);
+  return {
+    properties: { title },
+    sheets: [
+      {
+        properties: {
+          sheetId: 0,
+          title: template.mainSheetName,
+          gridProperties: {
+            rowCount: 250,
+            columnCount: 5,
+            frozenRowCount: 2,
+          },
+        },
+        data: [
+          {
+            startRow: 0,
+            startColumn: 0,
+            rowData: [
+              toGridRow(template.headers, 'header'),
+              toGridRow(template.formatHintRow, 'hint'),
+              ...template.sampleRows.map((row) => toGridRow(row, 'normal')),
+            ],
+          },
+        ],
+      },
+      {
+        properties: {
+          sheetId: 1,
+          title: template.guideSheetName,
+          gridProperties: {
+            rowCount: 24,
+            columnCount: 2,
+          },
+        },
+        data: [
+          {
+            startRow: 0,
+            startColumn: 0,
+            rowData: template.guideRows.map((row, idx) =>
+              toGridRow(row, idx === 0 ? 'header' : 'normal')
+            ),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export function buildUtilitiesTemplateFormattingRequests(
+  mainSheetId: number,
+  guideSheetId: number | undefined,
+  lang: LangCode,
+  defaultCurrency: CurrencyCode
+): unknown[] {
+  const template = buildUtilitiesTemplateRows(lang, defaultCurrency);
+  const requests: unknown[] = [
+    {
+      updateSheetProperties: {
+        properties: { sheetId: mainSheetId, gridProperties: { frozenRowCount: 2 } },
+        fields: 'gridProperties.frozenRowCount',
+      },
+    },
+    // Styled cyan-slate header Row 1
+    {
+      repeatCell: {
+        range: {
+          sheetId: mainSheetId,
+          startRowIndex: 0,
+          endRowIndex: 1,
+          startColumnIndex: 0,
+          endColumnIndex: 4,
+        },
+        cell: {
+          userEnteredFormat: {
+            backgroundColor: { red: 0.05, green: 0.21, blue: 0.29 },
+            textFormat: {
+              bold: true,
+              foregroundColor: { red: 1, green: 1, blue: 1 },
+              fontSize: 10,
+            },
+          },
+        },
+        fields: 'userEnteredFormat(backgroundColor,textFormat)',
+      },
+    },
+    // Subtle cyan hint Row 2
+    {
+      repeatCell: {
+        range: {
+          sheetId: mainSheetId,
+          startRowIndex: 1,
+          endRowIndex: 2,
+          startColumnIndex: 0,
+          endColumnIndex: 4,
+        },
+        cell: {
+          userEnteredFormat: {
+            backgroundColor: { red: 0.91, green: 0.97, blue: 0.99 },
+            textFormat: {
+              italic: true,
+              foregroundColor: { red: 0.24, green: 0.42, blue: 0.5 },
+              fontSize: 9,
+            },
+          },
+        },
+        fields: 'userEnteredFormat(backgroundColor,textFormat)',
+      },
+    },
+    // Date format on Column A (rows 3..200)
+    {
+      repeatCell: {
+        range: {
+          sheetId: mainSheetId,
+          startRowIndex: 2,
+          endRowIndex: 200,
+          startColumnIndex: 0,
+          endColumnIndex: 1,
+        },
+        cell: {
+          userEnteredFormat: {
+            numberFormat: { type: 'DATE', pattern: 'yyyy-mm-dd' },
+          },
+        },
+        fields: 'userEnteredFormat.numberFormat',
+      },
+    },
+    // Number format on Column C (Amount, rows 3..200)
+    {
+      repeatCell: {
+        range: {
+          sheetId: mainSheetId,
+          startRowIndex: 2,
+          endRowIndex: 200,
+          startColumnIndex: 2,
+          endColumnIndex: 3,
+        },
+        cell: {
+          userEnteredFormat: {
+            numberFormat: { type: 'NUMBER', pattern: '#,##0.##' },
+          },
+        },
+        fields: 'userEnteredFormat.numberFormat',
+      },
+    },
+    // Currency dropdown validation on Column D (rows 3..200)
+    {
+      setDataValidation: {
+        range: {
+          sheetId: mainSheetId,
+          startRowIndex: 2,
+          endRowIndex: 200,
+          startColumnIndex: 3,
+          endColumnIndex: 4,
+        },
+        rule: {
+          condition: {
+            type: 'ONE_OF_LIST',
+            values: template.currencies.map((v) => ({ userEnteredValue: v })),
+          },
+          showCustomUi: true,
+          strict: false,
+        },
+      },
+    },
+    {
+      autoResizeDimensions: {
+        dimensions: { sheetId: mainSheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: 4 },
+      },
+    },
+  ];
+
+  if (typeof guideSheetId === 'number') {
+    requests.push({
+      autoResizeDimensions: {
+        dimensions: { sheetId: guideSheetId, dimension: 'COLUMNS', startIndex: 0, endIndex: 1 },
+      },
+    });
+  }
+
+  return requests;
+}
+
+async function applyUtilitiesTemplatePolishBestEffort(
+  spreadsheetId: string,
+  token: string,
+  lang: LangCode,
+  defaultCurrency: CurrencyCode
+): Promise<void> {
+  try {
+    const metaRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (!metaRes.ok) return;
+    const meta = (await metaRes.json()) as {
+      sheets?: Array<{ properties?: { sheetId?: number } }>;
+    };
+    const mainSheetId = meta.sheets?.[0]?.properties?.sheetId ?? 0;
+    const guideSheetId = meta.sheets?.[1]?.properties?.sheetId;
+    const requests = buildUtilitiesTemplateFormattingRequests(
+      mainSheetId,
+      guideSheetId,
+      lang,
+      defaultCurrency
+    );
+
+    await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ requests }),
+      }
+    );
+  } catch {
+    // Non-fatal formatting polish
+  }
+}
+
+/**
+ * Creates a clean, fillable NeuroMint Utilities template directly on the user's Google Drive:
+ * - Primary: Google Sheets v4 API (frozen headers, Row 2 format hints, currency dropdown, Guide tab)
+ * - Secondary fallback: Google Drive multipart .xlsx upload converted to Google Sheet
+ * - Tertiary fallback: raw .xlsx saved to Google Drive
+ */
+export async function createUtilitiesGoogleSheetsTemplate(
+  lang: LangCode,
+  defaultCurrency: CurrencyCode,
+  now = new Date()
+): Promise<CreatedGoogleSheetResult> {
+  let token = cachedAccessToken;
+  if (!token) {
+    const authRes = await signInForGoogleSheets();
+    token = authRes.accessToken;
+  }
+
+  const title = pickLang(
+    lang,
+    'NeuroMint — Utilities Template',
+    'NeuroMint — Шаблон коммуналки',
+    'NeuroMint — Шаблон комуналки'
+  );
+
+  // 1. Primary path: Native Google Sheets API v4
+  try {
+    const payload = buildUtilitiesGoogleSheetsTemplatePayload(title, lang, defaultCurrency, now);
+    const res = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401) {
+      cachedAccessToken = null;
+      throw new Error('AUTH_EXPIRED');
+    }
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`SHEETS_API_ERROR:${res.status}:${errText}`);
+    }
+    const data = (await res.json()) as {
+      spreadsheetId?: string;
+      spreadsheetUrl?: string;
+    };
+    if (!data.spreadsheetId) {
+      throw new Error('INVALID_SHEETS_RESPONSE');
+    }
+    await applyUtilitiesTemplatePolishBestEffort(data.spreadsheetId, token, lang, defaultCurrency);
+    return {
+      spreadsheetId: data.spreadsheetId,
+      spreadsheetUrl: resolveGoogleSheetOpenUrl(data.spreadsheetId, data.spreadsheetUrl),
+      title,
+      savedToDrive: true,
+      deliveryMode: 'drive_direct',
+    };
+  } catch (err) {
+    if ((err as { message?: string })?.message === 'AUTH_EXPIRED') {
+      throw err;
+    }
+  }
+
+  // 2. Secondary path: Upload .xlsx template to Google Drive & convert to Google Sheet
+  const { buffer, fileName } = buildUtilitiesTemplateBuffer(lang, defaultCurrency, now);
+  const xlsxBytes = new Uint8Array(buffer);
+
+  const uploadToDrive = async (
+    uploadTitle: string,
+    targetMime: string
+  ): Promise<{ id: string; name?: string; webViewLink?: string }> => {
+    const multipart = buildDriveMultipartSheetUploadBody(
+      uploadTitle,
+      xlsxBytes,
+      'neuromint_util_sheet_boundary',
+      targetMime
+    );
+    const uploadBlob = new Blob(
+      [
+        multipart.body.buffer.slice(
+          multipart.body.byteOffset,
+          multipart.body.byteOffset + multipart.body.byteLength
+        ) as ArrayBuffer,
+      ],
+      { type: multipart.contentType }
+    );
+    const driveRes = await fetch(GOOGLE_DRIVE_UPLOAD_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': multipart.contentType,
+      },
+      body: uploadBlob,
+    });
+
+    if (driveRes.status === 401) {
+      cachedAccessToken = null;
+      throw new Error('AUTH_EXPIRED');
+    }
+    if (driveRes.status === 403) {
+      const errText = await driveRes.text().catch(() => '');
+      throw new Error(`API_FORBIDDEN:${errText}`);
+    }
+    if (!driveRes.ok) {
+      const errText = await driveRes.text().catch(() => '');
+      throw new Error(`DRIVE_API_ERROR:${driveRes.status}:${errText}`);
+    }
+
+    const fileData = (await driveRes.json()) as {
+      id?: string;
+      name?: string;
+      webViewLink?: string;
+    };
+    if (!fileData.id) {
+      throw new Error('INVALID_DRIVE_RESPONSE');
+    }
+    return { id: fileData.id, name: fileData.name, webViewLink: fileData.webViewLink };
+  };
+
+  try {
+    const fileData = await uploadToDrive(title, GOOGLE_SHEET_MIME);
+    await applyUtilitiesTemplatePolishBestEffort(fileData.id, token, lang, defaultCurrency);
+    return {
+      spreadsheetId: fileData.id,
+      spreadsheetUrl: resolveGoogleSheetOpenUrl(fileData.id, fileData.webViewLink, false),
+      title: fileData.name || title,
+      savedToDrive: true,
+      deliveryMode: 'drive_direct',
+    };
+  } catch (err) {
+    if ((err as { message?: string })?.message === 'AUTH_EXPIRED') {
+      throw err;
+    }
+    const rawFile = await uploadToDrive(fileName, XLSX_MIME);
+    return {
+      spreadsheetId: rawFile.id,
+      spreadsheetUrl: resolveGoogleSheetOpenUrl(rawFile.id, rawFile.webViewLink, true),
+      title: rawFile.name || fileName,
+      fileName,
+      savedToDrive: true,
+      deliveryMode: 'drive_direct',
+    };
+  }
+}
+

@@ -1,10 +1,11 @@
-import type { CategoryLimit, LangCode, SavingsGoal, Transaction } from '../types';
-import type { CustomCategoryDef } from './customCategories';
+import type { CategoryLimit, LangCode, SavingsGoal, Transaction, UtilityRecord } from '../types';
+import type { CategoryCustomizationState, CustomCategoryDef } from './customCategories';
 import type { MonobankSavedConfig } from './monobankSync';
 
 export const STORAGE_KEY_AUTOBACKUP_ENABLED = 'neuromint_autobackup_enabled_v1';
 export const STORAGE_KEY_AUTOBACKUP_SNAPSHOT = 'neuromint_auto_backup_v1';
 export const STORAGE_KEY_AUTOBACKUP_META = 'neuromint_autobackup_meta_v1';
+export const DEFAULT_AUTOBACKUP_PATH = 'Documents/Neuromint/neuromint-auto-backup.json';
 
 export interface AutoBackupMeta {
   savedAt: string;
@@ -21,6 +22,8 @@ export interface NeuroMintBackupPayload {
   limits: CategoryLimit[];
   goals: SavingsGoal[];
   customCategories: CustomCategoryDef[];
+  categoryPrefs?: CategoryCustomizationState;
+  utilities?: UtilityRecord[];
 }
 
 interface NativeAutoBackupBridge {
@@ -77,7 +80,10 @@ export function loadAutoBackupMeta(): AutoBackupMeta | null {
     return {
       savedAt: parsed.savedAt,
       txCount: Number(parsed.txCount) || 0,
-      folderPath: typeof parsed.folderPath === 'string' ? parsed.folderPath : 'Neuromint/neuromint-auto-backup.json',
+      folderPath:
+        typeof parsed.folderPath === 'string' && parsed.folderPath.trim()
+          ? parsed.folderPath
+          : DEFAULT_AUTOBACKUP_PATH,
       target: parsed.target === 'android' ? 'android' : 'web',
     };
   } catch {
@@ -89,21 +95,27 @@ export function buildStandardBackupPayload(
   transactions: Transaction[],
   limits: CategoryLimit[],
   goals: SavingsGoal[],
-  customCategories: CustomCategoryDef[]
+  customCategories: CustomCategoryDef[],
+  extras?: {
+    categoryPrefs?: CategoryCustomizationState;
+    utilities?: UtilityRecord[];
+  }
 ): NeuroMintBackupPayload {
   return {
-    version: 2,
+    version: 3,
     app: 'NeuroMint',
     exportedAt: new Date().toISOString(),
     transactions,
     limits,
     goals,
     customCategories,
+    categoryPrefs: extras?.categoryPrefs,
+    utilities: extras?.utilities,
   };
 }
 
 function invokeNativeAutoBackup(
-  action: 'save' | 'read',
+  action: 'save' | 'read' | 'openFolder',
   content?: string
 ): Promise<{ ok: boolean; path?: string; content?: string }> {
   if (!isNativeAutoBackupAvailable()) {
@@ -118,7 +130,7 @@ function invokeNativeAutoBackup(
         settled = true;
         resolve({ ok: false });
       }
-    }, 4000);
+    }, 4500);
 
     window.__nmAutoBackupResolve = (id, res) => {
       if (id === reqId && !settled) {
@@ -156,17 +168,21 @@ function invokeNativeAutoBackup(
 
 /**
  * Persists a standard importable NeuroMint JSON backup automatically:
- * - Always writes a protected local snapshot (`neuromint_auto_backup_v1`).
- * - Inside the Android APK, ALSO writes `Neuromint/neuromint-auto-backup.json` inside the protected
- *   app-scoped Neuromint folder via native `NeuroMintAutoBackup`.
+ * - Always writes a local snapshot (`neuromint_auto_backup_v1`).
+ * - Inside the Android APK, writes directly to the visible public
+ *   `Documents/Neuromint/neuromint-auto-backup.json` folder via native MediaStore.
  */
 export async function writeAutoBackupSnapshot(
   transactions: Transaction[],
   limits: CategoryLimit[],
   goals: SavingsGoal[],
-  customCategories: CustomCategoryDef[]
+  customCategories: CustomCategoryDef[],
+  extras?: {
+    categoryPrefs?: CategoryCustomizationState;
+    utilities?: UtilityRecord[];
+  }
 ): Promise<AutoBackupMeta> {
-  const payload = buildStandardBackupPayload(transactions, limits, goals, customCategories);
+  const payload = buildStandardBackupPayload(transactions, limits, goals, customCategories, extras);
   const json = JSON.stringify(payload, null, 2);
 
   try {
@@ -178,7 +194,7 @@ export async function writeAutoBackupSnapshot(
   }
 
   let target: 'android' | 'web' = 'web';
-  let folderPath = 'Neuromint/neuromint-auto-backup.json';
+  let folderPath = DEFAULT_AUTOBACKUP_PATH;
 
   if (isNativeAutoBackupAvailable()) {
     const nativeRes = await invokeNativeAutoBackup('save', json);
@@ -202,6 +218,50 @@ export async function writeAutoBackupSnapshot(
     // ignore
   }
   return meta;
+}
+
+/**
+ * Opens the real `Documents/Neuromint` folder on Android via native Files intent.
+ * On desktop/mobile browsers (non-APK), triggers a direct download of `neuromint-auto-backup.json`
+ * so the user immediately has the exact backup file in their Downloads folder.
+ */
+export async function openAutoBackupFolder(
+  fallbackJson?: string
+): Promise<{ opened: 'android_folder' | 'web_download' | 'failed'; path: string }> {
+  if (isNativeAutoBackupAvailable()) {
+    const res = await invokeNativeAutoBackup('openFolder');
+    if (res.ok) {
+      return { opened: 'android_folder', path: res.path || DEFAULT_AUTOBACKUP_PATH };
+    }
+  }
+
+  const content =
+    fallbackJson ||
+    (typeof localStorage !== 'undefined'
+      ? localStorage.getItem(STORAGE_KEY_AUTOBACKUP_SNAPSHOT)
+      : null);
+
+  if (content && typeof document !== 'undefined') {
+    try {
+      const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'neuromint-auto-backup.json';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      window.setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 1000);
+      return { opened: 'web_download', path: DEFAULT_AUTOBACKUP_PATH };
+    } catch {
+      return { opened: 'failed', path: DEFAULT_AUTOBACKUP_PATH };
+    }
+  }
+
+  return { opened: 'failed', path: DEFAULT_AUTOBACKUP_PATH };
 }
 
 export async function readAutoBackupSnapshotJson(): Promise<string | null> {

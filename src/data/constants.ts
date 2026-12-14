@@ -22,10 +22,13 @@ export const SUB_COLORS = [
   '#6366f1', '#14b8a6', '#f59e0b', '#f43f5e', '#8b5cf6', '#0ea5e9', '#84cc16', '#ec4899',
 ];
 
+export const UTILITIES_CATEGORY_ID = '💡 Коммуналка';
+
 export const EXPENSE_CATEGORIES: CategoryDef[] = [
   { id: '🛒 Продукты', ru: '🛒 Продукты', en: '🛒 Groceries', uk: '🛒 Продукти', color: '#10b981' },
   { id: '🚗 Транспорт', ru: '🚗 Транспорт', en: '🚗 Transport & Fuel', uk: '🚗 Транспорт', color: '#f59e0b' },
   { id: '🏠 Жильё', ru: '🏠 Жильё', en: '🏠 Housing & Rent', uk: '🏠 Житло', color: '#6366f1' },
+  { id: UTILITIES_CATEGORY_ID, ru: '💡 Коммуналка', en: '💡 Utilities', uk: '💡 Комуналка', color: '#06b6d4' },
   { id: '☕ Кафе', ru: '☕ Кафе', en: '☕ Cafe & Dining', uk: '☕ Кавʼярня', color: '#ec4899' },
   { id: '🎁 Подарки', ru: '🎁 Подарки', en: '🎁 Gifts', uk: '🎁 Подарунки', color: '#f43f5e' },
   { id: '💊 Здоровье', ru: '💊 Здоровье', en: '💊 Health', uk: '💊 Здоровʼя', color: '#14b8a6' },
@@ -81,6 +84,7 @@ export interface I18nDict {
   analyticsTitle: string;
   postersTitle: string;
   picturesTitle: string;
+  utilitiesTitle: string;
   netBalance: string;
   incomes: string;
   expenses: string;
@@ -148,6 +152,7 @@ export const I18N: Record<LangCode, I18nDict> = {
     analyticsTitle: 'Аналитика',
     postersTitle: 'План',
     picturesTitle: 'Картинки',
+    utilitiesTitle: 'Коммуналка',
     netBalance: 'Чистый баланс',
     incomes: 'Доходы',
     expenses: 'Расходы',
@@ -213,6 +218,7 @@ export const I18N: Record<LangCode, I18nDict> = {
     analyticsTitle: 'Analytics',
     postersTitle: 'Plan',
     picturesTitle: 'Art',
+    utilitiesTitle: 'Utilities',
     netBalance: 'Net Balance',
     incomes: 'Income',
     expenses: 'Expenses',
@@ -278,6 +284,7 @@ export const I18N: Record<LangCode, I18nDict> = {
     analyticsTitle: 'Аналітика',
     postersTitle: 'План',
     picturesTitle: 'Картинки',
+    utilitiesTitle: 'Комуналка',
     netBalance: 'Чистий баланс',
     incomes: 'Доходи',
     expenses: 'Витрати',
@@ -350,7 +357,19 @@ export function countryById(id: string): CountryPreset {
   return COUNTRY_PRESETS.find((c) => c.id === id) || COUNTRY_PRESETS[0];
 }
 
+let activeCategoryOverrideMap: Record<string, { emoji: string; name: string }> = {};
+
+export function setActiveCategoryOverrides(
+  overrides: Record<string, { emoji: string; name: string }>
+): void {
+  activeCategoryOverrideMap = overrides || {};
+}
+
 export function getCategoryDisplayName(catId: string, lang: LangCode): string {
+  const ov = activeCategoryOverrideMap[catId];
+  if (ov && ov.name) {
+    return `${ov.emoji || '✨'} ${ov.name}`;
+  }
   const all = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
   const found = all.find((c) => c.id === catId);
   if (!found) return catId || pickLang(lang, '📦 Other', '📦 Прочее', '📦 Інше');

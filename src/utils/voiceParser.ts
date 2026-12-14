@@ -693,7 +693,10 @@ export function analyzeCommentForTransaction(
   if (/(продукт|сильпо|сільпо|атб|ашан|новус|фора|метро|супермаркет|еда|їжа|хлеб|хліб|молок|молоко|мяс|м'яс|рыб|риб|сыр|сир|яйц|овощ|овоч|фрукт|рынок|ринок|магазин|бакале|grocer|supermarket|food|market)/i.test(lower)) {
     return { matched: true, type: 'expense', category: '🛒 Продукты' };
   }
-  if (/(аренд|оренд|квартир|коммунал|комунал|жкх|свет|світло|электрич|електрик|отоплен|опален|газ|вода|интернет|інтернет|дом|дім|жиль|житл|ремонт|мебел|мебл|бытов|побут|rent|apartment|utility|electric|housing|home)/i.test(lower)) {
+  if (/(коммунал|комунал|жкх|свет|світло|электрич|електрик|отоплен|опален|газ|вода|интернет|інтернет|домофон|квартплат|осбб|мусор|смітт|дтек|yasno|нафтогаз|водоканал|utility|utilities|electric)/i.test(lower)) {
+    return { matched: true, type: 'expense', category: '💡 Коммуналка' };
+  }
+  if (/(аренд|оренд|квартир|дом|дім|жиль|житл|ремонт|мебел|мебл|бытов|побут|rent|apartment|housing|home)/i.test(lower)) {
     return { matched: true, type: 'expense', category: '🏠 Жильё' };
   }
   if (/(кафе|кофе|кава|кав'ярн|кавярн|ресторан|ужин|вечеря|обед|обід|завтрак|сніданок|пицц|піц|суши|суші|бургер|макдональдс|бар|доставк|круассан|десерт|чай|coffee|cafe|dinner|lunch|restaurant|pizza|dining)/i.test(lower)) {

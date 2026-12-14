@@ -7,8 +7,9 @@ import {
   INCOME_CATEGORIES,
   pickLang,
 } from '../data/constants';
-import type { CurrencyCode, ExchangeRates, LangCode, Transaction, TxType, VoiceDraftItem } from '../types';
+import type { CurrencyCode, ExchangeRates, LangCode, Transaction, TxType, UtilityRecord, VoiceDraftItem } from '../types';
 import { toUAH } from '../utils/currency';
+import { parseVoiceUtilityRecords } from '../utils/utilities';
 import { analyzeCommentForTransaction, parseVoiceTransactions } from '../utils/voiceParser';
 import { formatIsoDateFriendly } from './UnifiedDatePickerModal';
 
@@ -20,8 +21,10 @@ export interface VoiceModalProps {
   rates: ExchangeRates;
   activeYear: number;
   activeMonth: number;
+  mode?: 'budget' | 'utilities';
   onPickDate: (currentIso: string, title: string, allowClear: boolean, cb: (iso: string) => void) => void;
   onApplyTransactions: (txs: Transaction[]) => void;
+  onApplyUtilities?: (items: UtilityRecord[]) => void;
   onClose: () => void;
   onToast: (msg: string) => void;
 }
@@ -45,12 +48,15 @@ export function VoiceModal({
   rates,
   activeYear,
   activeMonth,
+  mode = 'budget',
   onPickDate,
   onApplyTransactions,
+  onApplyUtilities,
   onClose,
   onToast,
 }: VoiceModalProps) {
   const dict = I18N[lang] || I18N.ru;
+  const isUtilitiesMode = mode === 'utilities';
   const [transcript, setTranscript] = useState('');
   const [drafts, setDrafts] = useState<VoiceDraftItem[]>([]);
   const [recording, setRecording] = useState(false);
@@ -75,6 +81,27 @@ export function VoiceModal({
 
   const reparseText = (text: string) => {
     setTranscript(text);
+    if (isUtilitiesMode) {
+      const utilDrafts = parseVoiceUtilityRecords(text, {
+        defaultCurrency,
+        activeYear,
+        activeMonth,
+        rates,
+        lang,
+      });
+      setDrafts(
+        utilDrafts.map((u) => ({
+          title: u.title,
+          amount: u.amount,
+          currency: u.currency,
+          amountUAH: u.amountUAH,
+          type: 'expense',
+          category: '',
+          date: u.date,
+        }))
+      );
+      return;
+    }
     const parsed = parseVoiceTransactions(text, {
       defaultCurrency,
       activeYear,
@@ -177,6 +204,21 @@ export function VoiceModal({
       );
       return;
     }
+    if (isUtilitiesMode && onApplyUtilities) {
+      const records: UtilityRecord[] = valid.map((d, idx) => ({
+        id: `util_v_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+        title:
+          d.title.trim() ||
+          pickLang(lang, 'Utility payment', 'Коммунальный платёж', 'Комунальний платіж'),
+        amount: Math.round(Number(d.amount) * 100) / 100,
+        currency: d.currency,
+        amountUAH: toUAH(d.amount, d.currency, rates),
+        date: d.date,
+      }));
+      onApplyUtilities(records);
+      onClose();
+      return;
+    }
     const txs: Transaction[] = valid.map((d, idx) => ({
       id: `tx_v_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
       title: d.title.trim() || getCategoryDisplayName(d.category, lang).replace(/^[^\s]+\s/, ''),
@@ -205,8 +247,12 @@ export function VoiceModal({
       <div className="app-surface w-full max-w-md max-h-[92vh] overflow-y-auto overscroll-contain p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-black text-base flex items-center gap-1.5">
-            <span>🎤</span>
-            <span>{dict.voiceTitle}</span>
+            <span>{isUtilitiesMode ? '🏠' : '🎤'}</span>
+            <span>
+              {isUtilitiesMode
+                ? pickLang(lang, 'Voice · Utilities', 'Голос · Коммуналка', 'Голос · Комуналка')
+                : dict.voiceTitle}
+            </span>
           </h2>
           <button
             type="button"
@@ -239,7 +285,16 @@ export function VoiceModal({
             rows={2}
             value={transcript}
             onChange={(e) => reparseText(e.target.value)}
-            placeholder={dict.voicePh}
+            placeholder={
+              isUtilitiesMode
+                ? pickLang(
+                    lang,
+                    'e.g. Electricity 1250, water 420 yesterday',
+                    'Например: «Свет 1250 гривен, вода 420 вчера»',
+                    'Наприклад: «Світло 1250 гривень, вода 420 вчора»'
+                  )
+                : dict.voicePh
+            }
             data-testid="voice-transcript-input"
             className="app-input w-full px-3 py-2 text-xs sm:text-sm font-bold resize-none"
           />
@@ -257,24 +312,30 @@ export function VoiceModal({
                   className="app-subsurface p-3 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-1">
-                      {(['expense', 'income'] as TxType[]).map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => updateDraft(idx, { type: t })}
-                          className={`px-2 py-1 rounded-lg text-[11px] font-extrabold ${
-                            item.type === t
-                              ? t === 'income'
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-rose-600 text-white'
-                              : 'app-subsurface text-muted'
-                          }`}
-                        >
-                          {t === 'income' ? dict.voiceIncome : dict.voiceExpense}
-                        </button>
-                      ))}
-                    </div>
+                    {isUtilitiesMode ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 text-[10px] font-black">
+                        ⚡ {pickLang(lang, 'Utilities · reference', 'Коммуналка · справочно', 'Комуналка · довідково')}
+                      </span>
+                    ) : (
+                      <div className="inline-flex items-center gap-1">
+                        {(['expense', 'income'] as TxType[]).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => updateDraft(idx, { type: t })}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-extrabold ${
+                              item.type === t
+                                ? t === 'income'
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-rose-600 text-white'
+                                : 'app-subsurface text-muted'
+                            }`}
+                          >
+                            {t === 'income' ? dict.voiceIncome : dict.voiceExpense}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     <button
                       type="button"
@@ -320,21 +381,23 @@ export function VoiceModal({
                     className="app-input w-full px-2.5 py-1.5 text-xs font-bold"
                   />
 
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <select
-                      value={item.category}
-                      onChange={(e) => updateDraft(idx, { category: e.target.value })}
-                      aria-label={dict.category}
-                      className="app-input px-2 py-1.5 text-xs font-extrabold min-w-0"
-                    >
-                      {catList.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {getCategoryDisplayName(c.id, lang)}
-                        </option>
-                      ))}
-                    </select>
+                  <div className={`grid gap-1.5 ${isUtilitiesMode ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                    {!isUtilitiesMode && (
+                      <select
+                        value={item.category}
+                        onChange={(e) => updateDraft(idx, { category: e.target.value })}
+                        aria-label={dict.category}
+                        className="app-input px-2 py-1.5 text-xs font-extrabold min-w-0"
+                      >
+                        {catList.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {getCategoryDisplayName(c.id, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
 
-                    {/* Stage 3: Branded calendar picker button instead of native date input */}
+                    {/* Branded calendar picker button */}
                     <button
                       type="button"
                       data-testid={`voice-date-trigger-${idx}`}
