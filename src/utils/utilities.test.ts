@@ -116,19 +116,106 @@ describe('utilities autonomous tracker logic', () => {
     assert.equal(found[0].id, 'u3');
   });
 
-  it('parses spoken multi-item utility phrases into category-free drafts', () => {
-    const drafts = parseVoiceUtilityRecords('Свет 1250 гривен, вода 420 гривен', {
+  it('preserves exact spoken comments while auto-detecting utility service categories', () => {
+    const services = getDefaultUtilityServices('ru');
+    const drafts = parseVoiceUtilityRecords(
+      'распределение газа 300, за свет 1250 гривен, горячая вода 420 гривен, электроэнергия 300',
+      {
+        defaultCurrency: 'UAH',
+        activeYear: 2026,
+        activeMonth: 10,
+        rates: RATES,
+        lang: 'ru',
+        services,
+      }
+    );
+    assert.equal(drafts.length, 4);
+    assert.equal(drafts[0].amount, 300);
+    assert.equal(drafts[0].title, 'Распределение газа');
+    assert.equal(drafts[0].service, 'Газ');
+
+    assert.equal(drafts[1].amount, 1250);
+    assert.equal(drafts[1].title, 'Свет');
+    assert.equal(drafts[1].service, 'Свет');
+
+    assert.equal(drafts[2].amount, 420);
+    assert.equal(drafts[2].title, 'Горячая вода');
+    assert.equal(drafts[2].service, 'Вода');
+
+    assert.equal(drafts[3].amount, 300);
+    assert.equal(drafts[3].title, 'Электроэнергия');
+    assert.equal(drafts[3].service, 'Свет');
+
+    // Interior prepositions like "плата за газ" stay intact while auto-detecting "Газ"
+    const prepDraft = parseVoiceUtilityRecords('плата за газ 250', {
       defaultCurrency: 'UAH',
       activeYear: 2026,
       activeMonth: 10,
       rates: RATES,
       lang: 'ru',
+      services,
     });
-    assert.equal(drafts.length, 2);
-    assert.equal(drafts[0].amount, 1250);
-    assert.match(drafts[0].title.toLowerCase(), /свет/);
-    assert.equal(drafts[1].amount, 420);
-    assert.match(drafts[1].title.toLowerCase(), /вод/);
+    assert.equal(prepDraft.length, 1);
+    assert.equal(prepDraft[0].title, 'Плата за газ');
+    assert.equal(prepDraft[0].service, 'Газ');
+
+    // Keeps partial title-only dictation so user sees live draft feedback while speaking
+    const partial = parseVoiceUtilityRecords('домофон', {
+      defaultCurrency: 'UAH',
+      activeYear: 2026,
+      activeMonth: 10,
+      rates: RATES,
+      lang: 'ru',
+      services,
+    });
+    assert.equal(partial.length, 1);
+    assert.equal(partial[0].title, 'Домофон');
+    assert.equal(partial[0].service, 'Домофон');
+    assert.equal(partial[0].amount, 0);
+
+    // Breakdown groups exact spoken comments under their matched service category
+    const gasEntries = buildCombinedUtilityEntries(
+      [
+        {
+          id: 'tx_g1',
+          title: 'Распределение газа',
+          amount: 150,
+          currency: 'UAH',
+          amountUAH: 150,
+          type: 'expense',
+          category: UTILITIES_CATEGORY_ID,
+          date: '2026-11-10',
+        },
+      ],
+      [
+        {
+          id: 'u_g1',
+          title: 'Доставка газа',
+          service: 'Газ',
+          amount: 200,
+          currency: 'UAH',
+          amountUAH: 200,
+          date: '2026-11-10',
+        },
+        {
+          id: 'u_g2',
+          title: 'Газ',
+          service: 'Газ',
+          amount: 450,
+          currency: 'UAH',
+          amountUAH: 450,
+          date: '2026-11-11',
+        },
+      ],
+      RATES
+    );
+    const gasBreakdown = buildUtilityServiceBreakdown(gasEntries, services, RATES);
+    assert.equal(gasBreakdown.length, 1);
+    assert.equal(gasBreakdown[0].label, 'Газ');
+    assert.equal(gasBreakdown[0].icon, '🔥');
+    assert.equal(gasBreakdown[0].totalUAH, 800);
+    assert.equal(gasBreakdown[0].mineUAH, 150);
+    assert.equal(gasBreakdown[0].relativesUAH, 650);
   });
 
   it('includes Домофон in default services and supports add/edit/delete of custom services', () => {

@@ -100,3 +100,16 @@ test('auto-detects Инвестиции and other categories from spoken comment
   assert.equal(cafe.matched, true);
   assert.equal(cafe.category, '☕ Кафе');
 });
+
+test('preserves exact spoken wording including interior prepositions while auto-detecting category', () => {
+  const gasDist = parseVoiceTransactions('распределение газа 300 гривен', BASE_OPTS);
+  assert.equal(gasDist.length, 1);
+  assert.equal(gasDist[0].title, 'Распределение газа');
+  assert.equal(gasDist[0].category, '💡 Коммуналка');
+  assert.equal(gasDist[0].amount, 300);
+
+  const gasFee = parseVoiceTransactions('плата за газ 250 гривен', BASE_OPTS);
+  assert.equal(gasFee.length, 1);
+  assert.equal(gasFee[0].title, 'Плата за газ');
+  assert.equal(gasFee[0].category, '💡 Коммуналка');
+});

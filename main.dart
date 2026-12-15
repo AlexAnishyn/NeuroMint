@@ -86,7 +86,11 @@ class _LocalWebServer {
 
   Future<String> start() async {
     try {
-      _server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+      _server = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        port,
+        shared: true,
+      );
     } catch (_) {
       _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       port = _server!.port;
@@ -96,7 +100,11 @@ class _LocalWebServer {
     // Also bind IPv6 loopback on the exact same port so Android Chrome resolving
     // `http://localhost:<port>` over ::1 connects with zero delay or fallback error.
     try {
-      _serverV6 = await HttpServer.bind(InternetAddress.loopbackIPv6, port);
+      _serverV6 = await HttpServer.bind(
+        InternetAddress.loopbackIPv6,
+        port,
+        shared: true,
+      );
       _serverV6!.listen(_handleRequest);
     } catch (_) {
       _serverV6 = null;
@@ -148,6 +156,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
   static const MethodChannel _sheetsChannel = MethodChannel('com.neuromint/sheets');
   static const MethodChannel _autoBackupChannel = MethodChannel('com.neuromint/autobackup');
   static const MethodChannel _monobankBgChannel = MethodChannel('com.neuromint/monobank_bg');
+  static const MethodChannel _speechChannel = MethodChannel('com.neuromint/speech');
   final _LocalWebServer _localServer = _LocalWebServer();
   final LocalAuthentication _localAuth = LocalAuthentication();
   WebViewController? _controller;
@@ -363,7 +372,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         );
         final String payload = jsonEncode(<String, dynamic>{
           'ok': res?['ok'] == true,
-          'path': (res?['path'] as String?) ?? 'Documents/Neuromint/$fileName',
+          'path': (res?['path'] as String?) ?? 'Download/Neuromint/$fileName',
         });
         if (controller != null) {
           await controller.runJavaScript(
@@ -385,7 +394,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         );
         final String payload = jsonEncode(<String, dynamic>{
           'ok': res?['ok'] == true,
-          'path': (res?['path'] as String?) ?? 'Documents/Neuromint/$fileName',
+          'path': (res?['path'] as String?) ?? 'Download/Neuromint/$fileName',
         });
         if (controller != null) {
           await controller.runJavaScript(
@@ -405,7 +414,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       final String payload = jsonEncode(<String, dynamic>{
         'ok': res?['ok'] == true,
         'content': res?['content'] as String?,
-        'path': (res?['path'] as String?) ?? 'Documents/Neuromint/$fileName',
+        'path': (res?['path'] as String?) ?? 'Download/Neuromint/$fileName',
       });
       if (controller != null) {
         await controller.runJavaScript(
@@ -493,14 +502,70 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
     }
   }
 
+  Future<void> _handleNativeSpeech(String rawMessage) async {
+    final controller = _controller;
+    String reqId = '';
+    try {
+      final dynamic decoded = jsonDecode(rawMessage);
+      if (decoded is! Map<String, dynamic>) return;
+      final String action = (decoded['action'] as String?) ?? 'start';
+      if (action == 'stop') {
+        try {
+          await _speechChannel.invokeMethod<bool>('stopSpeech');
+        } catch (_) {}
+        return;
+      }
+
+      reqId = (decoded['reqId'] as String?) ?? '';
+      final String locale = (decoded['lang'] as String?)?.trim().isNotEmpty == true
+          ? (decoded['lang'] as String).trim()
+          : 'ru-RU';
+      final String prompt = (decoded['prompt'] as String?)?.trim() ?? '';
+
+      // MainActivity checks and requests RECORD_AUDIO in-place without leaving the activity,
+      // and uses in-process SpeechRecognizer so the WebView never reloads or restarts.
+      final Map<dynamic, dynamic>? res =
+          await _speechChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'recognizeSpeech',
+        <String, dynamic>{
+          'lang': locale,
+          'prompt': prompt,
+        },
+      );
+      final String payload = jsonEncode(<String, dynamic>{
+        'ok': res?['ok'] == true,
+        'text': (res?['text'] as String?) ?? '',
+        'error': (res?['error'] as String?) ?? '',
+      });
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmSpeechResolve && window.__nmSpeechResolve(${jsonEncode(reqId)}, $payload);',
+        );
+      }
+    } catch (_) {
+      if (controller != null) {
+        await controller.runJavaScript(
+          'window.__nmSpeechResolve && window.__nmSpeechResolve(${jsonEncode(reqId)}, {"ok":false,"error":"unavailable"});',
+        );
+      }
+    }
+  }
+
   Future<void> _initApp() async {
     await _checkCustomSplash();
     final url = await _localServer.start();
 
     final controller = WebViewController(
       onPermissionRequest: (WebViewPermissionRequest request) async {
-        await Permission.microphone.request();
-        await request.grant();
+        PermissionStatus status = await Permission.microphone.status;
+        if (!status.isGranted) {
+          status = await Permission.microphone.request();
+        }
+        if (status.isGranted) {
+          await request.grant();
+        } else {
+          await request.deny();
+        }
       },
     )
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -549,6 +614,12 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
         'NeuroMintMonobankBg',
         onMessageReceived: (JavaScriptMessage msg) {
           _handleNativeMonobankBg(msg.message);
+        },
+      )
+      ..addJavaScriptChannel(
+        'NeuroMintSpeech',
+        onMessageReceived: (JavaScriptMessage msg) {
+          _handleNativeSpeech(msg.message);
         },
       )
       ..addJavaScriptChannel(

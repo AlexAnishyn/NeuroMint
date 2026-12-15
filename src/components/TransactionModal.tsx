@@ -22,6 +22,7 @@ import {
   type CategoryCustomizationState,
   type CustomCategoryDef,
 } from '../utils/customCategories';
+import { startSpeechRecognition, type SpeechSessionHandle } from '../utils/speechInput';
 import { analyzeCommentForTransaction, parseVoiceTransactions } from '../utils/voiceParser';
 import { formatIsoDateFriendly } from './UnifiedDatePickerModal';
 
@@ -50,17 +51,6 @@ export interface TransactionModalProps {
   onClose: () => void;
   onToast: (msg: string) => void;
 }
-
-type SpeechRecognitionCtor = new () => {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string }; isFinal?: boolean }> }) => void) | null;
-  onerror: ((ev: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-};
 
 const CAT_LONG_PRESS_MS = 450;
 
@@ -106,7 +96,7 @@ export function TransactionModal({
   const [editCatEmoji, setEditCatEmoji] = useState('✨');
   const [editCatColor, setEditCatColor] = useState('#6366f1');
 
-  const recRef = useRef<InstanceType<SpeechRecognitionCtor> | null>(null);
+  const speechRef = useRef<SpeechSessionHandle | null>(null);
   const manualCategoryRef = useRef(false);
   const typeRef = useRef<TxType>(type);
   const amountRef = useRef<string>(amount);
@@ -149,10 +139,9 @@ export function TransactionModal({
         window.clearTimeout(catPressTimerRef.current);
         catPressTimerRef.current = null;
       }
-      try {
-        recRef.current?.stop();
-      } catch {
-        // ignore
+      if (speechRef.current) {
+        speechRef.current.stop();
+        speechRef.current = null;
       }
       setRecording(false);
     };
@@ -294,38 +283,25 @@ export function TransactionModal({
   };
 
   const toggleCommentMic = () => {
-    if (recording) {
-      try {
-        recRef.current?.stop();
-      } catch {
-        // ignore
-      }
+    if (recording && speechRef.current) {
+      speechRef.current.stop();
+      speechRef.current = null;
       setRecording(false);
       return;
     }
-    const win = window as unknown as {
-      SpeechRecognition?: SpeechRecognitionCtor;
-      webkitSpeechRecognition?: SpeechRecognitionCtor;
-    };
-    const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SR) {
-      onToast(
-        pickLang(
-          lang,
-          'Speech recognition is not supported in this browser.',
-          'Голосовой ввод не поддерживается в этом браузере.',
-          'Голосове введення не підтримується у цьому браузері.'
-        )
-      );
-      return;
-    }
-    try {
-      const rec = new SR();
-      rec.lang = lang === 'en' ? 'en-US' : lang === 'uk' ? 'uk-UA' : 'ru-RU';
-      rec.interimResults = false;
-      rec.continuous = false;
-      rec.onresult = (ev) => {
-        const spoken = (ev.results?.[0]?.[0]?.transcript || '').trim();
+    setRecording(true);
+    const session = startSpeechRecognition({
+      lang,
+      continuous: false,
+      prompt: pickLang(
+        lang,
+        'Dictate comment or amount',
+        'Надиктуйте комментарий или сумму',
+        'Надиктуйте коментар або суму'
+      ),
+      onResult: (rawSpoken, isFinal) => {
+        if (!isFinal) return;
+        const spoken = rawSpoken.trim();
         if (!spoken) return;
 
         const now = new Date();
@@ -361,13 +337,18 @@ export function TransactionModal({
         } else {
           applySmartCategoryFromText(nextTitle, true);
         }
-      };
-      rec.onerror = () => setRecording(false);
-      rec.onend = () => setRecording(false);
-      recRef.current = rec;
-      setRecording(true);
-      rec.start();
-    } catch {
+      },
+      onError: (msg) => {
+        if (msg) onToast(msg);
+      },
+      onEnd: () => {
+        setRecording(false);
+        speechRef.current = null;
+      },
+    });
+    if (session) {
+      speechRef.current = session;
+    } else {
       setRecording(false);
     }
   };
@@ -864,12 +845,10 @@ export function TransactionModal({
           {editingTx && onDelete && (
             <button
               type="button"
-              onClick={() => {
-                onDelete(editingTx.id);
-                onClose();
-              }}
+              data-testid="tx-modal-delete-btn"
+              onClick={() => onDelete(editingTx.id)}
               aria-label={pickLang(lang, 'Delete', 'Удалить', 'Видалити')}
-              className="w-11 h-11 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 hover:bg-rose-500/25"
+              className="w-11 h-11 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 hover:bg-rose-500/25 cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
             </button>

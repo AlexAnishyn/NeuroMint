@@ -8,10 +8,7 @@ import {
   FileSpreadsheet,
   Mic,
   MicOff,
-  Pencil,
-  Plus,
   Search,
-  SlidersHorizontal,
   Trash2,
   Upload,
   X,
@@ -29,39 +26,16 @@ import type {
 import { formatDisplayNumber, getCurrencySymbol } from '../utils/currency';
 import type { CreatedGoogleSheetResult } from '../utils/googleSheetsTemplate';
 import { tryOpenNativeExternalUrl } from '../utils/googleSheetsTemplate';
+import { startSpeechRecognition, type SpeechSessionHandle } from '../utils/speechInput';
 import {
-  UTILITY_SERVICE_COLORS,
-  UTILITY_SERVICE_ICONS,
   combinedUtilityAmountInCurrency,
   filterCombinedUtilitiesByPayer,
   filterCombinedUtilitiesBySearch,
+  getReadableUtilityAmountColor,
   getUtilityServiceMeta,
-  normalizeUtilityServiceKey,
   utilityAmountInCurrency,
 } from '../utils/utilities';
 import type { UtilitiesImportResult } from '../utils/utilitiesSpreadsheet';
-
-interface SpeechRecognitionAlt {
-  transcript: string;
-}
-interface SpeechRecognitionRes {
-  0: SpeechRecognitionAlt;
-}
-interface SpeechRecognitionEv {
-  results: ArrayLike<SpeechRecognitionRes>;
-}
-interface SpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((ev: SpeechRecognitionEv) => void) | null;
-  onerror: ((ev: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
 
 export interface BulkUtilityPatch {
   currency?: CurrencyCode;
@@ -70,6 +44,7 @@ export interface BulkUtilityPatch {
 
 export interface UtilitiesTabProps {
   lang: LangCode;
+  darkMode?: boolean;
   displayCurrency: CurrencyCode;
   defaultCurrency: CurrencyCode;
   availableCurrencies?: CurrencyCode[];
@@ -86,9 +61,6 @@ export interface UtilitiesTabProps {
   onBulkUpdateUtilities?: (utilityRecordIds: string[], patch: BulkUtilityPatch) => void;
   onEditLinkedTransaction?: (txId: string) => void;
   onDeleteLinkedTransaction?: (txId: string) => void;
-  onAddService: (input: { label: string; icon: string; color: string }) => void;
-  onUpdateService: (id: string, patch: { label: string; icon: string; color: string }) => void;
-  onDeleteService: (id: string) => void;
   onPickDate?: (currentIso: string, title: string, allowClear: boolean, cb: (iso: string) => void) => void;
   onToast?: (msg: string) => void;
   periodKey?: string;
@@ -109,6 +81,7 @@ const PAGE_SIZE = 25;
 
 export const UtilitiesTab = React.memo(function UtilitiesTab({
   lang,
+  darkMode = false,
   displayCurrency,
   defaultCurrency,
   availableCurrencies = KNOWN_CURRENCIES,
@@ -125,9 +98,6 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   onBulkUpdateUtilities,
   onEditLinkedTransaction,
   onDeleteLinkedTransaction,
-  onAddService,
-  onUpdateService,
-  onDeleteService,
   onPickDate,
   onToast,
   periodKey,
@@ -147,9 +117,8 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [isVoiceListening, setIsVoiceListening] = useState(false);
 
-  // Collapsible tools
+  // Collapsible Spreadsheet I/O tool
   const [ioOpen, setIoOpen] = useState(false);
-  const [servicesOpen, setServicesOpen] = useState(false);
   const [importingBusy, setImportingBusy] = useState(false);
   const [importPreview, setImportPreview] = useState<{
     fileName: string;
@@ -158,25 +127,21 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     detectedLayout: UtilitiesImportResult['detectedLayout'];
   } | null>(null);
 
-  // Editable services form state
-  const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
-  const [svcLabel, setSvcLabel] = useState('');
-  const [svcIcon, setSvcIcon] = useState('💡');
-  const [svcColor, setSvcColor] = useState(UTILITY_SERVICE_COLORS[0]);
-
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef<string | null>(null);
-  const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
+  const speechRecRef = useRef<SpeechSessionHandle | null>(null);
 
   const visible = useMemo(() => {
     const byPayer = filterCombinedUtilitiesByPayer(entries, payerFilter);
     const byService = selectedServiceKey
-      ? byPayer.filter((u) => normalizeUtilityServiceKey(u.title) === selectedServiceKey)
+      ? byPayer.filter(
+          (u) => getUtilityServiceMeta(u.title, services, 0, u.service).key === selectedServiceKey
+        )
       : byPayer;
     return filterCombinedUtilitiesBySearch(byService, searchQuery, displayCurrency, rates);
-  }, [entries, payerFilter, selectedServiceKey, searchQuery, displayCurrency, rates]);
+  }, [entries, payerFilter, selectedServiceKey, services, searchQuery, displayCurrency, rates]);
 
   const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
   const remainingCount = Math.max(0, visible.length - pagedVisible.length);
@@ -217,11 +182,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     return () => {
       if (pressTimerRef.current !== null) window.clearTimeout(pressTimerRef.current);
       if (speechRecRef.current) {
-        try {
-          speechRecRef.current.abort();
-        } catch {
-          // ignore
-        }
+        speechRecRef.current.stop();
         speechRecRef.current = null;
       }
     };
@@ -229,57 +190,33 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
 
   const handleToggleVoiceSearch = () => {
     if (isVoiceListening && speechRecRef.current) {
-      try {
-        speechRecRef.current.stop();
-      } catch {
-        // ignore
-      }
-      setIsVoiceListening(false);
-      return;
-    }
-    const w = window as unknown as {
-      SpeechRecognition?: SpeechRecognitionCtor;
-      webkitSpeechRecognition?: SpeechRecognitionCtor;
-    };
-    const RecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!RecCtor) {
-      onToast?.(
-        pickLang(
-          lang,
-          'Voice search is not supported in this browser',
-          'Голосовой поиск не поддерживается в этом браузере',
-          'Голосовий пошук не підтримується у цьому браузері'
-        )
-      );
-      return;
-    }
-    try {
-      const rec = new RecCtor();
-      rec.lang = lang === 'uk' ? 'uk-UA' : lang === 'en' ? 'en-US' : 'ru-RU';
-      rec.continuous = false;
-      rec.interimResults = true;
-      rec.onresult = (ev) => {
-        let combined = '';
-        for (let i = 0; i < ev.results.length; i += 1) {
-          combined += ev.results[i][0]?.transcript || '';
-        }
-        const cleaned = combined.trim();
-        if (cleaned) setSearchQuery(cleaned);
-      };
-      rec.onerror = () => {
-        setIsVoiceListening(false);
-        speechRecRef.current = null;
-      };
-      rec.onend = () => {
-        setIsVoiceListening(false);
-        speechRecRef.current = null;
-      };
-      speechRecRef.current = rec;
-      setIsVoiceListening(true);
-      rec.start();
-    } catch {
-      setIsVoiceListening(false);
+      speechRecRef.current.stop();
       speechRecRef.current = null;
+      setIsVoiceListening(false);
+      return;
+    }
+
+    setIsVoiceListening(true);
+    const session = startSpeechRecognition({
+      lang,
+      continuous: false,
+      prompt: pickLang(lang, 'Search utilities...', 'Поиск по коммуналке...', 'Пошук по комуналці...'),
+      onResult: (text) => {
+        const cleaned = text.trim();
+        if (cleaned) setSearchQuery(cleaned);
+      },
+      onError: (msg) => {
+        if (msg) onToast?.(msg);
+      },
+      onEnd: () => {
+        setIsVoiceListening(false);
+        speechRecRef.current = null;
+      },
+    });
+    if (session) {
+      speechRecRef.current = session;
+    } else {
+      setIsVoiceListening(false);
     }
   };
 
@@ -379,36 +316,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     );
   };
 
-  const resetServiceForm = () => {
-    setEditingServiceId(null);
-    setSvcLabel('');
-    setSvcIcon('💡');
-    setSvcColor(UTILITY_SERVICE_COLORS[services.length % UTILITY_SERVICE_COLORS.length]);
-  };
 
-  const handleStartEditService = (svc: UtilityServiceDef) => {
-    setEditingServiceId(svc.id);
-    setSvcLabel(svc.label);
-    setSvcIcon(svc.icon);
-    setSvcColor(svc.color);
-  };
-
-  const handleSaveServiceForm = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = svcLabel.trim();
-    if (!cleaned) {
-      onToast?.(
-        pickLang(lang, 'Enter service name', 'Введите название услуги', 'Введіть назву послуги')
-      );
-      return;
-    }
-    if (editingServiceId) {
-      onUpdateService(editingServiceId, { label: cleaned, icon: svcIcon, color: svcColor });
-    } else {
-      onAddService({ label: cleaned, icon: svcIcon, color: svcColor });
-    }
-    resetServiceForm();
-  };
 
   const handleUtilitiesFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -529,9 +437,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
                   type="button"
                   data-testid="util-bulk-delete-btn"
                   onClick={() => {
-                    const ids = Array.from(selectedIds);
-                    setSelectedIds(new Set());
-                    onDeleteUtilities(ids);
+                    onDeleteUtilities(Array.from(selectedIds));
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-pill)] text-[11px] font-black bg-rose-600 text-white shadow-sm hover:opacity-95 cursor-pointer"
                 >
@@ -640,237 +546,38 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
         onChange={(e) => void handleUtilitiesFileChange(e)}
       />
 
-      {/* Compact 2-button toolbar: Таблица · Экспорт/Импорт + Услуги (Add / Edit services) */}
-      <div className="grid grid-cols-2 gap-2">
-        {(onExportUtilitiesXlsx || onParseUtilitiesFile || onOpenUtilitiesGoogleSheetsTemplate) && (
-          <button
-            type="button"
-            data-testid="util-io-toggle"
-            aria-expanded={ioOpen}
-            onClick={() => {
-              setIoOpen((v) => !v);
-              if (!ioOpen) setServicesOpen(false);
-            }}
-            className={`app-surface px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer border transition-colors ${
-              ioOpen
-                ? 'border-cyan-500/60 bg-cyan-500/[0.06]'
-                : 'border-cyan-500/20 hover:border-cyan-500/45'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-7 h-7 rounded-lg bg-cyan-500/12 text-cyan-600 dark:text-cyan-300 flex items-center justify-center shrink-0">
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs font-black leading-tight truncate">
-                  {pickLang(lang, 'Table · I/O', 'Таблица', 'Таблиця')}
-                </div>
-                <div className="text-[10px] font-bold text-muted leading-tight truncate">
-                  {pickLang(lang, 'Sheets / Excel', 'Google / Excel', 'Google / Excel')}
-                </div>
-              </div>
-            </div>
-            <ChevronDown
-              className={`w-3.5 h-3.5 text-muted shrink-0 transition-transform duration-200 ${
-                ioOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-        )}
-
+      {/* Compact full-width Spreadsheet Export / Import bar */}
+      {(onExportUtilitiesXlsx || onParseUtilitiesFile || onOpenUtilitiesGoogleSheetsTemplate) && (
         <button
           type="button"
-          data-testid="util-services-toggle"
-          aria-expanded={servicesOpen}
-          onClick={() => {
-            setServicesOpen((v) => !v);
-            if (!servicesOpen) setIoOpen(false);
-          }}
-          className={`app-surface px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer border transition-colors ${
-            servicesOpen
+          data-testid="util-io-toggle"
+          aria-expanded={ioOpen}
+          onClick={() => setIoOpen((v) => !v)}
+          className={`w-full app-surface px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer border transition-colors ${
+            ioOpen
               ? 'border-cyan-500/60 bg-cyan-500/[0.06]'
               : 'border-cyan-500/20 hover:border-cyan-500/45'
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-lg bg-violet-500/12 text-violet-600 dark:text-violet-300 flex items-center justify-center shrink-0">
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-7 h-7 rounded-lg bg-cyan-500/12 text-cyan-600 dark:text-cyan-300 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-3.5 h-3.5" />
             </span>
             <div className="min-w-0">
               <div className="text-xs font-black leading-tight truncate">
-                {pickLang(lang, 'Services', 'Услуги', 'Послуги')}
+                {pickLang(lang, 'Spreadsheet · Export & Import', 'Таблица · Экспорт и Импорт', 'Таблиця · Експорт та Імпорт')}
               </div>
               <div className="text-[10px] font-bold text-muted leading-tight truncate">
-                {pickLang(
-                  lang,
-                  `${services.length} editable`,
-                  `${services.length} · ред.`,
-                  `${services.length} · ред.`
-                )}
+                {pickLang(lang, 'Google Sheets / Excel template & upload', 'Google Таблицы / Excel · образец и загрузка', 'Google Таблиці / Excel · зразок та завантаження')}
               </div>
             </div>
           </div>
           <ChevronDown
-            className={`w-3.5 h-3.5 text-muted shrink-0 transition-transform duration-200 ${
-              servicesOpen ? 'rotate-180' : ''
+            className={`w-4 h-4 text-muted shrink-0 transition-transform duration-200 ${
+              ioOpen ? 'rotate-180' : ''
             }`}
           />
         </button>
-      </div>
-
-      {/* Expandable Editable Services Manager */}
-      {servicesOpen && (
-        <div
-          data-testid="util-services-panel"
-          className="app-surface p-3 space-y-3 border border-violet-500/30"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-black">
-              {pickLang(
-                lang,
-                'Manage utility services',
-                'Список услуг коммуналки',
-                'Список послуг комуналки'
-              )}
-            </div>
-            {editingServiceId && (
-              <button
-                type="button"
-                onClick={resetServiceForm}
-                className="text-[11px] font-extrabold text-cyan-600 dark:text-cyan-300 hover:underline cursor-pointer"
-              >
-                {pickLang(lang, 'Cancel edit', 'Отменить ред.', 'Скасувати ред.')}
-              </button>
-            )}
-          </div>
-
-          {/* Add / Edit Service form */}
-          <form onSubmit={handleSaveServiceForm} className="app-subsurface p-2.5 space-y-2 border border-slate-500/15">
-            <div className="flex items-center gap-1.5">
-              <span
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 border"
-                style={{ backgroundColor: `${svcColor}22`, borderColor: `${svcColor}66` }}
-              >
-                {svcIcon}
-              </span>
-              <input
-                type="text"
-                data-testid="util-service-name-input"
-                value={svcLabel}
-                onChange={(e) => setSvcLabel(e.target.value)}
-                placeholder={pickLang(
-                  lang,
-                  'Service name (e.g. Intercom, Parking)',
-                  'Название услуги (напр. Домофон, Парковка)',
-                  'Назва послуги (напр. Домофон, Парковка)'
-                )}
-                className="app-input flex-1 min-w-0 px-2.5 py-2 text-xs font-bold"
-              />
-              <button
-                type="submit"
-                data-testid="util-service-save-btn"
-                className="px-3 py-2 rounded-xl text-xs font-black text-white bg-cyan-600 hover:bg-cyan-700 shrink-0 inline-flex items-center gap-1 cursor-pointer"
-              >
-                {editingServiceId ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {editingServiceId
-                    ? pickLang(lang, 'Save', 'Сохр.', 'Збер.')
-                    : pickLang(lang, 'Add', 'Добавить', 'Додати')}
-                </span>
-              </button>
-            </div>
-
-            {/* Emoji picker */}
-            <div className="flex flex-wrap gap-1">
-              {UTILITY_SERVICE_ICONS.map((ic) => (
-                <button
-                  key={ic}
-                  type="button"
-                  onClick={() => setSvcIcon(ic)}
-                  className={`w-7 h-7 rounded-lg flex items-center justify-center text-sm transition-transform cursor-pointer border ${
-                    svcIcon === ic
-                      ? 'bg-cyan-500/20 border-cyan-500 scale-105'
-                      : 'border-transparent hover:bg-slate-500/10'
-                  }`}
-                >
-                  {ic}
-                </button>
-              ))}
-            </div>
-
-            {/* Color dots */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {UTILITY_SERVICE_COLORS.map((col) => (
-                <button
-                  key={col}
-                  type="button"
-                  aria-label={col}
-                  onClick={() => setSvcColor(col)}
-                  className={`w-5 h-5 rounded-full transition-transform cursor-pointer ${
-                    svcColor === col ? 'ring-2 ring-offset-2 ring-cyan-500 scale-110' : 'opacity-80 hover:opacity-100'
-                  }`}
-                  style={{ backgroundColor: col }}
-                />
-              ))}
-            </div>
-          </form>
-
-          {/* Existing services list */}
-          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
-            {services.map((svc) => {
-              const isEditing = editingServiceId === svc.id;
-              return (
-                <div
-                  key={svc.id}
-                  data-testid={`util-service-item-${svc.id}`}
-                  className={`app-subsurface px-2.5 py-2 flex items-center justify-between gap-2 border ${
-                    isEditing ? 'border-cyan-500 bg-cyan-500/10' : 'border-transparent'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0"
-                      style={{ backgroundColor: `${svc.color}22` }}
-                    >
-                      {svc.icon}
-                    </span>
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: svc.color }} />
-                    <span className="text-xs font-extrabold truncate">{svc.label}</span>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      data-testid={`util-service-edit-${svc.id}`}
-                      onClick={() => handleStartEditService(svc)}
-                      aria-label={pickLang(lang, 'Edit service', 'Редактировать услугу', 'Редагувати послугу')}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-cyan-600 hover:bg-cyan-500/10 cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    {services.length > 1 && (
-                      <button
-                        type="button"
-                        data-testid={`util-service-delete-${svc.id}`}
-                        onClick={() => {
-                          if (editingServiceId === svc.id) resetServiceForm();
-                          onDeleteService(svc.id);
-                        }}
-                        aria-label={pickLang(lang, 'Delete service', 'Удалить услугу', 'Видалити послугу')}
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       )}
 
       {/* Expandable Export / Import / Google Sheets Template panel */}
@@ -1133,7 +840,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
 
           <div className="space-y-1 max-h-48 overflow-y-auto">
             {importPreview.records.slice(0, 6).map((rec) => {
-              const meta = getUtilityServiceMeta(rec.title, services);
+              const meta = getUtilityServiceMeta(rec.title, services, 0, rec.service);
               return (
                 <div
                   key={rec.id}
@@ -1268,7 +975,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
 
                 <div className="space-y-1.5">
                   {items.map((item) => {
-                    const meta = getUtilityServiceMeta(item.title, services);
+                    const meta = getUtilityServiceMeta(item.title, services, 0, item.service);
                     const itemCurr = item.currency || defaultCurrency;
                     const sameCurr = itemCurr === displayCurrency;
                     const showNativePrimary = !sameCurr && displayCurrency === defaultCurrency;
@@ -1332,8 +1039,11 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
                             </span>
                           )}
                           <span
-                            className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
-                            style={{ backgroundColor: `${meta.color}20` }}
+                            className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 border"
+                            style={{
+                              backgroundColor: `${meta.color}1f`,
+                              borderColor: `${meta.color}42`,
+                            }}
                           >
                             {meta.icon}
                           </span>
@@ -1344,20 +1054,33 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
                             >
                               {item.title}
                             </div>
-                            <div className="mt-0.5 flex items-center gap-1.5">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1 min-w-0">
                               {isMine ? (
                                 <span
                                   data-testid="utility-source-badge-mine"
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-500/14 text-emerald-700 dark:text-emerald-300"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.58rem] font-extrabold leading-none whitespace-nowrap max-w-full truncate bg-emerald-500/14 text-emerald-700 dark:text-emerald-300"
                                 >
-                                  👤 {pickLang(lang, 'Mine · Operations', 'Мои · из Операций', 'Мої · з Операцій')}
+                                  👤 {pickLang(lang, 'Mine · Ops', 'Мои · Опер.', 'Мої · Опер.')}
                                 </span>
                               ) : (
                                 <span
                                   data-testid="utility-source-badge-relatives"
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-amber-500/14 text-amber-700 dark:text-amber-300"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.58rem] font-extrabold leading-none whitespace-nowrap max-w-full truncate bg-amber-500/14 text-amber-700 dark:text-amber-300"
                                 >
                                   👨‍👩‍👧 {pickLang(lang, 'Relatives', 'Родственники', 'Родичі')}
+                                </span>
+                              )}
+                              {meta.label.trim().toLowerCase() !== item.title.trim().toLowerCase() && (
+                                <span
+                                  data-testid="utility-service-badge"
+                                  style={{
+                                    backgroundColor: `${meta.color}1c`,
+                                    color: getReadableUtilityAmountColor(meta.color, darkMode),
+                                  }}
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[0.58rem] font-extrabold leading-none whitespace-nowrap max-w-full truncate"
+                                >
+                                  <span>{meta.icon}</span>
+                                  <span>{meta.label}</span>
                                 </span>
                               )}
                             </div>
@@ -1372,7 +1095,9 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
                           >
                             <div
                               data-testid="utility-row-amount"
-                              className="font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap text-cyan-700 dark:text-cyan-300"
+                              data-service-color={meta.color}
+                              style={{ color: getReadableUtilityAmountColor(meta.color, darkMode) }}
+                              className="font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap"
                             >
                               {primaryAmt}
                             </div>

@@ -126,6 +126,11 @@ export function sanitizeUtilityRecord(
       ? r.title.trim().slice(0, 80)
       : 'Коммуналка';
 
+  const service =
+    typeof r.service === 'string' && r.service.trim()
+      ? r.service.trim().slice(0, 48)
+      : undefined;
+
   const note =
     typeof r.note === 'string' && r.note.trim()
       ? r.note.trim().slice(0, 140)
@@ -142,6 +147,7 @@ export function sanitizeUtilityRecord(
   return {
     id,
     title,
+    ...(service ? { service } : {}),
     amount,
     currency,
     amountUAH,
@@ -208,7 +214,7 @@ export function filterUtilitiesBySearch(
   return list
     .filter((item) => {
       const converted = Math.round(utilityAmountInCurrency(item, displayCurrency, rates));
-      const haystack = `${item.title} ${item.note || ''} ${item.date} ${item.amount} ${item.currency} ${converted}`.toLowerCase();
+      const haystack = `${item.title} ${item.service || ''} ${item.note || ''} ${item.date} ${item.amount} ${item.currency} ${converted}`.toLowerCase();
       return tokens.every((tok) => haystack.includes(tok));
     })
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
@@ -267,11 +273,14 @@ export function buildUtilityTrendSeries(
   scope: UtilityPeriodScope,
   serviceKey: string | null,
   lang: LangCode,
-  rates: ExchangeRates
+  rates: ExchangeRates,
+  services?: UtilityServiceDef[]
 ): UtilityTrendResult {
   const dict = I18N[lang] || I18N.ru;
+  const svcList = services && services.length > 0 ? services : getDefaultUtilityServices(lang);
   const matchesService = (item: UtilityRecord) =>
-    !serviceKey || normalizeUtilityServiceKey(item.title) === serviceKey;
+    !serviceKey ||
+    getUtilityServiceMeta(item.title, svcList, 0, item.service).key === serviceKey;
 
   const allFiltered = allUtilities.filter(matchesService);
   const scopedFiltered = scopedUtilities.filter(matchesService);
@@ -429,6 +438,7 @@ export function buildUtilityTrendSeries(
 
 export interface UtilityVoiceDraft {
   title: string;
+  service?: string;
   amount: number;
   currency: CurrencyCode;
   amountUAH: number;
@@ -436,9 +446,147 @@ export interface UtilityVoiceDraft {
   note?: string;
 }
 
+const UTILITY_SYNONYM_GROUPS: Array<{ icon: string; serviceId: string; pattern: RegExp }> = [
+  {
+    icon: '⚡',
+    serviceId: 'svc_electricity',
+    pattern: /(свет|света|свету|світл|електр|электр|electric|power|дтек|dtek|yasno|ясно|квт)/i,
+  },
+  {
+    icon: '🔥',
+    serviceId: 'svc_gas',
+    pattern: /(?:^|[\s,.;])(газ[ауеоміы]?|газо[а-яёіїєґ]*|gas|нафтогаз|naftogaz|облгаз|міськгаз|горгаз)(?=$|[\s,.;])/i,
+  },
+  {
+    icon: '💧',
+    serviceId: 'svc_water',
+    pattern: /(вод[ауыеойі]?|водо[а-яёіїєґ]*|water|водоканал|каналіз|канализ)/i,
+  },
+  {
+    icon: '🌡️',
+    serviceId: 'svc_heating',
+    pattern: /(отоплен|опален|тепло|heat|батаре)/i,
+  },
+  {
+    icon: '🌐',
+    serviceId: 'svc_internet',
+    pattern: /(интернет|інтернет|internet|wifi|вайфай|связ|звʼяз|зв'яз|телеком)/i,
+  },
+  {
+    icon: '🏠',
+    serviceId: 'svc_rent_hoa',
+    pattern: /(квартплат|осбб|осб|жэк|жек|управ|содержан|утриман|жиль|житл|аренд|оренд|hoa|rent)/i,
+  },
+  {
+    icon: '🔑',
+    serviceId: 'svc_intercom',
+    pattern: /(домофон|intercom)/i,
+  },
+  {
+    icon: '🗑️',
+    serviceId: 'svc_waste',
+    pattern: /(мусор|смітт|вивіз|вывоз|waste|trash)/i,
+  },
+];
+
+function stemUtilityToken(word: string): string {
+  const low = word.trim().toLowerCase();
+  if (low.length <= 3) return low;
+  if (/[аяоеуюыиіїє]$/.test(low)) {
+    return low.slice(0, -1);
+  }
+  return low;
+}
+
 /**
- * Parses natural spoken or typed utility phrases (e.g. "Свет 1250 гривен, вода 420 вчера")
- * into category-free UtilityVoiceDraft items.
+ * Detects the best matching configured utility service category for a spoken/typed phrase
+ * (e.g. "Распределение газа" -> 🔥 Газ, "Горячая вода" -> 💧 Вода, "Электроэнергия" -> ⚡ Свет)
+ * WITHOUT modifying the original comment text.
+ */
+export function detectUtilityService(
+  rawTitle: string,
+  services?: UtilityServiceDef[],
+  lang: LangCode = 'ru'
+): UtilityServiceDef | null {
+  const cleaned = String(rawTitle || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return null;
+
+  const list = services && services.length > 0 ? services : getDefaultUtilityServices(lang);
+  const low = cleaned.toLowerCase();
+
+  // 1. Direct case-insensitive exact match against configured services
+  const exact = list.find((s) => s.label.trim().toLowerCase() === low);
+  if (exact) return exact;
+
+  // 2. Token-level stem match against configured services (supports inflections & custom services)
+  const tokens = low
+    .replace(/[,.;:!?()"'«»\-–—_]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+
+  if (tokens.length > 0) {
+    const tokenMatch = list.find((s) => {
+      const sTokens = s.label
+        .trim()
+        .toLowerCase()
+        .replace(/[,.;:!?()"'«»\-–—_]+/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3);
+      if (sTokens.length === 0) return false;
+      return sTokens.some((st) => {
+        const stStem = stemUtilityToken(st);
+        return tokens.some((tok) => {
+          const tokStem = stemUtilityToken(tok);
+          return tok === st || tok.startsWith(stStem) || st === tokStem;
+        });
+      });
+    });
+    if (tokenMatch) return tokenMatch;
+  }
+
+  // 3. Known semantic synonyms (e.g. "электроэнергия" -> "Свет", "водоканал" -> "Вода", "облгаз" -> "Газ")
+  for (let i = 0; i < UTILITY_SYNONYM_GROUPS.length; i += 1) {
+    const grp = UTILITY_SYNONYM_GROUPS[i];
+    if (grp.pattern.test(cleaned)) {
+      const target =
+        list.find((s) => s.id === grp.serviceId) ||
+        list.find((s) => s.icon === grp.icon);
+      if (target) return target;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Matches a spoken/typed utility title to a configured utility service label.
+ */
+export function matchUtilityServiceTitle(
+  rawTitle: string,
+  services?: UtilityServiceDef[],
+  lang: LangCode = 'ru'
+): string {
+  const detected = detectUtilityService(rawTitle, services, lang);
+  if (detected) return detected.label;
+
+  const cleaned = String(rawTitle || '')
+    .replace(/^(?:коммуналк[ауие]?|комуналк[ауие]?|оплат[ауи]|плат[еёі]ж|услуг[аи]?|послуг[аи]?|за|на|по)\s+/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) {
+    return pickLang(lang, 'Utility payment', 'Коммунальный платёж', 'Комунальний платіж');
+  }
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+/**
+ * Parses natural spoken or typed utility phrases (e.g. "Распределение газа 300, горячая вода 420")
+ * into UtilityVoiceDraft items:
+ * - `title` ALWAYS preserves exactly what the user spoke/typed (never replaced with a short label)
+ * - `service` holds the auto-detected utility service category (e.g. "Газ", "Вода", "Свет")
  */
 export function parseVoiceUtilityRecords(
   transcript: string,
@@ -448,6 +596,8 @@ export function parseVoiceUtilityRecords(
     activeMonth: number;
     rates: ExchangeRates;
     lang?: LangCode;
+    services?: UtilityServiceDef[];
+    now?: Date;
   }
 ): UtilityVoiceDraft[] {
   const rawDrafts = parseVoiceTransactions(transcript, {
@@ -455,24 +605,31 @@ export function parseVoiceUtilityRecords(
     activeYear: opts.activeYear,
     activeMonth: opts.activeMonth,
     rates: opts.rates,
+    now: opts.now,
   });
 
-  const fallbackTitle = pickLang(
-    opts.lang || 'ru',
-    'Utility payment',
-    'Коммунальный платёж',
-    'Комунальний платіж'
-  );
+  const lang = opts.lang || 'ru';
 
   return rawDrafts
-    .filter((d) => Number(d.amount) > 0)
+    .filter((d) => Number(d.amount) > 0 || (d.title || '').trim().length >= 2)
     .map((d) => {
-      const cleanedTitle = (d.title || '').trim() || fallbackTitle;
+      const rawTitle = (d.title || '').trim();
+      // If parseVoiceTransactions fell back to generic budget category name ("Прочие расходы") when no words were spoken
+      const isGenericBudgetFallback =
+        rawTitle.toLowerCase() === 'прочие расходы' || rawTitle.toLowerCase() === 'зарплата';
+      const spokenTitle = isGenericBudgetFallback ? '' : rawTitle;
+      const detectedSvc = detectUtilityService(spokenTitle, opts.services, lang);
+      const finalTitle =
+        spokenTitle ||
+        detectedSvc?.label ||
+        pickLang(lang, 'Utility payment', 'Коммунальный платёж', 'Комунальний платіж');
+      const amt = Math.round(Math.max(0, Number(d.amount) || 0) * 100) / 100;
       return {
-        title: cleanedTitle.charAt(0).toUpperCase() + cleanedTitle.slice(1),
-        amount: Math.round(Number(d.amount) * 100) / 100,
+        title: finalTitle,
+        service: detectedSvc?.label || undefined,
+        amount: amt,
         currency: d.currency,
-        amountUAH: toUAH(d.amount, d.currency, opts.rates),
+        amountUAH: amt > 0 ? toUAH(amt, d.currency, opts.rates) : 0,
         date: d.date,
       };
     });
@@ -589,21 +746,107 @@ export function deleteUtilityService(
   return services.filter((s) => s.id !== id);
 }
 
+const ICON_DEFAULT_COLOR_MAP: Record<string, string> = {
+  '⚡': '#f59e0b',
+  '🔥': '#f97316',
+  '💧': '#0ea5e9',
+  '🌡️': '#ef4444',
+  '🌐': '#6366f1',
+  '🏠': '#14b8a6',
+  '🔑': '#8b5cf6',
+  '🗑️': '#64748b',
+  '📺': '#06b6d4',
+  '🛡️': '#10b981',
+  '🚗': '#ec4899',
+  '💡': '#f59e0b',
+};
+
+export function getUtilityColorForIcon(icon: string, fallbackIdx = 0): string {
+  return (
+    ICON_DEFAULT_COLOR_MAP[icon] ||
+    UTILITY_SERVICE_COLORS[Math.abs(fallbackIdx) % UTILITY_SERVICE_COLORS.length]
+  );
+}
+
+/**
+ * Returns a vivid, contrast-safe version of a utility service color for amount typography
+ * in Light vs Dark mode (e.g., deepens bright amber on white cards and brightens slate on dark cards).
+ */
+export function getReadableUtilityAmountColor(hexColor: string, darkMode: boolean): string {
+  const low = String(hexColor || '').trim().toLowerCase();
+  if (!darkMode) {
+    if (low === '#f59e0b') return '#b45309'; // rich warm amber-gold on white
+    if (low === '#f97316') return '#c2410c'; // vivid burnt orange on white
+    if (low === '#0ea5e9') return '#0369a1'; // deep water blue on white
+    if (low === '#ef4444') return '#dc2626'; // crisp heating red on white
+    if (low === '#6366f1') return '#4338ca'; // deep internet indigo on white
+    if (low === '#14b8a6') return '#0f766e'; // deep teal on white
+    if (low === '#8b5cf6') return '#6d28d9'; // vivid violet on white
+    if (low === '#64748b') return '#475569'; // readable slate on white
+    if (low === '#10b981') return '#047857'; // crisp emerald on white
+    if (low === '#ec4899') return '#be185d'; // crisp magenta on white
+    return hexColor || '#0e7490';
+  }
+  if (low === '#f59e0b') return '#fbbf24'; // luminous electric gold on dark
+  if (low === '#f97316') return '#fb923c'; // luminous flame orange on dark
+  if (low === '#0ea5e9') return '#38bdf8'; // bright water sky on dark
+  if (low === '#ef4444') return '#f87171'; // bright warm red on dark
+  if (low === '#6366f1') return '#818cf8'; // bright indigo on dark
+  if (low === '#14b8a6') return '#2dd4bf'; // bright teal on dark
+  if (low === '#8b5cf6') return '#a78bfa'; // bright violet on dark
+  if (low === '#64748b') return '#cbd5e1'; // readable silver-slate on dark
+  if (low === '#10b981') return '#34d399'; // bright emerald on dark
+  if (low === '#ec4899') return '#f472b6'; // bright pink on dark
+  return hexColor || '#22d3ee';
+}
+
 export function getUtilityServiceMeta(
   title: string,
   services: UtilityServiceDef[],
-  fallbackIdx = 0
+  fallbackIdx = 0,
+  explicitService?: string
 ): { key: string; label: string; icon: string; color: string } {
-  const key = normalizeUtilityServiceKey(title);
-  const found = services.find((s) => normalizeUtilityServiceKey(s.label) === key);
-  if (found) {
-    return { key, label: found.label, icon: found.icon, color: found.color };
+  const exp = String(explicitService || '').trim();
+  if (exp) {
+    const expKey = normalizeUtilityServiceKey(exp);
+    const expFound =
+      services.find((s) => normalizeUtilityServiceKey(s.label) === expKey) ||
+      detectUtilityService(exp, services);
+    if (expFound) {
+      return {
+        key: normalizeUtilityServiceKey(expFound.label),
+        label: expFound.label,
+        icon: expFound.icon,
+        color: expFound.color,
+      };
+    }
+    const expIcon = getUtilityIcon(exp);
+    return {
+      key: expKey,
+      label: exp,
+      icon: expIcon,
+      color: getUtilityColorForIcon(expIcon, fallbackIdx),
+    };
   }
+
+  const key = normalizeUtilityServiceKey(title);
+  const found =
+    services.find((s) => normalizeUtilityServiceKey(s.label) === key) ||
+    detectUtilityService(title, services);
+  if (found) {
+    return {
+      key: normalizeUtilityServiceKey(found.label),
+      label: found.label,
+      icon: found.icon,
+      color: found.color,
+    };
+  }
+  const icon = getUtilityIcon(title);
   return {
     key,
     label: title.trim() || 'Коммуналка',
-    icon: getUtilityIcon(title),
-    color: UTILITY_SERVICE_COLORS[Math.abs(fallbackIdx) % UTILITY_SERVICE_COLORS.length],
+    icon,
+    color: getUtilityColorForIcon(icon, fallbackIdx),
   };
 }
 
@@ -675,6 +918,7 @@ export function buildCombinedUtilityEntries(
     combined.push({
       id: `rel_${u.id}`,
       title: (u.title || '').trim() || 'Коммуналка',
+      ...(u.service ? { service: u.service } : {}),
       amount: u.amount,
       currency: u.currency,
       amountUAH: utilityAmountUAH(u, rates),
@@ -723,7 +967,7 @@ export function filterCombinedUtilitiesBySearch(
   return list.filter((item) => {
     const converted = Math.round(combinedUtilityAmountInCurrency(item, displayCurrency, rates));
     const sourceLabel = item.source === 'mine' ? 'мои мой я mine' : 'родственники родители relatives';
-    const haystack = `${item.title} ${item.date} ${item.amount} ${item.currency} ${converted} ${sourceLabel}`.toLowerCase();
+    const haystack = `${item.title} ${item.service || ''} ${item.date} ${item.amount} ${item.currency} ${converted} ${sourceLabel}`.toLowerCase();
     return tokens.every((tok) => haystack.includes(tok));
   });
 }
@@ -800,7 +1044,8 @@ export function buildUtilityServiceBreakdown(
     const e = entries[i];
     const uah = combinedUtilityAmountUAH(e, rates);
     grandTotal += uah;
-    const key = normalizeUtilityServiceKey(e.title);
+    const meta = getUtilityServiceMeta(e.title, services, colorIdx, e.service);
+    const key = meta.key;
     const existing = map.get(key);
     if (existing) {
       existing.totalUAH += uah;
@@ -808,7 +1053,6 @@ export function buildUtilityServiceBreakdown(
       else existing.relativesUAH += uah;
       existing.count += 1;
     } else {
-      const meta = getUtilityServiceMeta(e.title, services, colorIdx);
       colorIdx += 1;
       map.set(key, {
         key,

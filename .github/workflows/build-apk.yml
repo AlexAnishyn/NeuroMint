@@ -148,6 +148,8 @@ jobs:
               __PKG__
 
               import android.Manifest
+              import android.app.Activity
+              import android.app.DownloadManager
               import android.app.Notification
               import android.app.NotificationChannel
               import android.app.NotificationManager
@@ -163,9 +165,15 @@ jobs:
               import android.content.pm.PackageManager
               import android.net.Uri
               import android.os.Build
+              import android.os.Bundle
               import android.os.Environment
+              import android.os.Handler
+              import android.os.Looper
               import android.provider.DocumentsContract
               import android.provider.MediaStore
+              import android.speech.RecognitionListener
+              import android.speech.RecognizerIntent
+              import android.speech.SpeechRecognizer
               import androidx.core.app.ActivityCompat
               import androidx.core.content.ContextCompat
               import androidx.core.content.FileProvider
@@ -175,10 +183,20 @@ jobs:
               import java.io.File
 
               class MainActivity : FlutterFragmentActivity() {
+                  private var pendingSpeechResult: MethodChannel.Result? = null
+                  private var pendingSpeechLocale: String = "ru-RU"
+                  private var pendingSpeechPrompt: String = ""
+                  private var speechRecognizer: SpeechRecognizer? = null
+                  private var speechCompleted: Boolean = false
+                  private val mainHandler = Handler(Looper.getMainLooper())
+
                   companion object {
                       private const val SHEETS_CHANNEL = "com.neuromint/sheets"
                       private const val AUTOBACKUP_CHANNEL = "com.neuromint/autobackup"
                       private const val MONOBANK_BG_CHANNEL = "com.neuromint/monobank_bg"
+                      private const val SPEECH_CHANNEL = "com.neuromint/speech"
+                      private const val SPEECH_REQ_CODE = 9202
+                      private const val SPEECH_PERM_REQ_CODE = 9203
                       private const val XLSX_MIME =
                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                       private const val GOOGLE_SHEETS_PKG = "com.google.android.apps.docs.editors.sheets"
@@ -232,7 +250,7 @@ jobs:
                           .setMethodCallHandler { call, result ->
                               val rawName = (call.argument<String>("fileName") ?: "neuromint-auto-backup.json").trim()
                               val safeName = rawName.replace(Regex("[^A-Za-z0-9._\\-]"), "_").ifBlank { "neuromint-auto-backup.json" }
-                              val displayPath = "Documents/Neuromint/$safeName"
+                              val displayPath = "Download/Neuromint/$safeName"
                               when (call.method) {
                                   "saveBackup" -> {
                                       try {
@@ -257,7 +275,7 @@ jobs:
                                   }
                                   "openBackupFolder" -> {
                                       try {
-                                          val opened = openPublicBackupFolder()
+                                          val opened = openPublicBackupFolder(safeName)
                                           result.success(mapOf("ok" to opened, "path" to displayPath))
                                       } catch (_: Exception) {
                                           result.success(mapOf("ok" to false, "path" to displayPath))
@@ -332,6 +350,202 @@ jobs:
                                   else -> result.notImplemented()
                               }
                           }
+
+                      MethodChannel(messenger, SPEECH_CHANNEL)
+                          .setMethodCallHandler { call, result ->
+                              when (call.method) {
+                                  "stopSpeech" -> {
+                                      mainHandler.post {
+                                          try {
+                                              speechRecognizer?.stopListening()
+                                          } catch (_: Exception) {
+                                              // ignore
+                                          }
+                                      }
+                                      result.success(true)
+                                  }
+                                  "recognizeSpeech" -> {
+                                      val locale = (call.argument<String>("lang") ?: "ru-RU").trim().ifBlank { "ru-RU" }
+                                      val prompt = (call.argument<String>("prompt") ?: "").trim()
+                                      finishPendingSpeech(mapOf("ok" to false, "error" to "cancelled"))
+                                      pendingSpeechResult = result
+                                      pendingSpeechLocale = locale
+                                      pendingSpeechPrompt = prompt
+                                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                                          == PackageManager.PERMISSION_GRANTED
+                                      ) {
+                                          startSpeechCapture(locale, prompt)
+                                      } else {
+                                          ActivityCompat.requestPermissions(
+                                              this,
+                                              arrayOf(Manifest.permission.RECORD_AUDIO),
+                                              SPEECH_PERM_REQ_CODE
+                                          )
+                                      }
+                                  }
+                                  else -> result.notImplemented()
+                              }
+                          }
+                  }
+
+                  private fun destroySpeechRecognizer() {
+                      try {
+                          speechRecognizer?.cancel()
+                          speechRecognizer?.destroy()
+                      } catch (_: Exception) {
+                          // ignore
+                      }
+                      speechRecognizer = null
+                  }
+
+                  private fun finishPendingSpeech(payload: Map<String, Any>) {
+                      speechCompleted = true
+                      val pending = pendingSpeechResult
+                      pendingSpeechResult = null
+                      destroySpeechRecognizer()
+                      try {
+                          pending?.success(payload)
+                      } catch (_: Exception) {
+                          // ignore already replied
+                      }
+                  }
+
+                  private fun startSpeechCapture(locale: String, prompt: String) {
+                      mainHandler.post {
+                          if (pendingSpeechResult == null) return@post
+                          if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                              launchRecognizerIntentFallback(locale, prompt)
+                              return@post
+                          }
+                          try {
+                              destroySpeechRecognizer()
+                              speechCompleted = false
+                              val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                              speechRecognizer = recognizer
+                              var lastPartial = ""
+
+                              recognizer.setRecognitionListener(object : RecognitionListener {
+                                  override fun onReadyForSpeech(params: Bundle?) {}
+                                  override fun onBeginningOfSpeech() {}
+                                  override fun onRmsChanged(rmsdB: Float) {}
+                                  override fun onBufferReceived(buffer: ByteArray?) {}
+                                  override fun onEndOfSpeech() {}
+                                  override fun onEvent(eventType: Int, params: Bundle?) {}
+
+                                  override fun onPartialResults(partialResults: Bundle?) {
+                                      val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                      val piece = matches?.firstOrNull()?.trim().orEmpty()
+                                      if (piece.isNotEmpty()) {
+                                          lastPartial = piece
+                                      }
+                                  }
+
+                                  override fun onResults(results: Bundle?) {
+                                      if (speechCompleted) return
+                                      val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                      val text = matches?.firstOrNull()?.trim().orEmpty().ifEmpty { lastPartial }
+                                      if (text.isNotEmpty()) {
+                                          finishPendingSpeech(mapOf("ok" to true, "text" to text))
+                                      } else {
+                                          finishPendingSpeech(mapOf("ok" to false, "error" to "no-speech"))
+                                      }
+                                  }
+
+                                  override fun onError(error: Int) {
+                                      if (speechCompleted) return
+                                      if (lastPartial.isNotEmpty() &&
+                                          (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                                      ) {
+                                          finishPendingSpeech(mapOf("ok" to true, "text" to lastPartial))
+                                          return
+                                      }
+                                      if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                                          destroySpeechRecognizer()
+                                          launchRecognizerIntentFallback(locale, prompt)
+                                          return
+                                      }
+                                      val code = when (error) {
+                                          SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "permission-denied"
+                                          SpeechRecognizer.ERROR_AUDIO -> "audio-capture"
+                                          SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "network"
+                                          SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no-speech"
+                                          else -> "unavailable"
+                                      }
+                                      finishPendingSpeech(mapOf("ok" to false, "error" to code))
+                                  }
+                              })
+
+                              val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                  putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                  putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+                                  putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
+                                  putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                                  putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                                  putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                              }
+                              recognizer.startListening(intent)
+                          } catch (_: Exception) {
+                              destroySpeechRecognizer()
+                              launchRecognizerIntentFallback(locale, prompt)
+                          }
+                      }
+                  }
+
+                  private fun launchRecognizerIntentFallback(locale: String, prompt: String) {
+                      try {
+                          val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                              putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                              putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
+                              putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale)
+                              putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                              if (prompt.isNotBlank()) {
+                                  putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+                              }
+                          }
+                          @Suppress("DEPRECATION")
+                          startActivityForResult(intent, SPEECH_REQ_CODE)
+                      } catch (_: Exception) {
+                          finishPendingSpeech(mapOf("ok" to false, "error" to "unavailable"))
+                      }
+                  }
+
+                  override fun onRequestPermissionsResult(
+                      requestCode: Int,
+                      permissions: Array<out String>,
+                      grantResults: IntArray
+                  ) {
+                      super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+                      if (requestCode == SPEECH_PERM_REQ_CODE) {
+                          if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                              startSpeechCapture(pendingSpeechLocale, pendingSpeechPrompt)
+                          } else {
+                              finishPendingSpeech(mapOf("ok" to false, "error" to "permission-denied"))
+                          }
+                      }
+                  }
+
+                  override fun onDestroy() {
+                      destroySpeechRecognizer()
+                      super.onDestroy()
+                  }
+
+                  @Suppress("DEPRECATION")
+                  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                      super.onActivityResult(requestCode, resultCode, data)
+                      if (requestCode == SPEECH_REQ_CODE) {
+                          if (pendingSpeechResult == null) return
+                          if (resultCode == Activity.RESULT_OK) {
+                              val matches = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                              val text = matches?.firstOrNull()?.trim() ?: ""
+                              if (text.isNotEmpty()) {
+                                  finishPendingSpeech(mapOf("ok" to true, "text" to text))
+                              } else {
+                                  finishPendingSpeech(mapOf("ok" to false, "error" to "no-speech"))
+                              }
+                          } else {
+                              finishPendingSpeech(mapOf("ok" to false, "error" to "cancelled"))
+                          }
+                      }
                   }
 
                   private fun ensureNotificationChannel() {
@@ -385,16 +599,17 @@ jobs:
 
                   private fun savePublicBackup(safeName: String, content: String): String? {
                       val bytes = content.toByteArray(Charsets.UTF_8)
-                      // Android 10+ (API 29+): write directly into public Documents/Neuromint via MediaStore (zero permissions needed, 100% visible in Files app)
+                      // Android 10+ (API 29+): write directly into public Download/Neuromint via MediaStore.Downloads
+                      // (zero runtime permissions required and 100% visible in every Android file explorer under Загрузки/Neuromint)
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          val dlRelPath = "${Environment.DIRECTORY_DOWNLOADS}/Neuromint/"
                           try {
-                              val relPath = "${Environment.DIRECTORY_DOCUMENTS}/Neuromint/"
-                              val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                              val dlCollection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                               val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND (${MediaStore.MediaColumns.RELATIVE_PATH}=? OR ${MediaStore.MediaColumns.RELATIVE_PATH}=?)"
-                              val selectionArgs = arrayOf(safeName, relPath, "${Environment.DIRECTORY_DOCUMENTS}/Neuromint")
+                              val selectionArgs = arrayOf(safeName, dlRelPath, "${Environment.DIRECTORY_DOWNLOADS}/Neuromint")
                               var existingUri: Uri? = null
                               contentResolver.query(
-                                  collection,
+                                  dlCollection,
                                   arrayOf(MediaStore.MediaColumns._ID),
                                   selection,
                                   selectionArgs,
@@ -402,7 +617,7 @@ jobs:
                               )?.use { cursor ->
                                   if (cursor.moveToFirst()) {
                                       val id = cursor.getLong(0)
-                                      existingUri = ContentUris.withAppendedId(collection, id)
+                                      existingUri = ContentUris.withAppendedId(dlCollection, id)
                                   }
                               }
 
@@ -410,12 +625,56 @@ jobs:
                                   val values = ContentValues().apply {
                                       put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
                                       put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                                      put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                                      put(MediaStore.MediaColumns.RELATIVE_PATH, dlRelPath)
                                       put(MediaStore.MediaColumns.IS_PENDING, 1)
                                   }
-                                  contentResolver.insert(collection, values)
+                                  contentResolver.insert(dlCollection, values)
                               }
 
+                              if (targetUri != null) {
+                                  contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
+                                      out.write(bytes)
+                                      out.flush()
+                                  }
+                                  if (existingUri == null) {
+                                      val doneValues = ContentValues().apply {
+                                          put(MediaStore.MediaColumns.IS_PENDING, 0)
+                                      }
+                                      contentResolver.update(targetUri, doneValues, null, null)
+                                  }
+                                  return "Download/Neuromint/$safeName"
+                              }
+                          } catch (_: Exception) {
+                              // Try Documents MediaStore fallback below
+                          }
+
+                          try {
+                              val docRelPath = "${Environment.DIRECTORY_DOCUMENTS}/Neuromint/"
+                              val docCollection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                              val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND (${MediaStore.MediaColumns.RELATIVE_PATH}=? OR ${MediaStore.MediaColumns.RELATIVE_PATH}=?)"
+                              val selectionArgs = arrayOf(safeName, docRelPath, "${Environment.DIRECTORY_DOCUMENTS}/Neuromint")
+                              var existingUri: Uri? = null
+                              contentResolver.query(
+                                  docCollection,
+                                  arrayOf(MediaStore.MediaColumns._ID),
+                                  selection,
+                                  selectionArgs,
+                                  null
+                              )?.use { cursor ->
+                                  if (cursor.moveToFirst()) {
+                                      val id = cursor.getLong(0)
+                                      existingUri = ContentUris.withAppendedId(docCollection, id)
+                                  }
+                              }
+                              val targetUri = existingUri ?: run {
+                                  val values = ContentValues().apply {
+                                      put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                                      put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                                      put(MediaStore.MediaColumns.RELATIVE_PATH, docRelPath)
+                                      put(MediaStore.MediaColumns.IS_PENDING, 1)
+                                  }
+                                  contentResolver.insert(docCollection, values)
+                              }
                               if (targetUri != null) {
                                   contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
                                       out.write(bytes)
@@ -434,110 +693,167 @@ jobs:
                           }
                       }
 
-                      // Android <= 9: write to public Documents/Neuromint directory
+                      // Android <= 9: write to public Download/Neuromint directory
                       try {
                           @Suppress("DEPRECATION")
-                          val publicDocs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-                          val publicDir = File(publicDocs, "Neuromint")
+                          val publicDl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                          val publicDir = File(publicDl, "Neuromint")
                           if (!publicDir.exists()) {
                               publicDir.mkdirs()
                           }
                           val outFile = File(publicDir, safeName)
                           outFile.writeBytes(bytes)
-                          return "Documents/Neuromint/$safeName"
+                          return "Download/Neuromint/$safeName"
                       } catch (_: Exception) {
                           // Fallback to app external dir
                       }
 
-                      val fallbackDir = File(getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir, "Neuromint")
+                      val fallbackDir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir, "Neuromint")
                       if (!fallbackDir.exists()) {
                           fallbackDir.mkdirs()
                       }
                       File(fallbackDir, safeName).writeBytes(bytes)
-                      return "Documents/Neuromint/$safeName"
+                      return "Android/data/$packageName/files/Download/Neuromint/$safeName"
                   }
 
                   private fun readPublicBackup(safeName: String): String? {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                          try {
-                              val relPath = "${Environment.DIRECTORY_DOCUMENTS}/Neuromint/"
-                              val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                              val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND (${MediaStore.MediaColumns.RELATIVE_PATH}=? OR ${MediaStore.MediaColumns.RELATIVE_PATH}=?)"
-                              val selectionArgs = arrayOf(safeName, relPath, "${Environment.DIRECTORY_DOCUMENTS}/Neuromint")
-                              contentResolver.query(
-                                  collection,
-                                  arrayOf(MediaStore.MediaColumns._ID),
-                                  selection,
-                                  selectionArgs,
-                                  null
-                              )?.use { cursor ->
-                                  if (cursor.moveToFirst()) {
-                                      val id = cursor.getLong(0)
-                                      val uri = ContentUris.withAppendedId(collection, id)
-                                      contentResolver.openInputStream(uri)?.use { input ->
-                                          return input.bufferedReader(Charsets.UTF_8).readText()
+                          val searches = listOf(
+                              Pair(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_DOWNLOADS),
+                              Pair(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_DOCUMENTS)
+                          )
+                          for ((collection, rootDir) in searches) {
+                              try {
+                                  val relPath = "$rootDir/Neuromint/"
+                                  val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND (${MediaStore.MediaColumns.RELATIVE_PATH}=? OR ${MediaStore.MediaColumns.RELATIVE_PATH}=?)"
+                                  val selectionArgs = arrayOf(safeName, relPath, "$rootDir/Neuromint")
+                                  contentResolver.query(
+                                      collection,
+                                      arrayOf(MediaStore.MediaColumns._ID),
+                                      selection,
+                                      selectionArgs,
+                                      null
+                                  )?.use { cursor ->
+                                      if (cursor.moveToFirst()) {
+                                          val id = cursor.getLong(0)
+                                          val uri = ContentUris.withAppendedId(collection, id)
+                                          contentResolver.openInputStream(uri)?.use { input ->
+                                              return input.bufferedReader(Charsets.UTF_8).readText()
+                                          }
                                       }
                                   }
+                              } catch (_: Exception) {
+                                  // Try next collection
+                              }
+                          }
+                      }
+
+                      val legacyDirs = listOf(
+                          Environment.DIRECTORY_DOWNLOADS,
+                          Environment.DIRECTORY_DOCUMENTS
+                      )
+                      for (dirName in legacyDirs) {
+                          try {
+                              @Suppress("DEPRECATION")
+                              val publicFile = File(
+                                  File(Environment.getExternalStoragePublicDirectory(dirName), "Neuromint"),
+                                  safeName
+                              )
+                              if (publicFile.exists()) {
+                                  return publicFile.readText(Charsets.UTF_8)
                               }
                           } catch (_: Exception) {
-                              // Fallback below
+                              // Try next
+                          }
+                          try {
+                              val fallbackFile = File(
+                                  File(getExternalFilesDir(dirName) ?: filesDir, "Neuromint"),
+                                  safeName
+                              )
+                              if (fallbackFile.exists()) {
+                                  return fallbackFile.readText(Charsets.UTF_8)
+                              }
+                          } catch (_: Exception) {
+                              // Try next
                           }
                       }
-
-                      try {
-                          @Suppress("DEPRECATION")
-                          val publicFile = File(
-                              File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Neuromint"),
-                              safeName
-                          )
-                          if (publicFile.exists()) {
-                              return publicFile.readText(Charsets.UTF_8)
-                          }
-                      } catch (_: Exception) {
-                          // Fallback below
-                      }
-
-                      val fallbackFile = File(
-                          File(getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir, "Neuromint"),
-                          safeName
-                      )
-                      return if (fallbackFile.exists()) fallbackFile.readText(Charsets.UTF_8) else null
+                      return null
                   }
 
-                  private fun openPublicBackupFolder(): Boolean {
-                      val folderDocUri = Uri.parse(
-                          "content://com.android.externalstorage.documents/document/primary%3ADocuments%2FNeuromint"
+                  private fun openPublicBackupFolder(safeName: String): Boolean {
+                      val dlFolderUri = DocumentsContract.buildDocumentUri(
+                          "com.android.externalstorage.documents",
+                          "primary:Download/Neuromint"
                       )
-                      // 1. Direct Android Files / DocumentsUI folder view
+                      // Never gate on resolveActivity() because Android 11+ package visibility can return null
+                      // even when system Activities are launchable directly.
                       val intents = listOf(
                           Intent(Intent.ACTION_VIEW).apply {
-                              setDataAndType(folderDocUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                              setDataAndType(dlFolderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                              setPackage("com.google.android.documentsui")
                               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                           },
                           Intent(Intent.ACTION_VIEW).apply {
-                              setDataAndType(folderDocUri, "resource/folder")
+                              setDataAndType(dlFolderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                              setPackage("com.android.documentsui")
+                              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                          },
+                          Intent(Intent.ACTION_VIEW).apply {
+                              setDataAndType(dlFolderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                          },
+                          Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
                               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                           },
-                          Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                              addCategory(Intent.CATEGORY_OPENABLE)
-                              type = "*/*"
-                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                  putExtra(DocumentsContract.EXTRA_INITIAL_URI, folderDocUri)
-                              }
-                              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                          },
-                          Intent("android.intent.action.VIEW_DOWNLOADS").apply {
+                          Intent(Intent.ACTION_VIEW).apply {
+                              setDataAndType(dlFolderUri, "resource/folder")
                               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                           }
                       )
                       for (intent in intents) {
                           try {
-                              if (intent.resolveActivity(packageManager) != null) {
-                                  startActivity(intent)
+                              startActivity(intent)
+                              return true
+                          } catch (_: Exception) {
+                              // Try next intent
+                          }
+                      }
+
+                      // Fallback: launch known OEM File Manager apps directly
+                      val fileManagers = listOf(
+                          "com.google.android.documentsui",
+                          "com.android.documentsui",
+                          "com.sec.android.app.myfiles",
+                          "com.mi.android.globalFileexplorer",
+                          "com.google.android.apps.nbu.files",
+                          "com.coloros.filemanager",
+                          "com.oneplus.filemanager"
+                      )
+                      for (pkg in fileManagers) {
+                          try {
+                              val launch = packageManager.getLaunchIntentForPackage(pkg)
+                              if (launch != null) {
+                                  launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                  startActivity(launch)
                                   return true
                               }
                           } catch (_: Exception) {
-                              // Try next intent
+                              // Try next
+                          }
+                      }
+
+                      // Last-resort fallback: share the backup JSON file directly so the button always works
+                      val existing = readPublicBackup(safeName)
+                      if (existing != null) {
+                          try {
+                              return shareBytesFile(
+                                  safeName,
+                                  "application/json",
+                                  "NeuroMint Backup",
+                                  existing.toByteArray(Charsets.UTF_8)
+                              )
+                          } catch (_: Exception) {
+                              // ignore
                           }
                       }
                       return false
@@ -1056,9 +1372,21 @@ jobs:
           query_entries = (
               '        <package android:name="com.google.android.apps.docs.editors.sheets" />\n'
               '        <package android:name="com.google.android.apps.docs" />\n'
+              '        <package android:name="com.google.android.documentsui" />\n'
+              '        <package android:name="com.android.documentsui" />\n'
+              '        <package android:name="com.sec.android.app.myfiles" />\n'
+              '        <package android:name="com.mi.android.globalFileexplorer" />\n'
+              '        <package android:name="com.google.android.apps.nbu.files" />\n'
               '        <intent>\n'
               '            <action android:name="android.intent.action.VIEW" />\n'
               '            <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />\n'
+              '        </intent>\n'
+              '        <intent>\n'
+              '            <action android:name="android.intent.action.VIEW" />\n'
+              '            <data android:mimeType="vnd.android.document/directory" />\n'
+              '        </intent>\n'
+              '        <intent>\n'
+              '            <action android:name="android.intent.action.VIEW_DOWNLOADS" />\n'
               '        </intent>\n'
               '        <intent>\n'
               '            <action android:name="android.intent.action.VIEW" />\n'
@@ -1067,6 +1395,12 @@ jobs:
               '        <intent>\n'
               '            <action android:name="android.intent.action.VIEW" />\n'
               '            <data android:scheme="http" />\n'
+              '        </intent>\n'
+              '        <intent>\n'
+              '            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />\n'
+              '        </intent>\n'
+              '        <intent>\n'
+              '            <action android:name="android.speech.RecognitionService" />\n'
               '        </intent>'
           )
           if 'com.google.android.apps.docs.editors.sheets' not in xml:
@@ -1113,35 +1447,52 @@ jobs:
           mkdir -p ~/.gradle/init.d
           cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
           def MIRROR_URL = "https://maven-central.storage-download.googleapis.com/maven2"
-          gradle.beforeSettings { settings ->
-              settings.pluginManagement.repositories.all { repo ->
+          def MIRROR_EU_URL = "https://maven-central-eu.storage-download.googleapis.com/maven2"
+
+          def patchRepos = { repos, boolean prependMirrors ->
+              if (prependMirrors) {
+                  repos.google()
+                  repos.maven {
+                      name = "GoogleMavenCentralMirror"
+                      url = MIRROR_URL
+                  }
+                  repos.maven {
+                      name = "GoogleMavenCentralMirrorEU"
+                      url = MIRROR_EU_URL
+                  }
+              }
+              repos.all { repo ->
                   if (repo instanceof MavenArtifactRepository) {
                       def u = repo.url.toString()
                       if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
                           repo.setUrl(MIRROR_URL)
-                      }
-                  }
-              }
-          }
-          allprojects {
-              buildscript {
-                  repositories.all { repo ->
-                      if (repo instanceof MavenArtifactRepository) {
-                          def u = repo.url.toString()
-                          if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
-                              repo.setUrl(MIRROR_URL)
+                      } else if (u.contains("plugins.gradle.org/m2") && prependMirrors) {
+                          try {
+                              repo.content {
+                                  excludeGroup("org.jetbrains.kotlin")
+                                  excludeGroup("org.jetbrains.kotlinx")
+                                  excludeGroupByRegex("com\\.android.*")
+                                  excludeGroupByRegex("androidx\\..*")
+                                  excludeGroupByRegex("com\\.google\\..*")
+                              }
+                          } catch (ignored) {
                           }
                       }
                   }
               }
-              repositories.all { repo ->
-                  if (repo instanceof MavenArtifactRepository) {
-                      def u = repo.url.toString()
-                      if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
-                          repo.setUrl(MIRROR_URL)
-                      }
-                  }
+          }
+
+          gradle.beforeSettings { settings ->
+              patchRepos(settings.pluginManagement.repositories, true)
+              settings.pluginManagement.repositories.gradlePluginPortal()
+              patchRepos(settings.dependencyResolutionManagement.repositories, false)
+          }
+
+          allprojects {
+              buildscript {
+                  patchRepos(repositories, true)
               }
+              patchRepos(repositories, false)
           }
           EOF
 

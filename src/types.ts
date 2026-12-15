@@ -22,7 +22,8 @@ export interface Transaction {
 
 export interface UtilityRecord {
   id: string;
-  title: string; // e.g. Свет, Газ, Вода, Домофон, Интернет, Отопление
+  title: string; // Exact user comment/description, e.g. "Распределение газа" or "Свет"
+  service?: string; // Matched utility service category label, e.g. "Газ", "Свет", "Вода"
   amount: number;
   currency: CurrencyCode;
   amountUAH: number;
@@ -43,6 +44,7 @@ export type UtilityPayerFilter = 'all' | 'mine' | 'relatives';
 export interface CombinedUtilityEntry {
   id: string;
   title: string;
+  service?: string;
   amount: number;
   currency: CurrencyCode;
   amountUAH: number;

@@ -5,7 +5,7 @@ import type { MonobankSavedConfig } from './monobankSync';
 export const STORAGE_KEY_AUTOBACKUP_ENABLED = 'neuromint_autobackup_enabled_v1';
 export const STORAGE_KEY_AUTOBACKUP_SNAPSHOT = 'neuromint_auto_backup_v1';
 export const STORAGE_KEY_AUTOBACKUP_META = 'neuromint_autobackup_meta_v1';
-export const DEFAULT_AUTOBACKUP_PATH = 'Documents/Neuromint/neuromint-auto-backup.json';
+export const DEFAULT_AUTOBACKUP_PATH = 'Download/Neuromint/neuromint-auto-backup.json';
 
 export interface AutoBackupMeta {
   savedAt: string;
@@ -229,6 +229,10 @@ export async function openAutoBackupFolder(
   fallbackJson?: string
 ): Promise<{ opened: 'android_folder' | 'web_download' | 'failed'; path: string }> {
   if (isNativeAutoBackupAvailable()) {
+    // Ensure the folder & backup file exist right now before opening the file manager
+    if (fallbackJson && fallbackJson.trim().startsWith('{')) {
+      await invokeNativeAutoBackup('save', fallbackJson);
+    }
     const res = await invokeNativeAutoBackup('openFolder');
     if (res.ok) {
       return { opened: 'android_folder', path: res.path || DEFAULT_AUTOBACKUP_PATH };

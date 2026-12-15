@@ -3,6 +3,7 @@ import { ExternalLink, FileSpreadsheet, Mic, Moon, Sun, X } from 'lucide-react';
 import { AnalyticsTab } from './components/AnalyticsTab';
 import { AppLockScreen } from './components/AppLockScreen';
 import { CalendarModal } from './components/CalendarModal';
+import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { FullscreenChartModal } from './components/FullscreenChartModal';
 import { HeroBalanceCard } from './components/HeroBalanceCard';
 import { NeuroMintLogo } from './components/NeuroMintLogo';
@@ -98,6 +99,7 @@ import {
   shouldLockOnStartup,
   type AppSecurityConfig,
 } from './utils/appSecurity';
+import { isSpeechAutoLockSuppressed } from './utils/speechInput';
 import {
   createCustomCategory,
   deleteAnyCategory,
@@ -138,6 +140,7 @@ import {
   saveUtilityServices,
   updateUtilityService,
 } from './utils/utilities';
+import { hasActiveVoiceDraft } from './utils/voiceDraftStorage';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -347,14 +350,29 @@ export default function App() {
     saveUtilityServices(utilityServices);
   }, [utilityServices]);
 
-  // Navigation & period state
+  // Navigation & period state (keep-alive tab memory preserves search, filters, drilldowns & scroll across tabs)
   const [activeTab, setActiveTab] = useState<ActiveTab>('operations');
+  const [mountedTabs, setMountedTabs] = useState<Record<ActiveTab, boolean>>({
+    operations: true,
+    analytics: false,
+    plan: false,
+    pictures: false,
+    utilities: false,
+  });
+  const tabScrollRef = useRef<Partial<Record<ActiveTab, number>>>({});
   const [picturesVisitCount, setPicturesVisitCount] = useState<number>(0);
   const handleSelectTab = (nextTab: ActiveTab) => {
-    if (nextTab === 'pictures' && activeTab !== 'pictures') {
+    if (nextTab === activeTab) return;
+    tabScrollRef.current[activeTab] = window.scrollY;
+    setMountedTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
+    if (nextTab === 'pictures' && !mountedTabs.pictures) {
       setPicturesVisitCount((c) => c + 1);
     }
     setActiveTab(nextTab);
+    window.requestAnimationFrame(() => {
+      const savedY = tabScrollRef.current[nextTab] ?? 0;
+      window.scrollTo({ top: savedY, behavior: 'instant' as ScrollBehavior });
+    });
   };
   const [opsFilter, setOpsFilter] = useState<OperationsFilter>('all');
   const [activeYear, setActiveYear] = useState<number>(() =>
@@ -386,6 +404,24 @@ export default function App() {
   }>({ open: false, editing: null });
   const [planEditorTarget, setPlanEditorTarget] = useState<PlanEditorTarget>(null);
   const [datePickerReq, setDatePickerReq] = useState<UnifiedDateRequest | null>(null);
+  const [voiceDraftTick, setVoiceDraftTick] = useState(0);
+  const handleVoiceDraftPresenceChange = useCallback(() => {
+    setVoiceDraftTick((t) => t + 1);
+  }, []);
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: 'tx' | 'tx-bulk' | 'utility' | 'utility-bulk';
+    ids: string[];
+    title?: string;
+    message?: string;
+    itemLabel?: string;
+    itemDetail?: string;
+  } | null>(null);
+
+  const activeVoiceMode = activeTab === 'utilities' ? 'utilities' : 'budget';
+  const hasWaitingVoiceDraft = useMemo(() => {
+    void voiceDraftTick;
+    return hasActiveVoiceDraft(activeVoiceMode);
+  }, [activeVoiceMode, voiceDraftTick, voiceOpen]);
 
   // App Security (PIN & Biometric lock)
   const [securityConfig, setSecurityConfig] = useState<AppSecurityConfig>(() => loadSecurityConfig());
@@ -402,7 +438,7 @@ export default function App() {
   useEffect(() => {
     if (!securityConfig.enabled || !securityConfig.autoLockOnHide) return;
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
+      if (document.visibilityState === 'hidden' && !isSpeechAutoLockSuppressed()) {
         setIsAppLocked(true);
       }
     };
@@ -791,6 +827,9 @@ export default function App() {
   const handleDeleteTransaction = useCallback(
     (id: string) => {
       setTransactions((prev) => prev.filter((tx) => tx.id !== id));
+      setTxModalState((prev) =>
+        prev.open && prev.editing?.id === id ? { ...prev, open: false, editing: null } : prev
+      );
       showToast(pickLang(lang, 'Transaction deleted', 'Операция удалена', 'Операцію видалено'));
     },
     [lang, showToast]
@@ -801,6 +840,11 @@ export default function App() {
       if (!ids.length) return;
       const idSet = new Set(ids);
       setTransactions((prev) => prev.filter((tx) => !idSet.has(tx.id)));
+      setTxModalState((prev) =>
+        prev.open && prev.editing && idSet.has(prev.editing.id)
+          ? { ...prev, open: false, editing: null }
+          : prev
+      );
       showToast(
         pickLang(
           lang,
@@ -811,6 +855,44 @@ export default function App() {
       );
     },
     [lang, showToast]
+  );
+
+  const requestDeleteTransaction = useCallback(
+    (id: string) => {
+      const tx = transactions.find((t) => t.id === id);
+      const amtStr = tx
+        ? formatMoney(txAmountUAH(tx, rates), lang, displayCurrency, rates, false)
+        : '';
+      setPendingDelete({
+        kind: 'tx',
+        ids: [id],
+        title: pickLang(lang, 'Delete this operation?', 'Удалить эту операцию?', 'Видалити цю операцію?'),
+        itemLabel: tx?.title || undefined,
+        itemDetail: tx ? `${tx.type === 'income' ? '+' : '−'}${amtStr} · ${tx.date}` : undefined,
+      });
+    },
+    [transactions, rates, lang, displayCurrency]
+  );
+
+  const requestDeleteTransactions = useCallback(
+    (ids: string[]) => {
+      if (!ids.length) return;
+      if (ids.length === 1) {
+        requestDeleteTransaction(ids[0]);
+        return;
+      }
+      setPendingDelete({
+        kind: 'tx-bulk',
+        ids,
+        title: pickLang(
+          lang,
+          `Delete ${ids.length} operations?`,
+          `Удалить выбранные операции (${ids.length})?`,
+          `Видалити обрані операції (${ids.length})?`
+        ),
+      });
+    },
+    [lang, requestDeleteTransaction]
   );
 
   const handleBulkUpdateTransactions = useCallback(
@@ -951,6 +1033,9 @@ export default function App() {
       setUtilities((prev) =>
         isEdit ? prev.map((item) => (item.id === record.id ? record : item)) : [record, ...prev]
       );
+      if (!isEdit) {
+        setUtilityPayerFilter((prev) => (prev === 'mine' ? 'all' : prev));
+      }
       showToast(
         isEdit
           ? pickLang(lang, 'Utility record updated', 'Запись коммуналки обновлена', 'Запис комуналки оновлено')
@@ -963,6 +1048,9 @@ export default function App() {
   const handleDeleteUtility = useCallback(
     (id: string) => {
       setUtilities((prev) => prev.filter((item) => item.id !== id));
+      setUtilityModalState((prev) =>
+        prev.open && prev.editing?.id === id ? { ...prev, open: false, editing: null } : prev
+      );
       showToast(pickLang(lang, 'Utility record deleted', 'Запись удалена', 'Запис видалено'));
     },
     [lang, showToast]
@@ -973,6 +1061,11 @@ export default function App() {
       if (!ids.length) return;
       const set = new Set(ids);
       setUtilities((prev) => prev.filter((item) => !set.has(item.id)));
+      setUtilityModalState((prev) =>
+        prev.open && prev.editing && set.has(prev.editing.id)
+          ? { ...prev, open: false, editing: null }
+          : prev
+      );
       showToast(
         pickLang(
           lang,
@@ -984,6 +1077,65 @@ export default function App() {
     },
     [lang, showToast]
   );
+
+  const requestDeleteUtility = useCallback(
+    (id: string) => {
+      const rec = utilities.find((u) => u.id === id);
+      const amtStr = rec
+        ? formatMoney(toUAH(rec.amount, rec.currency, rates), lang, displayCurrency, rates, false)
+        : '';
+      setPendingDelete({
+        kind: 'utility',
+        ids: [id],
+        title: pickLang(lang, 'Delete utility record?', 'Удалить запись коммуналки?', 'Видалити запис комуналки?'),
+        itemLabel: rec?.title || undefined,
+        itemDetail: rec ? `${amtStr} · ${rec.date}` : undefined,
+      });
+    },
+    [utilities, rates, lang, displayCurrency]
+  );
+
+  const requestDeleteUtilities = useCallback(
+    (ids: string[]) => {
+      if (!ids.length) return;
+      if (ids.length === 1) {
+        requestDeleteUtility(ids[0]);
+        return;
+      }
+      setPendingDelete({
+        kind: 'utility-bulk',
+        ids,
+        title: pickLang(
+          lang,
+          `Delete ${ids.length} utility records?`,
+          `Удалить выбранные записи (${ids.length})?`,
+          `Видалити обрані записи (${ids.length})?`
+        ),
+      });
+    },
+    [lang, requestDeleteUtility]
+  );
+
+  const handleConfirmPendingDelete = useCallback(() => {
+    if (!pendingDelete) return;
+    const req = pendingDelete;
+    setPendingDelete(null);
+    if (req.kind === 'tx' && req.ids[0]) {
+      handleDeleteTransaction(req.ids[0]);
+    } else if (req.kind === 'tx-bulk') {
+      handleDeleteTransactions(req.ids);
+    } else if (req.kind === 'utility' && req.ids[0]) {
+      handleDeleteUtility(req.ids[0]);
+    } else if (req.kind === 'utility-bulk') {
+      handleDeleteUtilities(req.ids);
+    }
+  }, [
+    pendingDelete,
+    handleDeleteTransaction,
+    handleDeleteTransactions,
+    handleDeleteUtility,
+    handleDeleteUtilities,
+  ]);
 
   const handleBulkUpdateUtilities = useCallback(
     (ids: string[], patch: BulkUtilityPatch) => {
@@ -1021,6 +1173,7 @@ export default function App() {
     (items: UtilityRecord[]) => {
       if (!items.length) return;
       setUtilities((prev) => [...items, ...prev]);
+      setUtilityPayerFilter((prev) => (prev === 'mine' ? 'all' : prev));
       showToast(
         pickLang(
           lang,
@@ -1061,7 +1214,18 @@ export default function App() {
         const oldKey = normalizeUtilityServiceKey(res.oldLabel);
         const nextTitle = res.newLabel;
         setUtilities((prev) =>
-          prev.map((u) => (normalizeUtilityServiceKey(u.title) === oldKey ? { ...u, title: nextTitle } : u))
+          prev.map((u) => {
+            const svcMatches = Boolean(
+              u.service && normalizeUtilityServiceKey(u.service) === oldKey
+            );
+            const titleLiterallyOld = normalizeUtilityServiceKey(u.title) === oldKey;
+            if (!svcMatches && !titleLiterallyOld) return u;
+            return {
+              ...u,
+              ...(svcMatches ? { service: nextTitle } : {}),
+              title: titleLiterallyOld ? nextTitle : u.title,
+            };
+          })
         );
         setTransactions((prev) =>
           prev.map((tx) =>
@@ -1317,9 +1481,9 @@ export default function App() {
           showToast(
             pickLang(
               lang,
-              'Auto-backup enabled (Documents/Neuromint)',
-              'Автобэкап включён (Documents/Neuromint)',
-              'Автобекап увімкнено (Documents/Neuromint)'
+              'Auto-backup enabled (Download/Neuromint)',
+              'Автобэкап включён (Download/Neuromint)',
+              'Автобекап увімкнено (Download/Neuromint)'
             )
           );
         });
@@ -1518,9 +1682,9 @@ export default function App() {
         showToast(
           pickLang(
             lang,
-            'Opened folder Documents/Neuromint',
-            'Открыта папка Documents/Neuromint',
-            'Відкрито папку Documents/Neuromint'
+            'Opened folder Download/Neuromint',
+            'Открыта папка Загрузки/Neuromint',
+            'Відкрито папку Завантаження/Neuromint'
           )
         );
       } else if (res.opened === 'web_download') {
@@ -1536,9 +1700,9 @@ export default function App() {
         showToast(
           pickLang(
             lang,
-            'Folder: Documents/Neuromint',
-            'Папка файла: Documents/Neuromint',
-            'Папка файлу: Documents/Neuromint'
+            'Folder: Download/Neuromint',
+            'Папка файла: Download/Neuromint',
+            'Папка файлу: Download/Neuromint'
           )
         );
       }
@@ -2466,6 +2630,7 @@ export default function App() {
           <UtilityHeroChartCard
             lang={lang}
             uiStyle={uiStyle}
+            uiScale={uiScale}
             displayCurrency={displayCurrency}
             rates={rates}
             allEntries={combinedAllUtilities}
@@ -2543,150 +2708,158 @@ export default function App() {
           })}
         </nav>
 
-        {/* ACTIVE TAB VIEW */}
+        {/* KEEP-ALIVE TAB VIEWS (lazy-mounted on first visit so searches, filters, drilldowns & state never reset) */}
         <main>
-          {activeTab === 'operations' && (
-            <OperationsTab
-              lang={lang}
-              displayCurrency={displayCurrency}
-              defaultCurrency={defaultCurrency}
-              availableCurrencies={availableCurrencies}
-              rates={rates}
-              transactions={periodTransactions}
-              customCategories={customCategories}
-              categoryPrefs={categoryPrefs}
-              periodKey={
-                isAllTime
-                  ? 'all'
-                  : activeRangeStart && activeRangeEnd
-                    ? `${activeRangeStart}_${activeRangeEnd}`
-                    : `${activeYear}-${activeMonth}`
-              }
-              filter={opsFilter}
-              onChangeFilter={setOpsFilter}
-              onEditTransaction={(tx) =>
-                setTxModalState({ open: true, editing: tx, initialType: tx.type })
-              }
-              onDeleteTransaction={handleDeleteTransaction}
-              onDeleteTransactions={handleDeleteTransactions}
-              onBulkUpdateTransactions={handleBulkUpdateTransactions}
-              onPickDate={openUnifiedDatePicker}
-              onToast={showToast}
-            />
+          {mountedTabs.operations && (
+            <div className={activeTab === 'operations' ? '' : 'hidden'} aria-hidden={activeTab !== 'operations'}>
+              <OperationsTab
+                lang={lang}
+                displayCurrency={displayCurrency}
+                defaultCurrency={defaultCurrency}
+                availableCurrencies={availableCurrencies}
+                rates={rates}
+                transactions={periodTransactions}
+                customCategories={customCategories}
+                categoryPrefs={categoryPrefs}
+                periodKey={
+                  isAllTime
+                    ? 'all'
+                    : activeRangeStart && activeRangeEnd
+                      ? `${activeRangeStart}_${activeRangeEnd}`
+                      : `${activeYear}-${activeMonth}`
+                }
+                filter={opsFilter}
+                onChangeFilter={setOpsFilter}
+                onEditTransaction={(tx) =>
+                  setTxModalState({ open: true, editing: tx, initialType: tx.type })
+                }
+                onDeleteTransaction={requestDeleteTransaction}
+                onDeleteTransactions={requestDeleteTransactions}
+                onBulkUpdateTransactions={handleBulkUpdateTransactions}
+                onPickDate={openUnifiedDatePicker}
+                onToast={showToast}
+              />
+            </div>
           )}
 
-          {activeTab === 'analytics' && (
-            <AnalyticsTab
-              lang={lang}
-              uiStyle={uiStyle}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              allTransactions={transactions}
-              periodTransactions={periodTransactions}
-              allUtilities={utilities}
-              periodUtilities={periodUtilities}
-              customCategories={customCategories}
-              categoryPrefs={categoryPrefs}
-              periodLabel={periodLabel}
-              activeYear={activeYear}
-              activeMonth={activeMonth}
-              activeRangeStart={activeRangeStart}
-              activeRangeEnd={activeRangeEnd}
-              isAllTime={isAllTime}
-              onOpenCalendar={() => setCalendarOpen(true)}
-              onOpenFullscreen={(payload) => setFullscreenChart(payload)}
-              showChartNumbers={showChartNumbers}
-              onToggleChartNumbers={() => setShowChartNumbers((v) => !v)}
-              initialDrillRequest={analyticsDrillRequest}
-              onConsumeDrillRequest={() => setAnalyticsDrillRequest(null)}
-            />
+          {mountedTabs.analytics && (
+            <div className={activeTab === 'analytics' ? '' : 'hidden'} aria-hidden={activeTab !== 'analytics'}>
+              <AnalyticsTab
+                lang={lang}
+                uiStyle={uiStyle}
+                displayCurrency={displayCurrency}
+                rates={rates}
+                allTransactions={transactions}
+                periodTransactions={periodTransactions}
+                allUtilities={utilities}
+                periodUtilities={periodUtilities}
+                customCategories={customCategories}
+                categoryPrefs={categoryPrefs}
+                periodLabel={periodLabel}
+                activeYear={activeYear}
+                activeMonth={activeMonth}
+                activeRangeStart={activeRangeStart}
+                activeRangeEnd={activeRangeEnd}
+                isAllTime={isAllTime}
+                onOpenCalendar={() => setCalendarOpen(true)}
+                onOpenFullscreen={(payload) => setFullscreenChart(payload)}
+                showChartNumbers={showChartNumbers}
+                onToggleChartNumbers={() => setShowChartNumbers((v) => !v)}
+                initialDrillRequest={analyticsDrillRequest}
+                onConsumeDrillRequest={() => setAnalyticsDrillRequest(null)}
+              />
+            </div>
           )}
 
-          {activeTab === 'plan' && (
-            <PlanTab
-              lang={lang}
-              displayCurrency={displayCurrency}
-              defaultCurrency={defaultCurrency}
-              rates={rates}
-              transactions={transactions}
-              limits={limits}
-              goals={goals}
-              activeYear={activeYear}
-              activeMonth={activeMonth}
-              activeRangeStart={activeRangeStart}
-              activeRangeEnd={activeRangeEnd}
-              isAllTime={isAllTime}
-              periodLabel={periodLabel}
-              onAddLimit={() => setPlanEditorTarget({ kind: 'limit' })}
-              onEditLimit={(lim) => setPlanEditorTarget({ kind: 'limit', existing: lim })}
-              onAddGoal={() => setPlanEditorTarget({ kind: 'goal' })}
-              onEditGoal={(goal) => setPlanEditorTarget({ kind: 'goal', existing: goal })}
-              onTopUpGoal={handleTopUpGoal}
-            />
+          {mountedTabs.plan && (
+            <div className={activeTab === 'plan' ? '' : 'hidden'} aria-hidden={activeTab !== 'plan'}>
+              <PlanTab
+                lang={lang}
+                displayCurrency={displayCurrency}
+                defaultCurrency={defaultCurrency}
+                rates={rates}
+                transactions={transactions}
+                limits={limits}
+                goals={goals}
+                activeYear={activeYear}
+                activeMonth={activeMonth}
+                activeRangeStart={activeRangeStart}
+                activeRangeEnd={activeRangeEnd}
+                isAllTime={isAllTime}
+                periodLabel={periodLabel}
+                onAddLimit={() => setPlanEditorTarget({ kind: 'limit' })}
+                onEditLimit={(lim) => setPlanEditorTarget({ kind: 'limit', existing: lim })}
+                onAddGoal={() => setPlanEditorTarget({ kind: 'goal' })}
+                onEditGoal={(goal) => setPlanEditorTarget({ kind: 'goal', existing: goal })}
+                onTopUpGoal={handleTopUpGoal}
+              />
+            </div>
           )}
 
-          {activeTab === 'pictures' && (
-            <PicturesTab
-              lang={lang}
-              uiStyle={uiStyle}
-              tabVisitCount={picturesVisitCount}
-              displayCurrency={displayCurrency}
-              rates={rates}
-              periodTransactions={periodTransactions}
-              customCategories={customCategories}
-              periodLabel={periodLabel}
-              onDownloadBinary={handleDownloadBinary}
-              onToast={showToast}
-            />
+          {mountedTabs.pictures && (
+            <div className={activeTab === 'pictures' ? '' : 'hidden'} aria-hidden={activeTab !== 'pictures'}>
+              <PicturesTab
+                lang={lang}
+                uiStyle={uiStyle}
+                tabVisitCount={picturesVisitCount}
+                displayCurrency={displayCurrency}
+                rates={rates}
+                periodTransactions={periodTransactions}
+                customCategories={customCategories}
+                periodLabel={periodLabel}
+                onDownloadBinary={handleDownloadBinary}
+                onToast={showToast}
+              />
+            </div>
           )}
 
-          {activeTab === 'utilities' && (
-            <UtilitiesTab
-              lang={lang}
-              displayCurrency={displayCurrency}
-              defaultCurrency={defaultCurrency}
-              availableCurrencies={availableCurrencies}
-              rates={rates}
-              entries={combinedPeriodUtilities}
-              totalRelativesCount={utilities.length}
-              services={utilityServices}
-              payerFilter={utilityPayerFilter}
-              selectedServiceKey={utilityServiceKey}
-              onClearServiceFilter={() => setUtilityServiceKey(null)}
-              onEditUtilityById={(utilId) => {
-                const found = utilities.find((u) => u.id === utilId);
-                if (found) setUtilityModalState({ open: true, editing: found });
-              }}
-              onDeleteUtility={handleDeleteUtility}
-              onDeleteUtilities={handleDeleteUtilities}
-              onBulkUpdateUtilities={handleBulkUpdateUtilities}
-              onEditLinkedTransaction={(txId) => {
-                const found = transactions.find((t) => t.id === txId);
-                if (found) setTxModalState({ open: true, editing: found, initialType: found.type });
-              }}
-              onDeleteLinkedTransaction={handleDeleteTransaction}
-              onAddService={handleAddUtilityService}
-              onUpdateService={handleUpdateUtilityService}
-              onDeleteService={handleDeleteUtilityService}
-              onPickDate={openUnifiedDatePicker}
-              onToast={showToast}
-              onExportUtilitiesXlsx={() => void handleExportUtilitiesXlsx()}
-              onExportUtilitiesJson={() => void handleExportUtilitiesJson()}
-              onParseUtilitiesFile={handleParseUtilitiesFile}
-              onCommitImportedUtilities={(recs) => void handleCommitImportedUtilities(recs)}
-              onDownloadUtilitiesExcelTemplate={() => void handleDownloadUtilitiesExcelTemplate()}
-              onOpenUtilitiesGoogleSheetsTemplate={() => void handleOpenUtilitiesGoogleSheetsTemplate()}
-              utilitiesSheetsBusy={utilitiesSheetsBusy}
-              createdUtilitiesSheet={createdUtilitiesSheet}
-              googleHasToken={googleAuth.hasToken}
-              periodKey={
-                isAllTime
-                  ? 'all'
-                  : activeRangeStart && activeRangeEnd
-                    ? `${activeRangeStart}_${activeRangeEnd}`
-                    : `${activeYear}-${activeMonth}`
-              }
-            />
+          {mountedTabs.utilities && (
+            <div className={activeTab === 'utilities' ? '' : 'hidden'} aria-hidden={activeTab !== 'utilities'}>
+              <UtilitiesTab
+                lang={lang}
+                darkMode={darkMode}
+                displayCurrency={displayCurrency}
+                defaultCurrency={defaultCurrency}
+                availableCurrencies={availableCurrencies}
+                rates={rates}
+                entries={combinedPeriodUtilities}
+                totalRelativesCount={utilities.length}
+                services={utilityServices}
+                payerFilter={utilityPayerFilter}
+                selectedServiceKey={utilityServiceKey}
+                onClearServiceFilter={() => setUtilityServiceKey(null)}
+                onEditUtilityById={(utilId) => {
+                  const found = utilities.find((u) => u.id === utilId);
+                  if (found) setUtilityModalState({ open: true, editing: found });
+                }}
+                onDeleteUtility={requestDeleteUtility}
+                onDeleteUtilities={requestDeleteUtilities}
+                onBulkUpdateUtilities={handleBulkUpdateUtilities}
+                onEditLinkedTransaction={(txId) => {
+                  const found = transactions.find((t) => t.id === txId);
+                  if (found) setTxModalState({ open: true, editing: found, initialType: found.type });
+                }}
+                onDeleteLinkedTransaction={requestDeleteTransaction}
+                onPickDate={openUnifiedDatePicker}
+                onToast={showToast}
+                onExportUtilitiesXlsx={() => void handleExportUtilitiesXlsx()}
+                onExportUtilitiesJson={() => void handleExportUtilitiesJson()}
+                onParseUtilitiesFile={handleParseUtilitiesFile}
+                onCommitImportedUtilities={(recs) => void handleCommitImportedUtilities(recs)}
+                onDownloadUtilitiesExcelTemplate={() => void handleDownloadUtilitiesExcelTemplate()}
+                onOpenUtilitiesGoogleSheetsTemplate={() => void handleOpenUtilitiesGoogleSheetsTemplate()}
+                utilitiesSheetsBusy={utilitiesSheetsBusy}
+                createdUtilitiesSheet={createdUtilitiesSheet}
+                googleHasToken={googleAuth.hasToken}
+                periodKey={
+                  isAllTime
+                    ? 'all'
+                    : activeRangeStart && activeRangeEnd
+                      ? `${activeRangeStart}_${activeRangeEnd}`
+                      : `${activeYear}-${activeMonth}`
+                }
+              />
+            </div>
           )}
         </main>
       </div>
@@ -2711,10 +2884,17 @@ export default function App() {
               type="button"
               data-testid="bottom-btn-voice"
               onClick={() => setVoiceOpen(true)}
-              className="btn-action-voice font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
+              className="btn-action-voice relative font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
             >
               <Mic className="w-4 h-4 shrink-0" />
               <span className="truncate">{dict.btnVoice}</span>
+              {hasWaitingVoiceDraft && (
+                <span
+                  data-testid="voice-draft-dot"
+                  aria-label={pickLang(lang, 'Unsaved voice draft', 'Есть несохранённый черновик', 'Є незбережена чернетка')}
+                  className="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950/50 animate-pulse"
+                />
+              )}
             </button>
           </div>
         ) : (
@@ -2733,10 +2913,17 @@ export default function App() {
               type="button"
               data-testid="bottom-btn-voice"
               onClick={() => setVoiceOpen(true)}
-              className="btn-action-voice font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95"
+              className="btn-action-voice relative font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
             >
               <Mic className="w-4 h-4 shrink-0" />
               <span className="truncate">{dict.btnVoice}</span>
+              {hasWaitingVoiceDraft && (
+                <span
+                  data-testid="voice-draft-dot"
+                  aria-label={pickLang(lang, 'Unsaved voice draft', 'Есть несохранённый черновик', 'Є незбережена чернетка')}
+                  className="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950/50 animate-pulse"
+                />
+              )}
             </button>
 
             <button
@@ -2804,7 +2991,7 @@ export default function App() {
         onRestoreHiddenCategories={handleRestoreHiddenCategories}
         onPickDate={openUnifiedDatePicker}
         onSave={handleSaveTransaction}
-        onDelete={handleDeleteTransaction}
+        onDelete={requestDeleteTransaction}
         onClose={() => setTxModalState((prev) => ({ ...prev, open: false }))}
         onToast={showToast}
       />
@@ -2818,9 +3005,12 @@ export default function App() {
         rates={rates}
         services={utilityServices}
         defaultDateIso={defaultTxDateIso}
+        onAddService={handleAddUtilityService}
+        onUpdateService={handleUpdateUtilityService}
+        onDeleteService={handleDeleteUtilityService}
         onPickDate={openUnifiedDatePicker}
         onSave={handleSaveUtility}
-        onDelete={handleDeleteUtility}
+        onDelete={requestDeleteUtility}
         onClose={() => setUtilityModalState((prev) => ({ ...prev, open: false }))}
         onToast={showToast}
       />
@@ -2833,11 +3023,21 @@ export default function App() {
         rates={rates}
         activeYear={activeYear}
         activeMonth={activeMonth}
-        mode={activeTab === 'utilities' ? 'utilities' : 'budget'}
+        mode={activeVoiceMode}
+        customCategories={customCategories}
+        categoryPrefs={categoryPrefs}
+        utilityServices={utilityServices}
+        onAddUtilityService={handleAddUtilityService}
+        onUpdateUtilityService={handleUpdateUtilityService}
+        onDeleteUtilityService={handleDeleteUtilityService}
+        onDraftPresenceChange={handleVoiceDraftPresenceChange}
         onPickDate={openUnifiedDatePicker}
         onApplyTransactions={handleApplyVoiceTransactions}
         onApplyUtilities={handleApplyVoiceUtilities}
-        onClose={() => setVoiceOpen(false)}
+        onClose={() => {
+          setVoiceOpen(false);
+          setVoiceDraftTick((t) => t + 1);
+        }}
         onToast={showToast}
       />
 
@@ -2926,6 +3126,17 @@ export default function App() {
           datePickerReq?.onSelect(iso);
         }}
         onClose={() => setDatePickerReq(null)}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        lang={lang}
+        title={pendingDelete?.title}
+        message={pendingDelete?.message}
+        itemLabel={pendingDelete?.itemLabel}
+        itemDetail={pendingDelete?.itemDetail}
+        onConfirm={handleConfirmPendingDelete}
+        onCancel={() => setPendingDelete(null)}
       />
 
       {/* Focused Google Drive Template Handoff Modal (opened via ?gdrive_template=1 from Android APK into Chrome) */}

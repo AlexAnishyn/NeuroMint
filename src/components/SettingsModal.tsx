@@ -955,9 +955,9 @@ export const SettingsModal = React.memo(function SettingsModal({
             <div className="text-[10px] font-bold text-muted leading-snug break-words">
               {pickLang(
                 lang,
-                'Saved in Documents/Neuromint (standard .json for easy transfer)',
-                'Сохраняется в Документы/Neuromint (стандартный .json для переноса)',
-                'Зберігається в Документи/Neuromint (стандартний .json для перенесення)'
+                'Saved in Download/Neuromint (standard .json for easy transfer)',
+                'Сохраняется в Загрузки/Neuromint (Download/Neuromint, стандартный .json)',
+                'Зберігається в Завантаження/Neuromint (Download/Neuromint, стандартний .json)'
               )}
             </div>
           </div>

@@ -630,13 +630,20 @@ function bindAmountsAndCurrencies(text: string, defaultCurrency: CurrencyCode): 
 export function cleanSegmentComment(rawComment: string): string {
   let t = ' ' + (rawComment || '') + ' ';
   t = t.replace(/@@[A-Z0-9.]+@@/gi, ' ');
-  const forbiddenWords =
-    /^(?:[\$＄€₴₽]|usd|eur|uah|rub|юсд|дол|долл|доллар[а-яёіїєґ]*|долар[а-яёіїєґ]*|бакс[а-яёіїєґ]*|евро|євро|грив[а-яёіїєґ]*|грн|грв|гр|рубл[а-яё]*|коп(?:е[еёй][а-яё]*|і[йї][а-яёіїєґ]*|є[єй][а-яёіїєґ]*)?|к|цент[а-яёіїєґ]*|евроцент[а-яё]*|євроцент[а-яёіїєґ]*|dollars?|bucks?|euros?|hryvn[a-z]*|cents?|kopecks?|январ[а-яё]*|феврал[а-яё]*|март[а-яё]*|апрел[а-яё]*|ма[йяею]|июн[а-яё]*|июл[а-яё]*|август[а-яё]*|сентябр[а-яё]*|октябр[а-яё]*|ноябр[а-яё]*|декабр[а-яё]*|січ[а-яёіїєґ]*|лют[а-яёіїєґ]*|берез[а-яёіїєґ]*|квіт[а-яёіїєґ]*|трав[а-яёіїєґ]*|черв[а-яёіїєґ]*|лип[а-яёіїєґ]*|серп[а-яёіїєґ]*|верес[а-яёіїєґ]*|жовт[а-яёіїєґ]*|листопад[а-яёіїєґ]*|груд[а-яёіїєґ]*|january|february|march|april|may|june|july|august|september|october|november|december|год|года|году|року|році|г|р|числа|число|сегодня|сьогодні|вчера|вчора|позавчера|позавчора|завтра|today|yesterday|tomorrow|потратил[аи]?|купил[аи]?|оплатил[аи]?|получил[аи]?|пришл[оаи]|spent|bought|paid|received|и|і|та|а|на|за|в|во|у|по|для|от|від|плюс|минус|мінус|расход|доход|витрата|дохід)$/i;
+  const alwaysStripWords =
+    /^(?:[\$＄€₴₽]|usd|eur|uah|rub|юсд|дол|долл|доллар[а-яёіїєґ]*|долар[а-яёіїєґ]*|бакс[а-яёіїєґ]*|евро|євро|грив[а-яёіїєґ]*|грн|грв|гр|рубл[а-яё]*|коп(?:е[еёй][а-яё]*|і[йї][а-яёіїєґ]*|є[єй][а-яёіїєґ]*)?|к|цент[а-яёіїєґ]*|евроцент[а-яё]*|євроцент[а-яёіїєґ]*|dollars?|bucks?|euros?|hryvn[a-z]*|cents?|kopecks?|январ[а-яё]*|феврал[а-яё]*|март[а-яё]*|апрел[а-яё]*|ма[йяею]|июн[а-яё]*|июл[а-яё]*|август[а-яё]*|сентябр[а-яё]*|октябр[а-яё]*|ноябр[а-яё]*|декабр[а-яё]*|січ[а-яёіїєґ]*|лют[а-яёіїєґ]*|берез[а-яёіїєґ]*|квіт[а-яёіїєґ]*|трав[а-яёіїєґ]*|черв[а-яёіїєґ]*|лип[а-яёіїєґ]*|серп[а-яёіїєґ]*|верес[а-яёіїєґ]*|жовт[а-яёіїєґ]*|листопад[а-яёіїєґ]*|груд[а-яёіїєґ]*|january|february|march|april|may|june|july|august|september|october|november|december|год|года|году|року|році|г|р|числа|число|сегодня|сьогодні|вчера|вчора|позавчера|позавчора|завтра|today|yesterday|tomorrow|потратил[аи]?|купил[аи]?|оплатил[аи]?|получил[аи]?|пришл[оаи]|spent|bought|paid|received|плюс|минус|мінус|расход|доход|витрата|дохід)$/i;
+  const edgeConnectorWords = /^(?:и|і|та|а|на|за|в|во|у|по|для|от|від|for|to|of|in|on|and)$/i;
   const words = t
     .replace(/[,.;:!?()"'«»\-–—_]+/g, ' ')
     .split(/\s+/)
     .filter(Boolean)
-    .filter((w) => !forbiddenWords.test(w));
+    .filter((w) => !alwaysStripWords.test(w));
+  while (words.length > 0 && edgeConnectorWords.test(words[0])) {
+    words.shift();
+  }
+  while (words.length > 0 && edgeConnectorWords.test(words[words.length - 1])) {
+    words.pop();
+  }
   const cleaned = words.join(' ').trim();
   if (!cleaned) return '';
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);

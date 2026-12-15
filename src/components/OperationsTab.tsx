@@ -11,29 +11,7 @@ import type { CurrencyCode, ExchangeRates, LangCode, OperationsFilter, Transacti
 import { formatDisplayNumber, formatMoney, formatOriginalTxAmount, getCurrencySymbol, txAmountInCurrency, txAmountUAH } from '../utils/currency';
 import { getCategoriesForType, type CategoryCustomizationState, type CustomCategoryDef } from '../utils/customCategories';
 import { filterTransactionsBySearch } from '../utils/operationsSearch';
-
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-interface SpeechRecognitionResultLike {
-  0: SpeechRecognitionAlternativeLike;
-  isFinal: boolean;
-}
-interface SpeechRecognitionEventLike {
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-interface SpeechRecognitionLike {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((ev: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+import { startSpeechRecognition, type SpeechSessionHandle } from '../utils/speechInput';
 
 export interface BulkTransactionPatch {
   type?: TxType;
@@ -94,7 +72,7 @@ export const OperationsTab = React.memo(function OperationsTab({
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef<string | null>(null);
-  const speechRecRef = useRef<SpeechRecognitionLike | null>(null);
+  const speechRecRef = useRef<SpeechSessionHandle | null>(null);
 
   const visible = useMemo(() => {
     const byType = transactions.filter((tx) => (filter === 'all' ? true : tx.type === filter));
@@ -143,11 +121,7 @@ export const OperationsTab = React.memo(function OperationsTab({
         window.clearTimeout(pressTimerRef.current);
       }
       if (speechRecRef.current) {
-        try {
-          speechRecRef.current.abort();
-        } catch {
-          // ignore
-        }
+        speechRecRef.current.stop();
         speechRecRef.current = null;
       }
     };
@@ -155,83 +129,33 @@ export const OperationsTab = React.memo(function OperationsTab({
 
   const handleToggleVoiceSearch = () => {
     if (isVoiceListening && speechRecRef.current) {
-      try {
-        speechRecRef.current.stop();
-      } catch {
-        // ignore
-      }
-      setIsVoiceListening(false);
-      return;
-    }
-
-    const w = window as unknown as {
-      SpeechRecognition?: SpeechRecognitionCtor;
-      webkitSpeechRecognition?: SpeechRecognitionCtor;
-    };
-    const RecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!RecCtor) {
-      onToast?.(
-        pickLang(
-          lang,
-          'Voice search is not supported in this browser',
-          'Голосовой поиск не поддерживается в этом браузере',
-          'Голосовий пошук не підтримується у цьому браузері'
-        )
-      );
-      return;
-    }
-
-    try {
-      const rec = new RecCtor();
-      rec.lang = lang === 'uk' ? 'uk-UA' : lang === 'en' ? 'en-US' : 'ru-RU';
-      rec.continuous = false;
-      rec.interimResults = true;
-
-      rec.onresult = (ev) => {
-        let combined = '';
-        for (let i = 0; i < ev.results.length; i += 1) {
-          combined += ev.results[i][0]?.transcript || '';
-        }
-        const cleaned = combined.trim();
-        if (cleaned) {
-          setSearchQuery(cleaned);
-        }
-      };
-
-      rec.onerror = (ev) => {
-        setIsVoiceListening(false);
-        speechRecRef.current = null;
-        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-          onToast?.(
-            pickLang(
-              lang,
-              'Microphone permission denied',
-              'Нет доступа к микрофону',
-              'Немає доступу до мікрофона'
-            )
-          );
-        }
-      };
-
-      rec.onend = () => {
-        setIsVoiceListening(false);
-        speechRecRef.current = null;
-      };
-
-      speechRecRef.current = rec;
-      setIsVoiceListening(true);
-      rec.start();
-    } catch {
-      setIsVoiceListening(false);
+      speechRecRef.current.stop();
       speechRecRef.current = null;
-      onToast?.(
-        pickLang(
-          lang,
-          'Could not start voice search',
-          'Не удалось запустить голосовой поиск',
-          'Не вдалося запустити голосовий пошук'
-        )
-      );
+      setIsVoiceListening(false);
+      return;
+    }
+
+    setIsVoiceListening(true);
+    const session = startSpeechRecognition({
+      lang,
+      continuous: false,
+      prompt: pickLang(lang, 'Search transactions...', 'Поиск по операциям...', 'Пошук по операціях...'),
+      onResult: (text) => {
+        const cleaned = text.trim();
+        if (cleaned) setSearchQuery(cleaned);
+      },
+      onError: (msg) => {
+        if (msg) onToast?.(msg);
+      },
+      onEnd: () => {
+        setIsVoiceListening(false);
+        speechRecRef.current = null;
+      },
+    });
+    if (session) {
+      speechRecRef.current = session;
+    } else {
+      setIsVoiceListening(false);
     }
   };
 
@@ -309,9 +233,7 @@ export const OperationsTab = React.memo(function OperationsTab({
 
   const handleBulkDelete = () => {
     if (selectedIds.size === 0) return;
-    const idsToDelete = [...selectedIds];
-    setSelectedIds(new Set());
-    onDeleteTransactions(idsToDelete);
+    onDeleteTransactions([...selectedIds]);
   };
 
   const grouped = useMemo(() => {
