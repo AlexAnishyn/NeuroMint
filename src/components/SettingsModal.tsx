@@ -58,7 +58,6 @@ import {
   getSettingsRegionChangeHint,
   isMonobankVisibleForRegion,
 } from '../utils/localization';
-import { loadMonobankConfig } from '../utils/monobankSync';
 
 export interface SettingsModalProps {
   open: boolean;
@@ -325,8 +324,7 @@ export const SettingsModal = React.memo(function SettingsModal({
   if (!open) return null;
 
   const regionHint = getSettingsRegionChangeHint(countryId, defaultCurrency);
-  const monobankConnected = Boolean(loadMonobankConfig()?.connected);
-  const showMonobankSection = isMonobankVisibleForRegion(countryId, monobankConnected);
+  const showMonobankSection = isMonobankVisibleForRegion(countryId);
 
   const styles: Array<{ id: UiStyle; label: string }> = [
     { id: 'base', label: dict.styleBase },
@@ -416,36 +414,37 @@ export const SettingsModal = React.memo(function SettingsModal({
           </button>
         </div>
 
-        {/* Language & Currency — always independent, never restricted by region */}
+        {/* Language & Currency — adaptive at every scale including 125% */}
         <div className="space-y-3 pt-1">
           <div className="space-y-1.5">
             <h3 className="text-sm font-black tracking-tight">
               {pickLang(lang, 'Language', 'Язык интерфейса', 'Мова інтерфейсу')}
             </h3>
-            <div data-testid="settings-lang-buttons" className="grid grid-cols-3 gap-1.5">
+            <select
+              data-testid="settings-lang-select"
+              aria-label={pickLang(lang, 'Language', 'Язык интерфейса', 'Мова інтерфейсу')}
+              value={lang}
+              onChange={(e) => onChangeLang(e.target.value as LangCode)}
+              className="app-input w-full min-h-[40px] px-3 py-2 text-xs font-extrabold cursor-pointer"
+            >
               {ALL_LANGUAGES.map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  data-lang-option={code}
-                  data-testid={`settings-lang-${code}`}
-                  onClick={() => onChangeLang(code)}
-                  className={`min-h-[40px] py-2 px-1.5 rounded-[var(--radius-sub)] text-xs font-extrabold border whitespace-nowrap text-center transition-colors cursor-pointer ${
-                    lang === code
-                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
-                      : 'app-subsurface hover:opacity-90'
-                  }`}
-                >
+                <option key={code} value={code}>
                   {LANG_META[code].flag} {LANG_META[code].label}
-                </button>
+                </option>
               ))}
-            </div>
+            </select>
           </div>
 
           <div className="space-y-1.5">
             <h3 className="text-sm font-black tracking-tight">{dict.defCurr}</h3>
             <div
-              className={`grid gap-1.5 ${availableCurrencies.length === 3 ? 'grid-cols-3' : 'grid-cols-4'}`}
+              className={`grid gap-1.5 ${
+                availableCurrencies.length === 2
+                  ? 'grid-cols-2'
+                  : availableCurrencies.length === 3
+                    ? 'grid-cols-3'
+                    : 'grid-cols-4'
+              }`}
               data-testid="settings-curr-buttons"
             >
               {availableCurrencies.map((c) => (
@@ -454,7 +453,7 @@ export const SettingsModal = React.memo(function SettingsModal({
                   type="button"
                   data-testid={`settings-curr-${c}`}
                   onClick={() => onChangeDefaultCurrency(c)}
-                  className={`min-h-[40px] py-2 px-1 rounded-[var(--radius-sub)] text-[11px] font-black border whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`min-h-[40px] py-2 px-1 rounded-[var(--radius-sub)] text-xs font-black border whitespace-nowrap transition-colors cursor-pointer ${
                     defaultCurrency === c
                       ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
                       : 'app-subsurface hover:opacity-90'

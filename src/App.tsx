@@ -677,10 +677,14 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!availableCurrencies.includes(displayCurrency)) {
-      setDisplayCurrency(availableCurrencies[0] || defaultCurrency);
+    if (!availableCurrencies.includes(defaultCurrency)) {
+      const nextCurr = availableCurrencies[0] || 'USD';
+      setDefaultCurrency(nextCurr);
+      setDisplayCurrency(nextCurr);
+    } else if (!availableCurrencies.includes(displayCurrency)) {
+      setDisplayCurrency(defaultCurrency);
     }
-  }, [availableCurrencies, displayCurrency, defaultCurrency]);
+  }, [availableCurrencies, defaultCurrency, displayCurrency]);
 
   const periodLabel = useMemo(() => {
     if (isAllTime) return pickLang(lang, 'All time', 'Всё время', 'Весь час');
@@ -3613,8 +3617,13 @@ export default function App() {
         uiScale={uiScale}
         uiStyle={uiStyle}
         onChangeCountry={(cId) => {
-          // Non-destructive regional feature switch: preserves user's chosen language & currency
           setCountryId(cId);
+          const allowed = availableCurrenciesForCountry(cId);
+          if (!allowed.includes(defaultCurrency)) {
+            const nextCurr = allowed[0] || 'USD';
+            setDefaultCurrency(nextCurr);
+            setDisplayCurrency(nextCurr);
+          }
         }}
         onChangeLang={setLang}
         onChangeDefaultCurrency={(curr) => {

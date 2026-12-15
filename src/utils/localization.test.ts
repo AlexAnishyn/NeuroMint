@@ -13,34 +13,33 @@ import {
   isRubVisibleForRegion,
 } from './localization';
 
-test('every country preset keeps all languages unlocked and hides RUB outside Russia', () => {
+test('every country preset keeps all languages unlocked and exposes strictly its own logical currencies', () => {
   for (const preset of COUNTRY_PRESETS) {
     assert.equal(preset.langs.length, ALL_LANGUAGES.length, `${preset.id} must unlock all languages`);
     for (const l of ALL_LANGUAGES) {
       assert.ok(preset.langs.includes(l), `${preset.id} missing language ${l}`);
     }
-
-    const available = availableCurrenciesForCountry(preset.id);
-    assert.ok(available.includes('UAH'), `${preset.id} missing UAH`);
-    assert.ok(available.includes('USD'), `${preset.id} missing USD`);
-    assert.ok(available.includes('EUR'), `${preset.id} missing EUR`);
-
-    if (preset.id === 'RU') {
-      assert.equal(available.length, 4);
-      assert.ok(available.includes('RUB'), 'RU must include RUB');
-    } else {
-      assert.equal(available.length, 3, `${preset.id} must hide RUB`);
-      assert.ok(!available.includes('RUB'), `${preset.id} must not include RUB`);
-    }
   }
 
-  // Active preferred currency is always ordered first; non-RU keeps 3 currencies
-  const plWithUah = availableCurrenciesForCountry('PL', 'UAH');
-  assert.deepEqual(plWithUah, ['UAH', 'EUR', 'USD']);
+  // UA: UAH + USD + EUR (no RUB)
+  assert.deepEqual(availableCurrenciesForCountry('UA'), ['UAH', 'USD', 'EUR']);
+  assert.deepEqual(availableCurrenciesForCountry('UA', 'EUR'), ['EUR', 'UAH', 'USD']);
+  assert.deepEqual(availableCurrenciesForCountry('UA', 'RUB'), ['UAH', 'USD', 'EUR']);
 
-  // Safety: if user already has RUB as active defaultCurrency, keep it visible until they switch away
-  const uaWithActiveRub = availableCurrenciesForCountry('UA', 'RUB');
-  assert.deepEqual(uaWithActiveRub, ['RUB', 'UAH', 'USD', 'EUR']);
+  // RU: RUB + USD + EUR (no UAH)
+  assert.deepEqual(availableCurrenciesForCountry('RU'), ['RUB', 'USD', 'EUR']);
+  assert.deepEqual(availableCurrenciesForCountry('RU', 'UAH'), ['RUB', 'USD', 'EUR']);
+
+  // US / GB / OTHER: USD + EUR only (no UAH, no RUB)
+  assert.deepEqual(availableCurrenciesForCountry('US'), ['USD', 'EUR']);
+  assert.deepEqual(availableCurrenciesForCountry('US', 'UAH'), ['USD', 'EUR']);
+  assert.deepEqual(availableCurrenciesForCountry('GB'), ['USD', 'EUR']);
+  assert.deepEqual(availableCurrenciesForCountry('OTHER'), ['USD', 'EUR']);
+
+  // EU / PL / DE: EUR + USD only (no UAH, no RUB)
+  assert.deepEqual(availableCurrenciesForCountry('EU'), ['EUR', 'USD']);
+  assert.deepEqual(availableCurrenciesForCountry('PL', 'UAH'), ['EUR', 'USD']);
+  assert.deepEqual(availableCurrenciesForCountry('DE', 'USD'), ['USD', 'EUR']);
 });
 
 test('detectInitialLocalization infers smart first-launch defaults from timezone and browser language', () => {
@@ -61,7 +60,6 @@ test('detectInitialLocalization infers smart first-launch defaults from timezone
 });
 
 test('applyOnboardingRegionPreset pre-fills currency and preserves manually selected language', () => {
-  // User has NOT touched language yet -> tapping Germany suggests DE currency (EUR) & defLang (en)
   const untouched = applyOnboardingRegionPreset('DE', {
     lang: 'ru',
     currency: 'UAH',
@@ -69,7 +67,6 @@ test('applyOnboardingRegionPreset pre-fills currency and preserves manually sele
   });
   assert.deepEqual(untouched, { countryId: 'DE', lang: 'en', currency: 'EUR' });
 
-  // User explicitly chose Ukrainian -> tapping Poland switches currency to EUR while keeping Ukrainian!
   const keptLang = applyOnboardingRegionPreset('PL', {
     lang: 'uk',
     currency: 'UAH',
@@ -77,13 +74,20 @@ test('applyOnboardingRegionPreset pre-fills currency and preserves manually sele
   });
   assert.deepEqual(keptLang, { countryId: 'PL', lang: 'uk', currency: 'EUR' });
 
-  // Choosing universal OTHER keeps non-RUB currency, but drops RUB to USD so RUB stays regional
-  const universal = applyOnboardingRegionPreset('OTHER', {
+  // OTHER keeps EUR/USD and normalizes UAH/RUB to USD
+  const universalEur = applyOnboardingRegionPreset('OTHER', {
+    lang: 'ru',
+    currency: 'EUR',
+    langTouched: true,
+  });
+  assert.deepEqual(universalEur, { countryId: 'OTHER', lang: 'ru', currency: 'EUR' });
+
+  const universalFromUah = applyOnboardingRegionPreset('OTHER', {
     lang: 'ru',
     currency: 'UAH',
     langTouched: false,
   });
-  assert.deepEqual(universal, { countryId: 'OTHER', lang: 'ru', currency: 'UAH' });
+  assert.deepEqual(universalFromUah, { countryId: 'OTHER', lang: 'ru', currency: 'USD' });
 
   const universalFromRub = applyOnboardingRegionPreset('OTHER', {
     lang: 'ru',
@@ -93,36 +97,35 @@ test('applyOnboardingRegionPreset pre-fills currency and preserves manually sele
   assert.deepEqual(universalFromRub, { countryId: 'OTHER', lang: 'ru', currency: 'USD' });
 });
 
-test('Settings region change is non-destructive and gates Monobank (UA) and RUB (RU) symmetrically', () => {
-  // Switching to DE while user uses UAH suggests EUR without overwriting
-  const toDe = getSettingsRegionChangeHint('DE', 'UAH');
+test('Settings region change strictly gates Monobank (UA only) and RUB (RU only)', () => {
+  const toDe = getSettingsRegionChangeHint('DE', 'USD');
   assert.equal(toDe.countryId, 'DE');
   assert.equal(toDe.suggestedCurrency, 'EUR');
   assert.equal(toDe.enablesMonobank, false);
 
-  // Switching to UA while already using UAH shows no redundant currency suggestion and enables Monobank
   const toUa = getSettingsRegionChangeHint('UA', 'UAH');
   assert.equal(toUa.suggestedCurrency, null);
   assert.equal(toUa.enablesMonobank, true);
 
-  // Monobank visibility: shown for UA; hidden for PL/OTHER unless already connected
-  assert.equal(isMonobankVisibleForRegion('UA', false), true);
-  assert.equal(isMonobankVisibleForRegion('PL', false), false);
-  assert.equal(isMonobankVisibleForRegion('OTHER', false), false);
-  assert.equal(isMonobankVisibleForRegion('PL', true), true, 'Connected Monobank must never vanish when changing region');
+  // Monobank strictly visible ONLY for UA
+  assert.equal(isMonobankVisibleForRegion('UA'), true);
+  assert.equal(isMonobankVisibleForRegion('US'), false);
+  assert.equal(isMonobankVisibleForRegion('RU'), false);
+  assert.equal(isMonobankVisibleForRegion('PL'), false);
+  assert.equal(isMonobankVisibleForRegion('OTHER'), false);
 
-  // RUB visibility: shown for RU; hidden for UA/PL/OTHER unless actively selected
-  assert.equal(isRubVisibleForRegion('RU', 'UAH'), true);
-  assert.equal(isRubVisibleForRegion('UA', 'UAH'), false);
-  assert.equal(isRubVisibleForRegion('PL', 'EUR'), false);
-  assert.equal(isRubVisibleForRegion('UA', 'RUB'), true);
+  // RUB strictly visible ONLY for RU
+  assert.equal(isRubVisibleForRegion('RU'), true);
+  assert.equal(isRubVisibleForRegion('UA'), false);
+  assert.equal(isRubVisibleForRegion('US'), false);
+  assert.equal(isRubVisibleForRegion('PL'), false);
 
-  // Localized country labels & concise feature descriptions (empty when no regional features)
+  // Localized country labels & concise feature descriptions
   assert.equal(getCountryDisplayName('UA', 'uk'), 'Україна');
   assert.equal(getCountryDisplayName('DE', 'ru'), 'Германия');
   assert.equal(getCountryDisplayName('OTHER', 'ru'), 'Без привязки к региону');
   assert.ok(describeRegionalFeatures('UA', 'ru').includes('Monobank'));
   assert.ok(describeRegionalFeatures('RU', 'ru').includes('RUB'));
   assert.equal(describeRegionalFeatures('DE', 'ru'), '');
-  assert.equal(describeRegionalFeatures('OTHER', 'uk'), '');
+  assert.equal(describeRegionalFeatures('US', 'ru'), '');
 });

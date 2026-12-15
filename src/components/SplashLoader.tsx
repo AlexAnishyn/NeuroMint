@@ -232,7 +232,7 @@ export function SplashLoader({
                   type="button"
                   data-testid={`onboarding-lang-${l}`}
                   onClick={() => handleSelectLanguage(l)}
-                  className={`min-h-[44px] py-2 px-1.5 rounded-xl text-xs font-extrabold border transition-all whitespace-nowrap cursor-pointer ${
+                  className={`min-w-0 min-h-[44px] py-2 px-1 rounded-xl text-[11px] sm:text-xs font-extrabold border transition-all truncate cursor-pointer ${
                     lang === l ? 'neuromint-choice-active-mint' : 'neuromint-choice-idle'
                   }`}
                 >
@@ -242,13 +242,19 @@ export function SplashLoader({
             </div>
           </div>
 
-          {/* Currency — RUB shown only when Region is Russia (RU) */}
+          {/* Currency — matches selected region cleanly */}
           <div>
             <div className="text-[11px] font-extrabold text-amber-200/90 mb-1.5">
               {pickLang(lang, 'Main currency', 'Основная валюта', 'Основна валюта')}
             </div>
             <div
-              className={`grid gap-1.5 ${onboardingCurrencies.length === 3 ? 'grid-cols-3' : 'grid-cols-4'}`}
+              className={`grid gap-1.5 ${
+                onboardingCurrencies.length === 2
+                  ? 'grid-cols-2'
+                  : onboardingCurrencies.length === 3
+                    ? 'grid-cols-3'
+                    : 'grid-cols-4'
+              }`}
               data-testid="onboarding-curr-group"
             >
               {onboardingCurrencies.map((c) => (

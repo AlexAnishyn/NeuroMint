@@ -20,7 +20,6 @@ import type { ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import {
   loadMonobankNotificationsEnabled,
   saveMonobankNotificationsEnabled,
-  sendTestMonobankNotification,
   syncNativeMonobankBackground,
 } from '../utils/autoBackup';
 import { tryOpenNativeExternalUrl } from '../utils/googleSheetsTemplate';
@@ -1106,7 +1105,7 @@ export function MonobankCardSection({
             </div>
 
             {/* Push / System Notifications for new operations (persisted across restarts) */}
-            <div className="rounded-[var(--radius-input)] app-surface border px-2.5 py-2 space-y-2">
+            <div className="rounded-[var(--radius-input)] app-surface border px-2.5 py-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 flex items-center gap-2">
                   <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />
@@ -1140,43 +1139,6 @@ export function MonobankCardSection({
                   />
                 </button>
               </div>
-              {notifEnabled && (
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-400/15">
-                  <span className="text-[10px] text-muted leading-tight">
-                    {pickLang(
-                      lang,
-                      'NeuroMint branded notification style',
-                      'Фирменное уведомление в стиле NeuroMint',
-                      'Фірмове сповіщення у стилі NeuroMint'
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="monobank-test-notif-btn"
-                    onClick={() => {
-                      const sent = sendTestMonobankNotification(lang);
-                      onToast(
-                        sent
-                          ? pickLang(
-                              lang,
-                              'Test notification sent',
-                              'Тестовое уведомление отправлено',
-                              'Тестове сповіщення надіслано'
-                            )
-                          : pickLang(
-                              lang,
-                              'Allow notifications in system settings to preview',
-                              'Разрешите уведомления в настройках телефона',
-                              'Дозвольте сповіщення в налаштуваннях телефону'
-                            )
-                      );
-                    }}
-                    className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-teal-600/15 text-teal-700 dark:text-teal-300 border border-teal-500/30 hover:bg-teal-600/25 transition-colors cursor-pointer"
-                  >
-                    {pickLang(lang, 'Test alert', 'Проверить', 'Перевірити')}
-                  </button>
-                </div>
-              )}
             </div>
 
             {/* Optional Historical Pull — compact past-days dropdown + optional button */}

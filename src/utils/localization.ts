@@ -129,21 +129,14 @@ export function hasRegionalFeature(
 }
 
 /**
- * Monobank is a Ukrainian regional integration: show it whenever Ukraine is selected
- * OR when the user already has a connected Monobank account (so active setups never vanish).
+ * Monobank is a Ukrainian regional integration: shown strictly when Ukraine (UA) is selected.
  */
-export function isMonobankVisibleForRegion(
-  countryId: string,
-  hasConnectedMonobank = false
-): boolean {
-  return hasConnectedMonobank || hasRegionalFeature(countryId, 'monobank');
+export function isMonobankVisibleForRegion(countryId: string): boolean {
+  return hasRegionalFeature(countryId, 'monobank');
 }
 
-export function isRubVisibleForRegion(
-  countryId: string,
-  activeCurrency?: CurrencyCode
-): boolean {
-  return activeCurrency === 'RUB' || hasRegionalFeature(countryId, 'rub_currency');
+export function isRubVisibleForRegion(countryId: string): boolean {
+  return hasRegionalFeature(countryId, 'rub_currency');
 }
 
 export function describeRegionalFeatures(countryId: string, lang: LangCode): string {
@@ -168,7 +161,7 @@ export function describeRegionalFeatures(countryId: string, lang: LangCode): str
 
 /**
  * Applies a quick region preset during first-launch onboarding:
- * - Pre-fills the region's currency (unless selecting universal "OTHER", which drops RUB if active).
+ * - Pre-fills the region's currency (for "OTHER", keeps USD/EUR or falls back to USD).
  * - Pre-fills the region's suggested language only if the user hasn't explicitly picked a language yet.
  */
 export function applyOnboardingRegionPreset(
@@ -184,7 +177,7 @@ export function applyOnboardingRegionPreset(
     return {
       countryId: 'OTHER',
       lang: state.lang,
-      currency: state.currency === 'RUB' ? 'USD' : state.currency,
+      currency: pack.currs.includes(state.currency) ? state.currency : pack.defCurr,
     };
   }
   return {
