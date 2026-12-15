@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, Hash, Maximize2 } from 'lucide-react';
 import {
   extractCategoryEmojiAndText,
@@ -27,6 +27,11 @@ import {
   groupTransactionsByPeriod,
   MAX_VISIBLE_DRILL_SERIES,
 } from '../utils/analyticsMath';
+import {
+  computeChartScrollTarget,
+  computeVisiblePeriodMax,
+  reorderSeriesWithFocus,
+} from '../utils/chartFocus';
 import { formatCompactChartNumber, formatMoney, fromUAH, txAmountUAH } from '../utils/currency';
 import { getCategoryColor, type CategoryCustomizationState, type CustomCategoryDef } from '../utils/customCategories';
 import {
@@ -63,6 +68,8 @@ export interface AnalyticsTabProps {
     nonce: number;
   } | null;
   onConsumeDrillRequest?: () => void;
+  closeDrillSignal?: number;
+  onDrillActiveChange?: (active: boolean) => void;
 }
 
 interface DrillVisualTheme {
@@ -192,6 +199,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   onToggleChartNumbers,
   initialDrillRequest = null,
   onConsumeDrillRequest,
+  closeDrillSignal,
+  onDrillActiveChange,
 }: AnalyticsTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [txType, setTxType] = useState<TxType>('expense');
@@ -199,18 +208,51 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   const [grouping, setGrouping] = useState<PeriodGrouping>('day');
   const [chartStyle, setChartStyle] = useState<ChartStyle>('bars');
   const [drill, setDrill] = useState<AnalyticsDrillState | null>(null);
-  const [includeRelatives, setIncludeRelatives] = useState<boolean>(true);
   const [drillPayerFilter, setDrillPayerFilter] = useState<UtilityPayerFilter>('all');
-  const pendingPayerFilterRef = React.useRef<UtilityPayerFilter | null>(null);
+  const pendingPayerFilterRef = useRef<UtilityPayerFilter | null>(null);
   const [moreDropdownOpen, setMoreDropdownOpen] = useState(false);
   const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 1, ease: 1 });
+
+  // Measure actual scroll container widths so charts fill 100% of available card width with zero letterboxing
+  const drillScrollRef = useRef<HTMLDivElement | null>(null);
+  const periodScrollRef = useRef<HTMLDivElement | null>(null);
+  const savedDrillScrollRef = useRef<number | null>(null);
+  const prevDrillFocusRef = useRef<string | null>(null);
+  const [drillContainerW, setDrillContainerW] = useState<number>(332);
+  const [periodContainerW, setPeriodContainerW] = useState<number>(332);
+
+  useEffect(() => {
+    if (closeDrillSignal && closeDrillSignal > 0) {
+      setDrill(null);
+    }
+  }, [closeDrillSignal]);
+
+  useEffect(() => {
+    onDrillActiveChange?.(Boolean(drill));
+  }, [drill, onDrillActiveChange]);
+
+  useEffect(() => {
+    const el = drill ? drillScrollRef.current : periodScrollRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.floor(el.clientWidth);
+      if (w > 120) {
+        if (drill) setDrillContainerW(w);
+        else setPeriodContainerW(w);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [drill, mode, chartStyle]);
 
   // Handle 1-tap jump from Utilities tab ("📊 Графики →") straight into 💡 Коммуналка drilldown
   useEffect(() => {
     if (!initialDrillRequest) return;
     setTxType(initialDrillRequest.type);
     setMode('categories');
-    setIncludeRelatives(true);
     pendingPayerFilterRef.current = initialDrillRequest.payerFilter ?? 'all';
     setDrill({
       category: initialDrillRequest.category,
@@ -221,7 +263,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   }, [initialDrillRequest?.nonce]);
 
   const hasAnyRelativesUtilities = allUtilities.length > 0;
-  const combineRelativesNow = txType === 'expense' && hasAnyRelativesUtilities && includeRelatives;
+  // Always include relatives' utilities in Expenses so totals match the full utilities breakdown shown inline
+  const combineRelativesNow = txType === 'expense' && hasAnyRelativesUtilities;
 
   const syntheticAllUtilities = useMemo(
     () => (hasAnyRelativesUtilities ? toSyntheticUtilityTransactions(allUtilities, rates) : []),
@@ -280,13 +323,15 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   // Reset drill-specific sub-controls whenever drill target changes
   useEffect(() => {
     setMoreDropdownOpen(false);
+    savedDrillScrollRef.current = null;
+    prevDrillFocusRef.current = null;
     if (pendingPayerFilterRef.current) {
       setDrillPayerFilter(pendingPayerFilterRef.current);
       pendingPayerFilterRef.current = null;
     } else {
-      setDrillPayerFilter(includeRelatives ? 'all' : 'mine');
+      setDrillPayerFilter('all');
     }
-  }, [drill?.category, drill?.type, periodLabel, includeRelatives]);
+  }, [drill?.category, drill?.type, periodLabel]);
 
   const totalTypeUAH = useMemo(
     () => typePeriodTx.reduce((acc, tx) => acc + txAmountUAH(tx, rates), 0),
@@ -434,6 +479,47 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
 
   const accentColor = txType === 'income' ? '#10b981' : '#6366f1';
 
+  // Auto-scroll drilldown chart horizontally if the focused line's active data is outside the visible screen,
+  // and restore the exact previous scroll position as soon as focus is cleared.
+  useEffect(() => {
+    const scroller = drillScrollRef.current;
+    const focusId = drill?.focus ?? null;
+    const prevFocus = prevDrillFocusRef.current;
+    prevDrillFocusRef.current = focusId;
+    if (!scroller || !drillData) return;
+
+    if (focusId) {
+      if (prevFocus === null) {
+        savedDrillScrollRef.current = scroller.scrollLeft;
+      }
+      const targetSeries = drillData.series.find((s) => s.id === focusId);
+      if (!targetSeries) return;
+      const mCount = drillData.monthLabels.length;
+      const minColW = 58;
+      const padL = 42;
+      const padR = 32;
+      const svgW = Math.max(drillContainerW, mCount * minColW + padL + padR);
+      const plotW = Math.max(80, svgW - padL - padR);
+      const pointXs = targetSeries.values.map((_, i) =>
+        mCount <= 1 ? padL + plotW / 2 : padL + (i / (mCount - 1)) * plotW
+      );
+      const targetScroll = computeChartScrollTarget({
+        pointXs,
+        values: targetSeries.values,
+        currentScrollLeft: scroller.scrollLeft,
+        viewportWidth: scroller.clientWidth,
+        contentWidth: svgW,
+      });
+      if (targetScroll !== null) {
+        scroller.scrollTo({ left: targetScroll, behavior: 'smooth' });
+      }
+    } else if (prevFocus !== null && savedDrillScrollRef.current !== null) {
+      const restoreLeft = savedDrillScrollRef.current;
+      savedDrillScrollRef.current = null;
+      scroller.scrollTo({ left: restoreLeft, behavior: 'smooth' });
+    }
+  }, [drill?.focus, drillData, drillContainerW]);
+
   // Render Drilldown View (Stage 6 + 8 + 9)
   if (drill && drillData) {
     const drillTitle =
@@ -449,16 +535,16 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       drill.focus && series.some((s) => s.id === drill.focus)
         ? series.filter((s) => s.id === drill.focus)
         : series;
-    const maxVal = Math.max(1, ...focusedSeries.flatMap((s) => s.values));
+    const maxVal = computeVisiblePeriodMax(focusedSeries.flatMap((s) => s.values));
 
     const minColW = 58;
-    const svgW = Math.max(320, months.length * minColW + 64);
-    const svgH = 216;
     const padL = 42;
     const padR = 32;
+    const svgW = Math.max(drillContainerW, months.length * minColW + padL + padR);
+    const svgH = 216;
     const padT = showChartNumbers ? 26 : 16;
     const padB = 34;
-    const plotW = svgW - padL - padR;
+    const plotW = Math.max(80, svgW - padL - padR);
     const plotH = svgH - padT - padB;
     const baseY = padT + plotH;
 
@@ -466,13 +552,25 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       months.length <= 1 ? padL + plotW / 2 : padL + (i / (months.length - 1)) * plotW;
     const yFor = (v: number) => baseY - (Math.max(0, v) / maxVal) * plotH;
 
+    // Draw focused line LAST so it is never occluded behind dimmed lines
+    const orderedSvgSeries =
+      drill.focus && series.some((s) => s.id === drill.focus)
+        ? [...series.filter((s) => s.id !== drill.focus), ...series.filter((s) => s.id === drill.focus)]
+        : series;
+
     const openDrillFullscreen = () => {
+      const fsSeries = drillData.allSeries.slice(0, 12);
+      const focusedExtra =
+        drill.focus && !fsSeries.some((s) => s.id === drill.focus)
+          ? drillData.allSeries.find((s) => s.id === drill.focus)
+          : null;
+      const finalFsSeries = focusedExtra ? [...fsSeries, focusedExtra] : fsSeries;
       onOpenFullscreen({
         title: `${drillEmoji} ${drillTitle}`,
         subtitle: periodLabel,
         mode: 'multi-line',
         labels: months,
-        series: series.map((s) => ({
+        series: finalFsSeries.map((s) => ({
           id: s.id,
           name: s.name,
           color: s.color,
@@ -652,9 +750,12 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                   <Maximize2 className="w-3.5 h-3.5" />
                 </span>
 
-                <div className="chart-scroll-area w-full">
-                  <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} className="block w-full min-w-full">
+                <div ref={drillScrollRef} className="chart-scroll-area w-full">
+                  <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} className="block">
                     <defs>
+                      <clipPath id="drill-plot-clip">
+                        <rect x={padL - 6} y={0} width={plotW + 12} height={baseY + 8} />
+                      </clipPath>
                       <radialGradient id="dl-ambient-a" cx="18%" cy="18%" r="60%">
                         <stop offset="0%" stopColor={dTheme.orbA} stopOpacity="0.22" />
                         <stop offset="100%" stopColor={dTheme.orbA} stopOpacity="0" />
@@ -736,7 +837,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       </text>
                     ))}
 
-                    {series.map((s, sIdx) => {
+                    <g clipPath="url(#drill-plot-clip)">
+                    {orderedSvgSeries.map((s, sIdx) => {
                       const isFocused = drill.focus === s.id;
                       const isDimmed = Boolean(drill.focus && !isFocused);
                       const singleBucketSpread =
@@ -864,21 +966,46 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                         </g>
                       );
                     })}
+                    </g>
                   </svg>
                 </div>
               </div>
             );
           })()}
 
-          {/* Interactive Legend Chips (Top 5 visible + compact dropdown for any remaining indicators) */}
+          {/* Interactive Legend Chips (Focused chip temporarily promoted to visible front, restored on deselect) */}
           {(() => {
             const allList = drillData.allSeries || series;
-            const topChips = allList.slice(0, MAX_VISIBLE_DRILL_SERIES);
+            const topChips = reorderSeriesWithFocus(
+              allList.slice(0, MAX_VISIBLE_DRILL_SERIES),
+              drill.focus
+            );
             const overflowItems = allList.slice(MAX_VISIBLE_DRILL_SERIES);
             const focusedOverflow = overflowItems.find((item) => item.id === drill.focus) || null;
             return (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5" data-testid="drill-top-chips">
+                  {focusedOverflow && (
+                    <button
+                      type="button"
+                      data-testid="drill-focused-overflow-chip"
+                      data-series-id={focusedOverflow.id}
+                      onClick={() =>
+                        setDrill((prev) => (prev ? { ...prev, focus: null } : null))
+                      }
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-extrabold border bg-indigo-600 text-white border-indigo-500 shadow-sm cursor-pointer"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: focusedOverflow.color }}
+                      />
+                      <span className="truncate max-w-[140px]">{focusedOverflow.name}</span>
+                      <span className="tabular-nums opacity-90">
+                        {formatMoney(focusedOverflow.total * anim.ease, lang, displayCurrency, rates, false)}
+                      </span>
+                    </button>
+                  )}
+
                   {topChips.map((s) => {
                     const active = drill.focus === s.id;
                     const dimmed = Boolean(drill.focus && !active);
@@ -886,6 +1013,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       <button
                         key={s.id}
                         type="button"
+                        data-series-id={s.id}
                         onClick={() =>
                           setDrill((prev) =>
                             prev ? { ...prev, focus: prev.focus === s.id ? null : s.id } : null
@@ -910,26 +1038,6 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       </button>
                     );
                   })}
-
-                  {focusedOverflow && (
-                    <button
-                      type="button"
-                      data-testid="drill-focused-overflow-chip"
-                      onClick={() =>
-                        setDrill((prev) => (prev ? { ...prev, focus: null } : null))
-                      }
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-extrabold border bg-indigo-600 text-white border-indigo-500 shadow-sm cursor-pointer"
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: focusedOverflow.color }}
-                      />
-                      <span className="truncate max-w-[140px]">{focusedOverflow.name}</span>
-                      <span className="tabular-nums opacity-90">
-                        {formatMoney(focusedOverflow.total * anim.ease, lang, displayCurrency, rates, false)}
-                      </span>
-                    </button>
-                  )}
 
                   {overflowItems.length > 0 && (
                     <button
@@ -1020,16 +1128,16 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     );
   }
 
-  // Main Analytics View (Stage 1: NO duplicate calendar button, NO "Карточка итогов"!)
-  const maxBucketUAH = Math.max(1, ...periodBuckets.map((b) => b.valueUAH));
+  // Main Analytics View (strictly scaled to visible period & slice max, filling full card width)
+  const maxBucketUAH = computeVisiblePeriodMax(periodBuckets.map((b) => b.valueUAH));
   const minStep = grouping === 'week' ? 78 : grouping === 'month' ? 68 : 54;
-  const periodSvgW = Math.max(320, periodBuckets.length * minStep + 68);
-  const periodSvgH = 210;
   const pPadL = 44;
   const pPadR = 28;
+  const periodSvgW = Math.max(periodContainerW, periodBuckets.length * minStep + pPadL + pPadR);
+  const periodSvgH = 210;
   const pPadT = showChartNumbers ? 26 : 16;
   const pPadB = 34;
-  const pPlotW = periodSvgW - pPadL - pPadR;
+  const pPlotW = Math.max(80, periodSvgW - pPadL - pPadR);
   const pPlotH = periodSvgH - pPadT - pPadB;
   const pBaseY = pPadT + pPlotH;
 
@@ -1121,39 +1229,6 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
             </button>
           </div>
         </div>
-
-        {/* Full Picture vs Mine Only scope toggle (shown for Expenses when relatives' utilities exist) */}
-        {txType === 'expense' && hasAnyRelativesUtilities && (
-          <div
-            data-testid="analytics-utilities-scope-toggle"
-            className="grid grid-cols-2 gap-1 p-1 app-subsurface rounded-2xl border border-cyan-500/25"
-          >
-            <button
-              type="button"
-              data-testid="analytics-scope-full"
-              onClick={() => setIncludeRelatives(true)}
-              className={`py-1.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer truncate ${
-                includeRelatives
-                  ? 'bg-cyan-600 text-white shadow-sm'
-                  : 'text-muted hover:opacity-90'
-              }`}
-            >
-              💡 {pickLang(lang, 'Full (+ relatives)', 'Полная (+ родств.)', 'Повна (+ родичі)')}
-            </button>
-            <button
-              type="button"
-              data-testid="analytics-scope-mine"
-              onClick={() => setIncludeRelatives(false)}
-              className={`py-1.5 px-2 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer truncate ${
-                !includeRelatives
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-muted hover:opacity-90'
-              }`}
-            >
-              👤 {pickLang(lang, 'Mine only', 'Только мои', 'Тільки мої')}
-            </button>
-          </div>
-        )}
 
         {/* Period total summary + All-Incomes "Подробнее" trigger */}
         <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -1351,7 +1426,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                   <Maximize2 className="w-3.5 h-3.5" />
                 </span>
 
-                <div className="chart-scroll-area w-full">
+                <div ref={periodScrollRef} className="chart-scroll-area w-full">
                   <svg
                     width={periodSvgW}
                     height={periodSvgH}

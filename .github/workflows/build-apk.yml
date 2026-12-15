@@ -171,6 +171,7 @@ jobs:
               import android.os.Looper
               import android.provider.DocumentsContract
               import android.provider.MediaStore
+              import android.provider.Settings
               import android.speech.RecognitionListener
               import android.speech.RecognizerIntent
               import android.speech.SpeechRecognizer
@@ -250,12 +251,13 @@ jobs:
                           .setMethodCallHandler { call, result ->
                               val rawName = (call.argument<String>("fileName") ?: "neuromint-auto-backup.json").trim()
                               val safeName = rawName.replace(Regex("[^A-Za-z0-9._\\-]"), "_").ifBlank { "neuromint-auto-backup.json" }
-                              val displayPath = "Download/Neuromint/$safeName"
+                              val requestPerm = call.argument<Boolean>("requestPermission") ?: false
+                              val displayPath = "Neuromint/$safeName"
                               when (call.method) {
                                   "saveBackup" -> {
                                       try {
                                           val content = call.argument<String>("content") ?: "{}"
-                                          val savedPath = savePublicBackup(safeName, content)
+                                          val savedPath = savePublicBackup(safeName, content, requestPerm)
                                           result.success(mapOf("ok" to (savedPath != null), "path" to (savedPath ?: displayPath)))
                                       } catch (_: Exception) {
                                           result.success(mapOf("ok" to false, "path" to displayPath))
@@ -275,7 +277,7 @@ jobs:
                                   }
                                   "openBackupFolder" -> {
                                       try {
-                                          val opened = openPublicBackupFolder(safeName)
+                                          val opened = openPublicBackupFolder(safeName, requestPerm)
                                           result.success(mapOf("ok" to opened, "path" to displayPath))
                                       } catch (_: Exception) {
                                           result.success(mapOf("ok" to false, "path" to displayPath))
@@ -597,57 +599,62 @@ jobs:
                       nm.notify((System.currentTimeMillis() % 100000).toInt(), builder.build())
                   }
 
-                  private fun savePublicBackup(safeName: String, content: String): String? {
-                      val bytes = content.toByteArray(Charsets.UTF_8)
-                      // Android 10+ (API 29+): write directly into public Download/Neuromint via MediaStore.Downloads
-                      // (zero runtime permissions required and 100% visible in every Android file explorer under Загрузки/Neuromint)
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                          val dlRelPath = "${Environment.DIRECTORY_DOWNLOADS}/Neuromint/"
-                          try {
-                              val dlCollection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                              val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND (${MediaStore.MediaColumns.RELATIVE_PATH}=? OR ${MediaStore.MediaColumns.RELATIVE_PATH}=?)"
-                              val selectionArgs = arrayOf(safeName, dlRelPath, "${Environment.DIRECTORY_DOWNLOADS}/Neuromint")
-                              var existingUri: Uri? = null
-                              contentResolver.query(
-                                  dlCollection,
-                                  arrayOf(MediaStore.MediaColumns._ID),
-                                  selection,
-                                  selectionArgs,
-                                  null
-                              )?.use { cursor ->
-                                  if (cursor.moveToFirst()) {
-                                      val id = cursor.getLong(0)
-                                      existingUri = ContentUris.withAppendedId(dlCollection, id)
-                                  }
-                              }
+                  private fun hasAllFilesAccess(): Boolean {
+                      return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                          Environment.isExternalStorageManager()
+                      } else {
+                          true
+                      }
+                  }
 
-                              val targetUri = existingUri ?: run {
-                                  val values = ContentValues().apply {
-                                      put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-                                      put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                                      put(MediaStore.MediaColumns.RELATIVE_PATH, dlRelPath)
-                                      put(MediaStore.MediaColumns.IS_PENDING, 1)
-                                  }
-                                  contentResolver.insert(dlCollection, values)
-                              }
-
-                              if (targetUri != null) {
-                                  contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
-                                      out.write(bytes)
-                                      out.flush()
-                                  }
-                                  if (existingUri == null) {
-                                      val doneValues = ContentValues().apply {
-                                          put(MediaStore.MediaColumns.IS_PENDING, 0)
-                                      }
-                                      contentResolver.update(targetUri, doneValues, null, null)
-                                  }
-                                  return "Download/Neuromint/$safeName"
-                              }
-                          } catch (_: Exception) {
-                              // Try Documents MediaStore fallback below
+                  private fun openAllFilesAccessSettings() {
+                      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+                      try {
+                          val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                              data = Uri.parse("package:$packageName")
+                              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                           }
+                          startActivity(intent)
+                      } catch (_: Exception) {
+                          try {
+                              val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
+                                  addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                              }
+                              startActivity(fallback)
+                          } catch (_: Exception) {
+                              // Ignore if unsupported
+                          }
+                      }
+                  }
 
+                  private fun savePublicBackup(safeName: String, content: String, requestPerm: Boolean): String? {
+                      val bytes = content.toByteArray(Charsets.UTF_8)
+
+                      // 1. Primary target: Internal Storage root folder `/storage/emulated/0/Neuromint/`
+                      // alongside DCIM, Download, Documents so the user finds it immediately in any file explorer.
+                      try {
+                          @Suppress("DEPRECATION")
+                          val rootStorage = Environment.getExternalStorageDirectory()
+                          if (rootStorage != null) {
+                              val rootDir = File(rootStorage, "Neuromint")
+                              if (rootDir.exists() || rootDir.mkdirs()) {
+                                  val outFile = File(rootDir, safeName)
+                                  outFile.writeBytes(bytes)
+                                  if (outFile.exists() && outFile.length() > 0) {
+                                      return "Neuromint/$safeName"
+                                  }
+                              }
+                          }
+                      } catch (_: Exception) {
+                          // On Android 11+ without All Files Access yet, request once on explicit user action
+                      }
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess() && requestPerm) {
+                          openAllFilesAccessSettings()
+                      }
+
+                      // 2. Fallback (Android 10+ before All Files Access is granted): public Documents/Neuromint & Download/Neuromint via MediaStore
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                           try {
                               val docRelPath = "${Environment.DIRECTORY_DOCUMENTS}/Neuromint/"
                               val docCollection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -689,38 +696,82 @@ jobs:
                                   return "Documents/Neuromint/$safeName"
                               }
                           } catch (_: Exception) {
+                              // Try Downloads MediaStore fallback below
+                          }
+
+                          try {
+                              val dlRelPath = "${Environment.DIRECTORY_DOWNLOADS}/Neuromint/"
+                              val dlCollection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                              val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND (${MediaStore.MediaColumns.RELATIVE_PATH}=? OR ${MediaStore.MediaColumns.RELATIVE_PATH}=?)"
+                              val selectionArgs = arrayOf(safeName, dlRelPath, "${Environment.DIRECTORY_DOWNLOADS}/Neuromint")
+                              var existingUri: Uri? = null
+                              contentResolver.query(
+                                  dlCollection,
+                                  arrayOf(MediaStore.MediaColumns._ID),
+                                  selection,
+                                  selectionArgs,
+                                  null
+                              )?.use { cursor ->
+                                  if (cursor.moveToFirst()) {
+                                      val id = cursor.getLong(0)
+                                      existingUri = ContentUris.withAppendedId(dlCollection, id)
+                                  }
+                              }
+                              val targetUri = existingUri ?: run {
+                                  val values = ContentValues().apply {
+                                      put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                                      put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                                      put(MediaStore.MediaColumns.RELATIVE_PATH, dlRelPath)
+                                      put(MediaStore.MediaColumns.IS_PENDING, 1)
+                                  }
+                                  contentResolver.insert(dlCollection, values)
+                              }
+                              if (targetUri != null) {
+                                  contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
+                                      out.write(bytes)
+                                      out.flush()
+                                  }
+                                  if (existingUri == null) {
+                                      val doneValues = ContentValues().apply {
+                                          put(MediaStore.MediaColumns.IS_PENDING, 0)
+                                      }
+                                      contentResolver.update(targetUri, doneValues, null, null)
+                                  }
+                                  return "Download/Neuromint/$safeName"
+                              }
+                          } catch (_: Exception) {
                               // Fallback below
                           }
                       }
 
-                      // Android <= 9: write to public Download/Neuromint directory
-                      try {
-                          @Suppress("DEPRECATION")
-                          val publicDl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                          val publicDir = File(publicDl, "Neuromint")
-                          if (!publicDir.exists()) {
-                              publicDir.mkdirs()
-                          }
-                          val outFile = File(publicDir, safeName)
-                          outFile.writeBytes(bytes)
-                          return "Download/Neuromint/$safeName"
-                      } catch (_: Exception) {
-                          // Fallback to app external dir
-                      }
-
-                      val fallbackDir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir, "Neuromint")
+                      // 3. Last-resort fallback: app external dir
+                      val fallbackDir = File(getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir, "Neuromint")
                       if (!fallbackDir.exists()) {
                           fallbackDir.mkdirs()
                       }
                       File(fallbackDir, safeName).writeBytes(bytes)
-                      return "Android/data/$packageName/files/Download/Neuromint/$safeName"
+                      return "Android/data/$packageName/files/Documents/Neuromint/$safeName"
                   }
 
                   private fun readPublicBackup(safeName: String): String? {
+                      // 1. Check Internal Storage root `/storage/emulated/0/Neuromint/` first
+                      try {
+                          @Suppress("DEPRECATION")
+                          val rootStorage = Environment.getExternalStorageDirectory()
+                          if (rootStorage != null) {
+                              val rootFile = File(File(rootStorage, "Neuromint"), safeName)
+                              if (rootFile.exists()) {
+                                  return rootFile.readText(Charsets.UTF_8)
+                              }
+                          }
+                      } catch (_: Exception) {
+                          // Try MediaStore and legacy fallbacks
+                      }
+
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                           val searches = listOf(
-                              Pair(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_DOWNLOADS),
-                              Pair(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_DOCUMENTS)
+                              Pair(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_DOCUMENTS),
+                              Pair(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), Environment.DIRECTORY_DOWNLOADS)
                           )
                           for ((collection, rootDir) in searches) {
                               try {
@@ -749,8 +800,8 @@ jobs:
                       }
 
                       val legacyDirs = listOf(
-                          Environment.DIRECTORY_DOWNLOADS,
-                          Environment.DIRECTORY_DOCUMENTS
+                          Environment.DIRECTORY_DOCUMENTS,
+                          Environment.DIRECTORY_DOWNLOADS
                       )
                       for (dirName in legacyDirs) {
                           try {
@@ -780,33 +831,52 @@ jobs:
                       return null
                   }
 
-                  private fun openPublicBackupFolder(safeName: String): Boolean {
+                  private fun openPublicBackupFolder(safeName: String, requestPerm: Boolean): Boolean {
+                      @Suppress("DEPRECATION")
+                      val rootDir = File(Environment.getExternalStorageDirectory(), "Neuromint")
+                      val targetDocId = when {
+                          rootDir.exists() || hasAllFilesAccess() -> "primary:Neuromint"
+                          else -> "primary:Documents/Neuromint"
+                      }
+                      val folderUri = DocumentsContract.buildDocumentUri(
+                          "com.android.externalstorage.documents",
+                          targetDocId
+                      )
+                      val rootFolderUri = DocumentsContract.buildDocumentUri(
+                          "com.android.externalstorage.documents",
+                          "primary:Neuromint"
+                      )
                       val dlFolderUri = DocumentsContract.buildDocumentUri(
                           "com.android.externalstorage.documents",
                           "primary:Download/Neuromint"
                       )
+
                       // Never gate on resolveActivity() because Android 11+ package visibility can return null
                       // even when system Activities are launchable directly.
                       val intents = listOf(
                           Intent(Intent.ACTION_VIEW).apply {
-                              setDataAndType(dlFolderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                              setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
                               setPackage("com.google.android.documentsui")
                               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                           },
                           Intent(Intent.ACTION_VIEW).apply {
-                              setDataAndType(dlFolderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                              setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
                               setPackage("com.android.documentsui")
                               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                           },
                           Intent(Intent.ACTION_VIEW).apply {
+                              setDataAndType(rootFolderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                          },
+                          Intent(Intent.ACTION_VIEW).apply {
                               setDataAndType(dlFolderUri, DocumentsContract.Document.MIME_TYPE_DIR)
                               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                           },
-                          Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+                          Intent(Intent.ACTION_VIEW).apply {
+                              setDataAndType(rootFolderUri, "resource/folder")
                               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                           },
-                          Intent(Intent.ACTION_VIEW).apply {
-                              setDataAndType(dlFolderUri, "resource/folder")
+                          Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
                               addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                           }
                       )
@@ -840,6 +910,11 @@ jobs:
                           } catch (_: Exception) {
                               // Try next
                           }
+                      }
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess() && requestPerm) {
+                          openAllFilesAccessSettings()
+                          return true
                       }
 
                       // Last-resort fallback: share the backup JSON file directly so the button always works
@@ -1317,6 +1392,8 @@ jobs:
               '<uses-permission android:name="android.permission.USE_FINGERPRINT"/>',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
               '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
+              '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>',
+              '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
               '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>',
           ]
           inject = "\n    ".join(p for p in perms if p not in xml)
@@ -1327,15 +1404,22 @@ jobs:
           if 'android:usesCleartextTraffic="true"' not in xml:
               xml = xml.replace(
                   "<application",
-                  '<application android:usesCleartextTraffic="true" android:extractNativeLibs="false"',
+                  '<application android:usesCleartextTraffic="true" android:extractNativeLibs="false" android:requestLegacyExternalStorage="true"',
                   1,
               )
-          elif 'android:extractNativeLibs=' not in xml:
-              xml = xml.replace(
-                  "<application",
-                  '<application android:extractNativeLibs="false"',
-                  1,
-              )
+          else:
+              if 'android:extractNativeLibs=' not in xml:
+                  xml = xml.replace(
+                      "<application",
+                      '<application android:extractNativeLibs="false"',
+                      1,
+                  )
+              if 'android:requestLegacyExternalStorage=' not in xml:
+                  xml = xml.replace(
+                      "<application",
+                      '<application android:requestLegacyExternalStorage="true"',
+                      1,
+                  )
           xml = xml.replace(
               'android:windowSoftInputMode="adjustResize"',
               'android:windowSoftInputMode="adjustNothing"',

@@ -17,6 +17,11 @@ import {
 } from 'lucide-react';
 import { pickLang } from '../data/constants';
 import type { ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
+import {
+  loadMonobankNotificationsEnabled,
+  saveMonobankNotificationsEnabled,
+  syncNativeMonobankBackground,
+} from '../utils/autoBackup';
 import { tryOpenNativeExternalUrl } from '../utils/googleSheetsTemplate';
 import {
   MONOBANK_CONFIG_EVENT,
@@ -219,22 +224,39 @@ export function MonobankCardSection({
   const [syncingCardLabel, setSyncingCardLabel] = useState<string | undefined>(undefined);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [cooldownSecLeft, setCooldownSecLeft] = useState<number>(0);
-  const [notifPerm, setNotifPerm] = useState<string>(() =>
-    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  const [notifEnabled, setNotifEnabled] = useState<boolean>(() =>
+    loadMonobankNotificationsEnabled()
   );
 
   const connecting = connectPhase !== 'idle';
   const isAnySyncing = syncing || externalSyncing;
   const guideTheme = GUIDE_STYLE_THEMES[uiStyle] || GUIDE_STYLE_THEMES.base;
 
-  const handleEnableNotifications = async () => {
+  const handleToggleNotifications = async () => {
     try {
+      if (notifEnabled) {
+        saveMonobankNotificationsEnabled(false);
+        setNotifEnabled(false);
+        syncNativeMonobankBackground(config, lang);
+        onToast(
+          pickLang(
+            lang,
+            'New operation alerts disabled',
+            'Уведомления о новых операциях отключены',
+            'Сповіщення про нові операції вимкнено'
+          )
+        );
+        return;
+      }
+
       const w = window as unknown as {
         NeuroMintMonobankBg?: { postMessage?: (msg: string) => void };
       };
       if (typeof w.NeuroMintMonobankBg?.postMessage === 'function') {
         w.NeuroMintMonobankBg.postMessage(JSON.stringify({ action: 'requestPermission' }));
-        setNotifPerm('granted');
+        saveMonobankNotificationsEnabled(true);
+        setNotifEnabled(true);
+        syncNativeMonobankBackground(config, lang);
         onToast(
           pickLang(
             lang,
@@ -245,38 +267,52 @@ export function MonobankCardSection({
         );
         return;
       }
-      if (typeof Notification === 'undefined') {
-        onToast(
-          pickLang(
-            lang,
-            'Notifications are supported in the Android app or modern browsers',
-            'Уведомления работают в Android-приложении и современных браузерах',
-            'Сповіщення працюють в Android-додатку та сучасних браузерах'
-          )
-        );
-        return;
+
+      if (typeof Notification !== 'undefined') {
+        if (Notification.permission === 'granted') {
+          saveMonobankNotificationsEnabled(true);
+          setNotifEnabled(true);
+          onToast(
+            pickLang(
+              lang,
+              'Notifications enabled — new card operations will alert you',
+              'Уведомления включены — вы получите оповещение о новых операциях',
+              'Сповіщення увімкнено — ви отримаєте повідомлення про нові операції'
+            )
+          );
+          return;
+        }
+        try {
+          const res = await Notification.requestPermission();
+          if (res === 'granted' || res === 'default') {
+            saveMonobankNotificationsEnabled(true);
+            setNotifEnabled(true);
+            onToast(
+              pickLang(
+                lang,
+                'Notifications enabled — new card operations will alert you',
+                'Уведомления включены — вы получите оповещение о новых операциях',
+                'Сповіщення увімкнено — ви отримаєте повідомлення про нові операції'
+              )
+            );
+            return;
+          }
+        } catch {
+          // Fall through to local preference save
+        }
       }
-      const res = await Notification.requestPermission();
-      setNotifPerm(res);
-      if (res === 'granted') {
-        onToast(
-          pickLang(
-            lang,
-            'Notifications enabled — new card operations will alert you',
-            'Уведомления включены — вы получите оповещение о новых операциях',
-            'Сповіщення увімкнено — ви отримаєте повідомлення про нові операції'
-          )
-        );
-      } else {
-        onToast(
-          pickLang(
-            lang,
-            'Notification permission was declined in browser settings',
-            'Доступ к уведомлениям отклонён в настройках браузера',
-            'Доступ до сповіщень відхилено в налаштуваннях браузера'
-          )
-        );
-      }
+
+      // Persist preference even in restricted WebView/browser contexts so the toggle never resets on restart
+      saveMonobankNotificationsEnabled(true);
+      setNotifEnabled(true);
+      onToast(
+        pickLang(
+          lang,
+          'New operation alerts enabled',
+          'Уведомления о новых операциях включены',
+          'Сповіщення про нові операції увімкнено'
+        )
+      );
     } catch {
       // ignore
     }
@@ -1053,8 +1089,8 @@ export function MonobankCardSection({
               </button>
             </div>
 
-            {/* Push / System Notifications for new operations (even when app is closed on Android) */}
-            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[var(--radius-input)] app-surface">
+            {/* Push / System Notifications for new operations (persisted across restarts) */}
+            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[var(--radius-input)] app-surface border">
               <div className="min-w-0 flex items-center gap-2">
                 <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                 <div className="min-w-0">
@@ -1062,7 +1098,7 @@ export function MonobankCardSection({
                     {pickLang(lang, 'New operation alerts', 'Уведомления о новых операциях', 'Сповіщення про нові операції')}
                   </div>
                   <div className="text-[10px] text-muted leading-tight">
-                    {notifPerm === 'granted'
+                    {notifEnabled
                       ? pickLang(lang, 'Enabled (foreground & background)', 'Включены (в приложении и в фоне)', 'Увімкнено (у додатку та у фоні)')
                       : pickLang(lang, 'Get alerted when card spend arrives', 'Оповещать при появлении трат по карте', 'Повідомляти про нові витрати з картки')}
                   </div>
@@ -1070,17 +1106,21 @@ export function MonobankCardSection({
               </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={notifEnabled}
                 data-testid="monobank-notif-btn"
-                onClick={() => void handleEnableNotifications()}
-                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black shrink-0 cursor-pointer transition-colors ${
-                  notifPerm === 'granted'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30'
-                    : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                onClick={() => void handleToggleNotifications()}
+                className={`relative inline-flex h-5.5 w-10 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                  notifEnabled
+                    ? 'bg-emerald-600'
+                    : 'bg-slate-400/45 dark:bg-slate-600/70'
                 }`}
               >
-                {notifPerm === 'granted'
-                  ? pickLang(lang, 'Active', 'Активно', 'Активно')
-                  : pickLang(lang, 'Enable', 'Включить', 'Увімкнути')}
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                    notifEnabled ? 'translate-x-5' : 'translate-x-0.75'
+                  }`}
+                />
               </button>
             </div>
 

@@ -5,7 +5,8 @@ import type { MonobankSavedConfig } from './monobankSync';
 export const STORAGE_KEY_AUTOBACKUP_ENABLED = 'neuromint_autobackup_enabled_v1';
 export const STORAGE_KEY_AUTOBACKUP_SNAPSHOT = 'neuromint_auto_backup_v1';
 export const STORAGE_KEY_AUTOBACKUP_META = 'neuromint_autobackup_meta_v1';
-export const DEFAULT_AUTOBACKUP_PATH = 'Download/Neuromint/neuromint-auto-backup.json';
+export const STORAGE_KEY_MONO_NOTIF_ENABLED = 'neuromint_mono_notif_enabled_v1';
+export const DEFAULT_AUTOBACKUP_PATH = 'Neuromint/neuromint-auto-backup.json';
 
 export interface AutoBackupMeta {
   savedAt: string;
@@ -70,6 +71,35 @@ export function saveAutoBackupEnabled(enabled: boolean): void {
   }
 }
 
+export function loadMonobankNotificationsEnabled(): boolean {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem(STORAGE_KEY_MONO_NOTIF_ENABLED);
+      if (stored === '1') return true;
+      if (stored === '0') return false;
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export function saveMonobankNotificationsEnabled(enabled: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(STORAGE_KEY_MONO_NOTIF_ENABLED, enabled ? '1' : '0');
+  } catch {
+    // ignore
+  }
+}
+
 export function loadAutoBackupMeta(): AutoBackupMeta | null {
   try {
     if (typeof localStorage === 'undefined') return null;
@@ -116,7 +146,8 @@ export function buildStandardBackupPayload(
 
 function invokeNativeAutoBackup(
   action: 'save' | 'read' | 'openFolder',
-  content?: string
+  content?: string,
+  requestPermission: boolean = false
 ): Promise<{ ok: boolean; path?: string; content?: string }> {
   if (!isNativeAutoBackupAvailable()) {
     return Promise.resolve({ ok: false });
@@ -154,6 +185,7 @@ function invokeNativeAutoBackup(
           action,
           fileName: 'neuromint-auto-backup.json',
           content: content || '',
+          requestPermission,
         })
       );
     } catch {
@@ -169,8 +201,8 @@ function invokeNativeAutoBackup(
 /**
  * Persists a standard importable NeuroMint JSON backup automatically:
  * - Always writes a local snapshot (`neuromint_auto_backup_v1`).
- * - Inside the Android APK, writes directly to the visible public
- *   `Documents/Neuromint/neuromint-auto-backup.json` folder via native MediaStore.
+ * - Inside the Android APK, writes directly to internal storage root `Neuromint/neuromint-auto-backup.json`
+ *   (falling back safely to public Downloads/Documents only if root storage permission isn't granted yet).
  */
 export async function writeAutoBackupSnapshot(
   transactions: Transaction[],
@@ -180,6 +212,7 @@ export async function writeAutoBackupSnapshot(
   extras?: {
     categoryPrefs?: CategoryCustomizationState;
     utilities?: UtilityRecord[];
+    requestPermission?: boolean;
   }
 ): Promise<AutoBackupMeta> {
   const payload = buildStandardBackupPayload(transactions, limits, goals, customCategories, extras);
@@ -197,7 +230,7 @@ export async function writeAutoBackupSnapshot(
   let folderPath = DEFAULT_AUTOBACKUP_PATH;
 
   if (isNativeAutoBackupAvailable()) {
-    const nativeRes = await invokeNativeAutoBackup('save', json);
+    const nativeRes = await invokeNativeAutoBackup('save', json, Boolean(extras?.requestPermission));
     if (nativeRes.ok) {
       target = 'android';
       if (nativeRes.path) folderPath = nativeRes.path;
@@ -221,9 +254,8 @@ export async function writeAutoBackupSnapshot(
 }
 
 /**
- * Opens the real `Documents/Neuromint` folder on Android via native Files intent.
- * On desktop/mobile browsers (non-APK), triggers a direct download of `neuromint-auto-backup.json`
- * so the user immediately has the exact backup file in their Downloads folder.
+ * Opens the `Neuromint` folder in internal storage on Android via native Files intent.
+ * On desktop/mobile browsers (non-APK), triggers a direct download of `neuromint-auto-backup.json`.
  */
 export async function openAutoBackupFolder(
   fallbackJson?: string
@@ -231,9 +263,9 @@ export async function openAutoBackupFolder(
   if (isNativeAutoBackupAvailable()) {
     // Ensure the folder & backup file exist right now before opening the file manager
     if (fallbackJson && fallbackJson.trim().startsWith('{')) {
-      await invokeNativeAutoBackup('save', fallbackJson);
+      await invokeNativeAutoBackup('save', fallbackJson, true);
     }
-    const res = await invokeNativeAutoBackup('openFolder');
+    const res = await invokeNativeAutoBackup('openFolder', undefined, true);
     if (res.ok) {
       return { opened: 'android_folder', path: res.path || DEFAULT_AUTOBACKUP_PATH };
     }
@@ -294,25 +326,29 @@ export function syncNativeMonobankBackground(
 ): void {
   if (!isNativeMonobankBgAvailable()) return;
   try {
+    const notificationsOn = loadMonobankNotificationsEnabled();
     const enabled = Boolean(
       config &&
         config.connected &&
         config.autoSync &&
         config.token &&
-        config.selectedAccountIds.length > 0
+        config.selectedAccountIds.length > 0 &&
+        notificationsOn
     );
+    const liveSinceSec = enabled
+      ? Math.max(
+          config?.liveSinceSec || Math.floor(Date.now() / 1000),
+          ...Object.values(config?.cardLastSynced || {}).map((ms) => Math.floor(Number(ms || 0) / 1000))
+        )
+      : Math.floor(Date.now() / 1000);
     window.NeuroMintMonobankBg?.postMessage?.(
       JSON.stringify({
         action: 'configure',
         enabled,
         token: enabled ? config?.token || '' : '',
         accountIds: enabled ? config?.selectedAccountIds || [] : [],
-        sinceSec: enabled
-          ? Math.max(
-              config?.liveSinceSec || Math.floor(Date.now() / 1000),
-              ...Object.values(config?.cardLastSynced || {}).map((ms) => Math.floor(Number(ms || 0) / 1000))
-            )
-          : Math.floor(Date.now() / 1000),
+        liveSinceSec,
+        sinceSec: liveSinceSec,
         lang,
       })
     );
@@ -329,6 +365,7 @@ export function notifyNewMonobankTransactions(
   lang: LangCode
 ): void {
   if (!addedTxs.length) return;
+  if (!loadMonobankNotificationsEnabled()) return;
   const first = addedTxs[0];
   const sign = first.type === 'income' ? '+' : '−';
   const title =

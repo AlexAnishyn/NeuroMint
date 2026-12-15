@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  ListChecks,
   Mic,
   MicOff,
   Search,
@@ -59,11 +60,20 @@ export interface UtilitiesTabProps {
   onDeleteUtility: (utilityRecordId: string) => void;
   onDeleteUtilities: (utilityRecordIds: string[]) => void;
   onBulkUpdateUtilities?: (utilityRecordIds: string[], patch: BulkUtilityPatch) => void;
+  onDeleteMixedUtilities?: (targets: { utilityIds: string[]; txIds: string[] }) => void;
+  onBulkUpdateMixedUtilities?: (
+    targets: { utilityIds: string[]; txIds: string[] },
+    patch: BulkUtilityPatch
+  ) => void;
   onEditLinkedTransaction?: (txId: string) => void;
   onDeleteLinkedTransaction?: (txId: string) => void;
   onPickDate?: (currentIso: string, title: string, allowClear: boolean, cb: (iso: string) => void) => void;
   onToast?: (msg: string) => void;
   periodKey?: string;
+  searchQuery?: string;
+  onSearchQueryChange?: (q: string) => void;
+  clearSelectionSignal?: number;
+  onSelectionActiveChange?: (active: boolean) => void;
   onExportUtilitiesXlsx?: () => void;
   onExportUtilitiesJson?: () => void;
   onParseUtilitiesFile?: (file: File) => Promise<UtilitiesImportResult>;
@@ -96,11 +106,17 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   onDeleteUtility,
   onDeleteUtilities,
   onBulkUpdateUtilities,
+  onDeleteMixedUtilities,
+  onBulkUpdateMixedUtilities,
   onEditLinkedTransaction,
   onDeleteLinkedTransaction,
   onPickDate,
   onToast,
   periodKey,
+  searchQuery: controlledSearchQuery,
+  onSearchQueryChange,
+  clearSelectionSignal,
+  onSelectionActiveChange,
   onExportUtilitiesXlsx,
   onExportUtilitiesJson,
   onParseUtilitiesFile,
@@ -114,7 +130,13 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   const dict = I18N[lang] || I18N.ru;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [internalSearchQuery, setInternalSearchQuery] = useState('');
+  const searchQuery =
+    controlledSearchQuery !== undefined ? controlledSearchQuery : internalSearchQuery;
+  const setSearchQuery = (q: string) => {
+    if (onSearchQueryChange) onSearchQueryChange(q);
+    else setInternalSearchQuery(q);
+  };
   const [isVoiceListening, setIsVoiceListening] = useState(false);
 
   // Collapsible Spreadsheet I/O tool
@@ -146,14 +168,8 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
   const remainingCount = Math.max(0, visible.length - pagedVisible.length);
 
-  // Only relatives' utility records participate in bulk utility actions
-  const selectableIds = useMemo(
-    () =>
-      visible
-        .filter((u) => u.source === 'relatives' && u.utilityRecordId)
-        .map((u) => u.utilityRecordId!),
-    [visible]
-  );
+  // ALL visible utility entries (both relatives' bills and personal linked operations) support multi-select
+  const selectableIds = useMemo(() => visible.map((u) => u.id), [visible]);
   const selectionMode = selectedIds.size > 0;
   const allSelected =
     selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
@@ -163,6 +179,16 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     setSelectedIds(new Set());
     setVisibleCount(PAGE_SIZE);
   }, [periodKey, selectedServiceKey, payerFilter, searchQuery]);
+
+  useEffect(() => {
+    if (clearSelectionSignal && clearSelectionSignal > 0) {
+      setSelectedIds(new Set());
+    }
+  }, [clearSelectionSignal]);
+
+  useEffect(() => {
+    onSelectionActiveChange?.(selectedIds.size > 0);
+  }, [selectedIds.size, onSelectionActiveChange]);
 
   useEffect(() => {
     setSelectedIds((prev) => {
@@ -237,24 +263,37 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     });
   };
 
+  const splitSelectedTargets = () => {
+    const utilityIds: string[] = [];
+    const txIds: string[] = [];
+    visible.forEach((item) => {
+      if (!selectedIds.has(item.id)) return;
+      if (item.source === 'mine' && item.linkedTxId) {
+        txIds.push(item.linkedTxId);
+      } else if (item.utilityRecordId) {
+        utilityIds.push(item.utilityRecordId);
+      }
+    });
+    return { utilityIds, txIds };
+  };
+
   const handleRowPointerDown = (
     item: CombinedUtilityEntry,
     e: React.PointerEvent<HTMLDivElement>
   ) => {
-    if (item.source !== 'relatives' || !item.utilityRecordId) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if ((e.target as HTMLElement | null)?.closest('[data-single-delete="1"]')) return;
     clearLongPressTimer();
     longPressTriggeredRef.current = null;
     pressStartRef.current = { x: e.clientX, y: e.clientY };
-    const utilId = item.utilityRecordId;
+    const entryId = item.id;
     pressTimerRef.current = window.setTimeout(() => {
       pressTimerRef.current = null;
       pressStartRef.current = null;
-      longPressTriggeredRef.current = utilId;
+      longPressTriggeredRef.current = entryId;
       setSelectedIds((prev) => {
         const next = new Set(prev);
-        next.add(utilId);
+        next.add(entryId);
         return next;
       });
       try {
@@ -276,14 +315,12 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   };
 
   const handleRowAction = (item: CombinedUtilityEntry) => {
-    if (item.utilityRecordId && longPressTriggeredRef.current === item.utilityRecordId) {
+    if (longPressTriggeredRef.current === item.id) {
       longPressTriggeredRef.current = null;
       return;
     }
     if (selectionMode) {
-      if (item.source === 'relatives' && item.utilityRecordId) {
-        toggleSelectId(item.utilityRecordId);
-      }
+      toggleSelectId(item.id);
       return;
     }
     if (item.source === 'mine' && item.linkedTxId) {
@@ -295,16 +332,31 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     }
   };
 
+  const handleBulkDelete = () => {
+    const targets = splitSelectedTargets();
+    if (!targets.utilityIds.length && !targets.txIds.length) return;
+    if (onDeleteMixedUtilities) {
+      onDeleteMixedUtilities(targets);
+      return;
+    }
+    if (targets.utilityIds.length) onDeleteUtilities(targets.utilityIds);
+  };
+
   const applyBulkPatch = (patch: BulkUtilityPatch) => {
-    if (!onBulkUpdateUtilities) return;
-    const ids = Array.from(selectedIds);
-    if (!ids.length) return;
-    onBulkUpdateUtilities(ids, patch);
+    const targets = splitSelectedTargets();
+    if (!targets.utilityIds.length && !targets.txIds.length) return;
+    if (onBulkUpdateMixedUtilities) {
+      onBulkUpdateMixedUtilities(targets, patch);
+      return;
+    }
+    if (targets.utilityIds.length && onBulkUpdateUtilities) {
+      onBulkUpdateUtilities(targets.utilityIds, patch);
+    }
   };
 
   const handleBulkPickDate = () => {
-    if (!onPickDate || !onBulkUpdateUtilities) return;
-    const first = entries.find((u) => u.utilityRecordId && selectedIds.has(u.utilityRecordId));
+    if (!onPickDate || (!onBulkUpdateUtilities && !onBulkUpdateMixedUtilities)) return;
+    const first = visible.find((u) => selectedIds.has(u.id));
     const sampleDate = first?.date || new Date().toISOString().slice(0, 10);
     onPickDate(
       sampleDate,
@@ -436,9 +488,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
                 <button
                   type="button"
                   data-testid="util-bulk-delete-btn"
-                  onClick={() => {
-                    onDeleteUtilities(Array.from(selectedIds));
-                  }}
+                  onClick={handleBulkDelete}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-pill)] text-[11px] font-black bg-rose-600 text-white shadow-sm hover:opacity-95 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5 shrink-0" />
@@ -447,7 +497,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
               </div>
             </div>
 
-            {onBulkUpdateUtilities && (
+            {(onBulkUpdateUtilities || onBulkUpdateMixedUtilities) && (
               <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-400/20">
                 <select
                   data-testid="util-bulk-currency"
@@ -534,6 +584,33 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
         >
           {isVoiceListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
         </button>
+
+        {visible.length > 0 && (
+          <button
+            type="button"
+            data-testid="util-select-mode-btn"
+            aria-pressed={selectionMode}
+            onClick={() => {
+              if (selectionMode) {
+                setSelectedIds(new Set());
+              } else {
+                setSelectedIds(new Set(selectableIds));
+              }
+            }}
+            aria-label={
+              selectionMode
+                ? pickLang(lang, 'Cancel selection', 'Отменить выбор', 'Скасувати вибір')
+                : pickLang(lang, 'Select items', 'Выбрать записи', 'Вибрати записи')
+            }
+            className={`w-9 h-9 rounded-[var(--radius-input)] flex items-center justify-center shrink-0 transition-all active:scale-92 cursor-pointer border ${
+              selectionMode
+                ? 'bg-cyan-600 text-white border-cyan-500 shadow-sm'
+                : 'app-subsurface text-muted hover:text-cyan-500'
+            }`}
+          >
+            <ListChecks className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* Hidden file input kept mounted outside collapsible panel for reliable Android WebView file pickers */}
@@ -1001,9 +1078,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
                         : nativeFormatted;
 
                     const isMine = item.source === 'mine';
-                    const isSelected = Boolean(
-                      !isMine && item.utilityRecordId && selectedIds.has(item.utilityRecordId)
-                    );
+                    const isSelected = selectedIds.has(item.id);
 
                     return (
                       <div
@@ -1026,7 +1101,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
                           onClick={() => handleRowAction(item)}
                           className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                         >
-                          {selectionMode && !isMine && (
+                          {selectionMode && (
                             <span
                               aria-hidden="true"
                               className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${

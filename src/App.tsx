@@ -130,6 +130,7 @@ import {
   buildCombinedUtilityEntries,
   deleteUtilityService,
   filterCombinedUtilitiesByPeriod,
+  filterCombinedUtilitiesBySearch,
   filterUtilitiesByPeriod,
   isUtilityCategory,
   loadUtilities,
@@ -140,6 +141,13 @@ import {
   saveUtilityServices,
   updateUtilityService,
 } from './utils/utilities';
+import { filterTransactionsBySearch } from './utils/operationsSearch';
+import {
+  evaluateDoubleBackExit,
+  popTabHistory,
+  pushTabHistory,
+  resolveBackAction,
+} from './utils/backNavigation';
 import { hasActiveVoiceDraft } from './utils/voiceDraftStorage';
 
 function safeStorageGet(key: string): string | null {
@@ -352,6 +360,16 @@ export default function App() {
 
   // Navigation & period state (keep-alive tab memory preserves search, filters, drilldowns & scroll across tabs)
   const [activeTab, setActiveTab] = useState<ActiveTab>('operations');
+  const [tabHistory, setTabHistory] = useState<ActiveTab[]>([]);
+  const [opsSearchQuery, setOpsSearchQuery] = useState<string>('');
+  const [utilSearchQuery, setUtilSearchQuery] = useState<string>('');
+  const [opsSelectionActive, setOpsSelectionActive] = useState<boolean>(false);
+  const [utilSelectionActive, setUtilSelectionActive] = useState<boolean>(false);
+  const [analyticsDrillActive, setAnalyticsDrillActive] = useState<boolean>(false);
+  const [opsClearSelSig, setOpsClearSelSig] = useState<number>(0);
+  const [utilClearSelSig, setUtilClearSelSig] = useState<number>(0);
+  const [analyticsCloseDrillSig, setAnalyticsCloseDrillSig] = useState<number>(0);
+  const lastBackPressRef = useRef<number | null>(null);
   const [mountedTabs, setMountedTabs] = useState<Record<ActiveTab, boolean>>({
     operations: true,
     analytics: false,
@@ -361,19 +379,25 @@ export default function App() {
   });
   const tabScrollRef = useRef<Partial<Record<ActiveTab, number>>>({});
   const [picturesVisitCount, setPicturesVisitCount] = useState<number>(0);
-  const handleSelectTab = (nextTab: ActiveTab) => {
-    if (nextTab === activeTab) return;
-    tabScrollRef.current[activeTab] = window.scrollY;
-    setMountedTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
-    if (nextTab === 'pictures' && !mountedTabs.pictures) {
-      setPicturesVisitCount((c) => c + 1);
-    }
-    setActiveTab(nextTab);
-    window.requestAnimationFrame(() => {
-      const savedY = tabScrollRef.current[nextTab] ?? 0;
-      window.scrollTo({ top: savedY, behavior: 'instant' as ScrollBehavior });
-    });
-  };
+  const handleSelectTab = useCallback(
+    (nextTab: ActiveTab, opts?: { skipHistory?: boolean }) => {
+      if (nextTab === activeTab) return;
+      tabScrollRef.current[activeTab] = window.scrollY;
+      if (!opts?.skipHistory) {
+        setTabHistory((prev) => pushTabHistory(prev, activeTab, nextTab));
+      }
+      setMountedTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
+      if (nextTab === 'pictures' && !mountedTabs.pictures) {
+        setPicturesVisitCount((c) => c + 1);
+      }
+      setActiveTab(nextTab);
+      window.requestAnimationFrame(() => {
+        const savedY = tabScrollRef.current[nextTab] ?? 0;
+        window.scrollTo({ top: savedY, behavior: 'instant' as ScrollBehavior });
+      });
+    },
+    [activeTab, mountedTabs.pictures]
+  );
   const [opsFilter, setOpsFilter] = useState<OperationsFilter>('all');
   const [activeYear, setActiveYear] = useState<number>(() =>
     initialTxLoad.isDemoSeed ? 2026 : now.getFullYear()
@@ -409,8 +433,9 @@ export default function App() {
     setVoiceDraftTick((t) => t + 1);
   }, []);
   const [pendingDelete, setPendingDelete] = useState<{
-    kind: 'tx' | 'tx-bulk' | 'utility' | 'utility-bulk';
+    kind: 'tx' | 'tx-bulk' | 'utility' | 'utility-bulk' | 'utility-mixed-bulk';
     ids: string[];
+    txIds?: string[];
     title?: string;
     message?: string;
     itemLabel?: string;
@@ -771,6 +796,57 @@ export default function App() {
     return { totalIncomeUAH: inc, totalExpenseUAH: exp };
   }, [periodTransactions, rates]);
 
+  // Dynamic Hero totals during Operations search (live reflection of currently shown rows)
+  const { heroIncomeUAH, heroExpenseUAH } = useMemo(() => {
+    if (activeTab !== 'operations' || !opsSearchQuery.trim()) {
+      return { heroIncomeUAH: totalIncomeUAH, heroExpenseUAH: totalExpenseUAH };
+    }
+    const byType = periodTransactions.filter((tx) =>
+      opsFilter === 'all' ? true : tx.type === opsFilter
+    );
+    const matched = filterTransactionsBySearch(
+      byType,
+      opsSearchQuery,
+      lang,
+      displayCurrency,
+      rates
+    );
+    let inc = 0;
+    let exp = 0;
+    for (let i = 0; i < matched.length; i += 1) {
+      const u = txAmountUAH(matched[i], rates);
+      if (matched[i].type === 'income') inc += u;
+      else exp += u;
+    }
+    return { heroIncomeUAH: inc, heroExpenseUAH: exp };
+  }, [
+    activeTab,
+    opsSearchQuery,
+    totalIncomeUAH,
+    totalExpenseUAH,
+    periodTransactions,
+    opsFilter,
+    lang,
+    displayCurrency,
+    rates,
+  ]);
+
+  // Dynamic Utilities Hero entries during Utilities search
+  const heroUtilitiesAll = useMemo(
+    () =>
+      utilSearchQuery.trim()
+        ? filterCombinedUtilitiesBySearch(combinedAllUtilities, utilSearchQuery, displayCurrency, rates)
+        : combinedAllUtilities,
+    [combinedAllUtilities, utilSearchQuery, displayCurrency, rates]
+  );
+  const heroUtilitiesScoped = useMemo(
+    () =>
+      utilSearchQuery.trim()
+        ? filterCombinedUtilitiesBySearch(combinedPeriodUtilities, utilSearchQuery, displayCurrency, rates)
+        : combinedPeriodUtilities,
+    [combinedPeriodUtilities, utilSearchQuery, displayCurrency, rates]
+  );
+
   const planMonth = useMemo(
     () => getPlanMonth(activeYear, activeMonth, activeRangeStart, activeRangeEnd, isAllTime),
     [activeYear, activeMonth, activeRangeStart, activeRangeEnd, isAllTime]
@@ -1116,6 +1192,33 @@ export default function App() {
     [lang, requestDeleteUtility]
   );
 
+  const requestDeleteMixedUtilities = useCallback(
+    ({ utilityIds, txIds }: { utilityIds: string[]; txIds: string[] }) => {
+      const total = utilityIds.length + txIds.length;
+      if (total === 0) return;
+      if (utilityIds.length === 1 && txIds.length === 0) {
+        requestDeleteUtility(utilityIds[0]);
+        return;
+      }
+      if (txIds.length === 1 && utilityIds.length === 0) {
+        requestDeleteTransaction(txIds[0]);
+        return;
+      }
+      setPendingDelete({
+        kind: 'utility-mixed-bulk',
+        ids: utilityIds,
+        txIds,
+        title: pickLang(
+          lang,
+          `Delete ${total} selected records?`,
+          `Удалить выбранные записи (${total})?`,
+          `Видалити обрані записи (${total})?`
+        ),
+      });
+    },
+    [lang, requestDeleteUtility, requestDeleteTransaction]
+  );
+
   const handleConfirmPendingDelete = useCallback(() => {
     if (!pendingDelete) return;
     const req = pendingDelete;
@@ -1128,6 +1231,38 @@ export default function App() {
       handleDeleteUtility(req.ids[0]);
     } else if (req.kind === 'utility-bulk') {
       handleDeleteUtilities(req.ids);
+    } else if (req.kind === 'utility-mixed-bulk') {
+      const utilIds = req.ids || [];
+      const linkedTxIds = req.txIds || [];
+      const total = utilIds.length + linkedTxIds.length;
+      if (utilIds.length > 0) {
+        const uSet = new Set(utilIds);
+        setUtilities((prev) => prev.filter((item) => !uSet.has(item.id)));
+        setUtilityModalState((prev) =>
+          prev.open && prev.editing && uSet.has(prev.editing.id)
+            ? { ...prev, open: false, editing: null }
+            : prev
+        );
+      }
+      if (linkedTxIds.length > 0) {
+        const tSet = new Set(linkedTxIds);
+        setTransactions((prev) => prev.filter((tx) => !tSet.has(tx.id)));
+        setTxModalState((prev) =>
+          prev.open && prev.editing && tSet.has(prev.editing.id)
+            ? { ...prev, open: false, editing: null }
+            : prev
+        );
+      }
+      if (total > 0) {
+        showToast(
+          pickLang(
+            lang,
+            `Deleted ${total} record(s)`,
+            `Удалено записей: ${total}`,
+            `Видалено записів: ${total}`
+          )
+        );
+      }
     }
   }, [
     pendingDelete,
@@ -1135,6 +1270,8 @@ export default function App() {
     handleDeleteTransactions,
     handleDeleteUtility,
     handleDeleteUtilities,
+    lang,
+    showToast,
   ]);
 
   const handleBulkUpdateUtilities = useCallback(
@@ -1163,6 +1300,60 @@ export default function App() {
           `Updated ${ids.length} record(s)`,
           `Обновлено записей: ${ids.length}`,
           `Оновлено записів: ${ids.length}`
+        )
+      );
+    },
+    [lang, rates, showToast]
+  );
+
+  const handleBulkUpdateMixedUtilities = useCallback(
+    ({ utilityIds, txIds }: { utilityIds: string[]; txIds: string[] }, patch: BulkUtilityPatch) => {
+      const total = utilityIds.length + txIds.length;
+      if (total === 0) return;
+      if (utilityIds.length > 0) {
+        const uSet = new Set(utilityIds);
+        setUtilities((prev) =>
+          prev.map((item) => {
+            if (!uSet.has(item.id)) return item;
+            const nextCurr = patch.currency ?? item.currency;
+            const nextAmountUAH =
+              patch.currency && patch.currency !== item.currency
+                ? toUAH(item.amount, nextCurr, rates)
+                : item.amountUAH;
+            return {
+              ...item,
+              currency: nextCurr,
+              amountUAH: nextAmountUAH,
+              date: patch.date ?? item.date,
+            };
+          })
+        );
+      }
+      if (txIds.length > 0) {
+        const tSet = new Set(txIds);
+        setTransactions((prev) =>
+          prev.map((tx) => {
+            if (!tSet.has(tx.id)) return tx;
+            const nextCurr = patch.currency ?? tx.currency;
+            const nextAmountUAH =
+              patch.currency && patch.currency !== tx.currency
+                ? toUAH(tx.amount, nextCurr, rates)
+                : tx.amountUAH;
+            return {
+              ...tx,
+              currency: nextCurr,
+              amountUAH: nextAmountUAH,
+              date: patch.date ?? tx.date,
+            };
+          })
+        );
+      }
+      showToast(
+        pickLang(
+          lang,
+          `Updated ${total} record(s)`,
+          `Обновлено записей: ${total}`,
+          `Оновлено записів: ${total}`
         )
       );
     },
@@ -1476,14 +1667,15 @@ export default function App() {
         void writeAutoBackupSnapshot(transactions, limits, goals, customCategories, {
           categoryPrefs,
           utilities,
+          requestPermission: true,
         }).then((meta) => {
           if (meta) setAutoBackupMeta(meta);
           showToast(
             pickLang(
               lang,
-              'Auto-backup enabled (Download/Neuromint)',
-              'Автобэкап включён (Download/Neuromint)',
-              'Автобекап увімкнено (Download/Neuromint)'
+              'Auto-backup enabled (Neuromint)',
+              'Автобэкап включён (папка Neuromint)',
+              'Автобекап увімкнено (папка Neuromint)'
             )
           );
         });
@@ -1500,6 +1692,7 @@ export default function App() {
     void writeAutoBackupSnapshot(transactions, limits, goals, customCategories, {
       categoryPrefs,
       utilities,
+      requestPermission: true,
     }).then((meta) => {
       if (meta) {
         setAutoBackupMeta(meta);
@@ -1682,9 +1875,9 @@ export default function App() {
         showToast(
           pickLang(
             lang,
-            'Opened folder Download/Neuromint',
-            'Открыта папка Загрузки/Neuromint',
-            'Відкрито папку Завантаження/Neuromint'
+            'Opened folder Neuromint',
+            'Открыта папка Neuromint',
+            'Відкрито папку Neuromint'
           )
         );
       } else if (res.opened === 'web_download') {
@@ -1700,9 +1893,9 @@ export default function App() {
         showToast(
           pickLang(
             lang,
-            'Folder: Download/Neuromint',
-            'Папка файла: Download/Neuromint',
-            'Папка файлу: Download/Neuromint'
+            'Folder: Internal storage / Neuromint',
+            'Папка файла: Внутренняя память / Neuromint',
+            'Папка файлу: Внутрішня памʼять / Neuromint'
           )
         );
       }
@@ -2481,6 +2674,166 @@ export default function App() {
     };
   }, [handleMergeBankTransactions, showToast]);
 
+  // Android Back Button bridge: step back through modals -> selection -> analytics drill -> search -> tab history,
+  // and only minimize the app on double-press at root within 2s.
+  const backStateRef = useRef({
+    isLocked: false,
+    hasPendingDelete: false,
+    hasDatePicker: false,
+    hasFullscreenChart: false,
+    calendarOpen: false,
+    settingsOpen: false,
+    voiceOpen: false,
+    txModalOpen: false,
+    utilityModalOpen: false,
+    hasPlanEditor: false,
+    gdriveHandoffOpen: false,
+    activeTab: 'operations' as ActiveTab,
+    opsSelectionActive: false,
+    utilSelectionActive: false,
+    analyticsDrillActive: false,
+    opsSearchQuery: '',
+    utilSearchQuery: '',
+    tabHistory: [] as ActiveTab[],
+    lang: 'ru' as LangCode,
+  });
+  backStateRef.current = {
+    isLocked: Boolean(onboarded && isAppLocked && shouldLockOnStartup(securityConfig)),
+    hasPendingDelete: Boolean(pendingDelete),
+    hasDatePicker: Boolean(datePickerReq),
+    hasFullscreenChart: Boolean(fullscreenChart),
+    calendarOpen,
+    settingsOpen,
+    voiceOpen,
+    txModalOpen: txModalState.open,
+    utilityModalOpen: utilityModalState.open,
+    hasPlanEditor: Boolean(planEditorTarget),
+    gdriveHandoffOpen,
+    activeTab,
+    opsSelectionActive,
+    utilSelectionActive,
+    analyticsDrillActive,
+    opsSearchQuery,
+    utilSearchQuery,
+    tabHistory,
+    lang,
+  };
+
+  const handleSelectTabRef = useRef(handleSelectTab);
+  handleSelectTabRef.current = handleSelectTab;
+
+  useEffect(() => {
+    const win = window as unknown as {
+      __nmHandleBackPress?: () => boolean;
+    };
+    win.__nmHandleBackPress = (): boolean => {
+      const s = backStateRef.current;
+      if (s.isLocked) {
+        const res = evaluateDoubleBackExit(lastBackPressRef.current, Date.now());
+        lastBackPressRef.current = res.nextLastPressMs;
+        if (res.shouldExit) return false;
+        showToast(
+          pickLang(
+            s.lang,
+            'Press Back again to minimize',
+            'Нажмите «Назад» ещё раз, чтобы свернуть',
+            'Натисніть «Назад» ще раз, щоб згорнути'
+          )
+        );
+        return true;
+      }
+
+      const hasOpenModal =
+        s.gdriveHandoffOpen ||
+        s.voiceOpen ||
+        s.txModalOpen ||
+        s.utilityModalOpen ||
+        s.hasPlanEditor ||
+        s.calendarOpen ||
+        s.settingsOpen;
+
+      const action = resolveBackAction({
+        hasPendingDelete: s.hasPendingDelete,
+        hasDatePicker: s.hasDatePicker,
+        hasFullscreenChart: s.hasFullscreenChart,
+        hasOpenModal,
+        hasActiveSelection:
+          (s.activeTab === 'operations' && s.opsSelectionActive) ||
+          (s.activeTab === 'utilities' && s.utilSelectionActive),
+        hasAnalyticsDrill: s.activeTab === 'analytics' && s.analyticsDrillActive,
+        hasActiveSearch:
+          (s.activeTab === 'operations' && s.opsSearchQuery.trim().length > 0) ||
+          (s.activeTab === 'utilities' && s.utilSearchQuery.trim().length > 0),
+        tabHistoryLength: s.tabHistory.length,
+      });
+
+      if (action !== 'root_exit_check') {
+        lastBackPressRef.current = null;
+      }
+
+      switch (action) {
+        case 'close_confirm_delete':
+          setPendingDelete(null);
+          return true;
+        case 'close_date_picker':
+          setDatePickerReq(null);
+          return true;
+        case 'close_fullscreen_chart':
+          setFullscreenChart(null);
+          return true;
+        case 'close_modal':
+          if (s.gdriveHandoffOpen) setGdriveHandoffOpen(false);
+          else if (s.voiceOpen) {
+            setVoiceOpen(false);
+            setVoiceDraftTick((t) => t + 1);
+          } else if (s.txModalOpen) setTxModalState((prev) => ({ ...prev, open: false }));
+          else if (s.utilityModalOpen) setUtilityModalState((prev) => ({ ...prev, open: false }));
+          else if (s.hasPlanEditor) setPlanEditorTarget(null);
+          else if (s.calendarOpen) setCalendarOpen(false);
+          else if (s.settingsOpen) setSettingsOpen(false);
+          return true;
+        case 'cancel_selection':
+          if (s.activeTab === 'operations') setOpsClearSelSig((n) => n + 1);
+          else if (s.activeTab === 'utilities') setUtilClearSelSig((n) => n + 1);
+          return true;
+        case 'exit_analytics_drill':
+          setAnalyticsCloseDrillSig((n) => n + 1);
+          return true;
+        case 'clear_search':
+          if (s.activeTab === 'operations') setOpsSearchQuery('');
+          else if (s.activeTab === 'utilities') setUtilSearchQuery('');
+          return true;
+        case 'pop_tab': {
+          const { prevTab, nextHistory } = popTabHistory(s.tabHistory);
+          setTabHistory(nextHistory);
+          if (prevTab) {
+            handleSelectTabRef.current(prevTab, { skipHistory: true });
+          }
+          return true;
+        }
+        case 'root_exit_check': {
+          const res = evaluateDoubleBackExit(lastBackPressRef.current, Date.now());
+          lastBackPressRef.current = res.nextLastPressMs;
+          if (res.shouldExit) {
+            return false;
+          }
+          showToast(
+            pickLang(
+              s.lang,
+              'Press Back again to minimize',
+              'Нажмите «Назад» ещё раз, чтобы свернуть',
+              'Натисніть «Назад» ще раз, щоб згорнути'
+            )
+          );
+          return true;
+        }
+      }
+    };
+    return () => {
+      delete win.__nmHandleBackPress;
+    };
+  }, [showToast]);
+
   if (onboarded && isAppLocked && shouldLockOnStartup(securityConfig)) {
     return (
       <AppLockScreen
@@ -2633,8 +2986,8 @@ export default function App() {
             uiScale={uiScale}
             displayCurrency={displayCurrency}
             rates={rates}
-            allEntries={combinedAllUtilities}
-            scopedEntries={combinedPeriodUtilities}
+            allEntries={heroUtilitiesAll}
+            scopedEntries={heroUtilitiesScoped}
             services={utilityServices}
             periodLabel={periodLabel}
             scope={periodScope}
@@ -2660,8 +3013,8 @@ export default function App() {
             displayCurrency={displayCurrency}
             defaultCurrency={defaultCurrency}
             rates={rates}
-            totalIncomeUAH={totalIncomeUAH}
-            totalExpenseUAH={totalExpenseUAH}
+            totalIncomeUAH={heroIncomeUAH}
+            totalExpenseUAH={heroExpenseUAH}
             healthyLimits={healthyLimits}
             onCycleCurrency={handleCycleCurrency}
             mode={activeTab === 'plan' ? 'plan' : 'balance'}
@@ -2730,6 +3083,10 @@ export default function App() {
                 }
                 filter={opsFilter}
                 onChangeFilter={setOpsFilter}
+                searchQuery={opsSearchQuery}
+                onSearchQueryChange={setOpsSearchQuery}
+                clearSelectionSignal={opsClearSelSig}
+                onSelectionActiveChange={setOpsSelectionActive}
                 onEditTransaction={(tx) =>
                   setTxModalState({ open: true, editing: tx, initialType: tx.type })
                 }
@@ -2767,6 +3124,8 @@ export default function App() {
                 onToggleChartNumbers={() => setShowChartNumbers((v) => !v)}
                 initialDrillRequest={analyticsDrillRequest}
                 onConsumeDrillRequest={() => setAnalyticsDrillRequest(null)}
+                closeDrillSignal={analyticsCloseDrillSig}
+                onDrillActiveChange={setAnalyticsDrillActive}
               />
             </div>
           )}
@@ -2834,7 +3193,13 @@ export default function App() {
                 }}
                 onDeleteUtility={requestDeleteUtility}
                 onDeleteUtilities={requestDeleteUtilities}
+                onDeleteMixedUtilities={requestDeleteMixedUtilities}
                 onBulkUpdateUtilities={handleBulkUpdateUtilities}
+                onBulkUpdateMixedUtilities={handleBulkUpdateMixedUtilities}
+                searchQuery={utilSearchQuery}
+                onSearchQueryChange={setUtilSearchQuery}
+                clearSelectionSignal={utilClearSelSig}
+                onSelectionActiveChange={setUtilSelectionActive}
                 onEditLinkedTransaction={(txId) => {
                   const found = transactions.find((t) => t.id === txId);
                   if (found) setTxModalState({ open: true, editing: found, initialType: found.type });
@@ -2872,11 +3237,11 @@ export default function App() {
               type="button"
               data-testid="bottom-btn-add-utility"
               onClick={() => setUtilityModalState({ open: true, editing: null })}
-              className="btn-action-utility font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
+              className="btn-action-utility min-w-0 font-black flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
             >
-              <span>+</span>
-              <span className="truncate">
-                {pickLang(lang, 'Add bill', 'Добавить запись', 'Додати запис')}
+              <span className="shrink-0">+</span>
+              <span className="truncate whitespace-nowrap">
+                {pickLang(lang, 'Add', 'Добавить', 'Додати')}
               </span>
             </button>
 

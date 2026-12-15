@@ -361,6 +361,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           (decoded['fileName'] as String?)?.trim().isNotEmpty == true
               ? (decoded['fileName'] as String).trim()
               : 'neuromint-auto-backup.json';
+      final bool requestPermission = decoded['requestPermission'] == true;
 
       if (action == 'openFolder') {
         final Map<dynamic, dynamic>? res =
@@ -368,11 +369,12 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           'openBackupFolder',
           <String, dynamic>{
             'fileName': fileName,
+            'requestPermission': requestPermission,
           },
         );
         final String payload = jsonEncode(<String, dynamic>{
           'ok': res?['ok'] == true,
-          'path': (res?['path'] as String?) ?? 'Download/Neuromint/$fileName',
+          'path': (res?['path'] as String?) ?? 'Neuromint/$fileName',
         });
         if (controller != null) {
           await controller.runJavaScript(
@@ -390,11 +392,12 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
           <String, dynamic>{
             'fileName': fileName,
             'content': content,
+            'requestPermission': requestPermission,
           },
         );
         final String payload = jsonEncode(<String, dynamic>{
           'ok': res?['ok'] == true,
-          'path': (res?['path'] as String?) ?? 'Download/Neuromint/$fileName',
+          'path': (res?['path'] as String?) ?? 'Neuromint/$fileName',
         });
         if (controller != null) {
           await controller.runJavaScript(
@@ -414,7 +417,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       final String payload = jsonEncode(<String, dynamic>{
         'ok': res?['ok'] == true,
         'content': res?['content'] as String?,
-        'path': (res?['path'] as String?) ?? 'Download/Neuromint/$fileName',
+        'path': (res?['path'] as String?) ?? 'Neuromint/$fileName',
       });
       if (controller != null) {
         await controller.runJavaScript(
@@ -744,11 +747,25 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
       onPopInvokedWithResult: (bool didPop, Object? result) async {
         if (didPop) return;
         final controller = _controller;
-        if (controller != null && await controller.canGoBack()) {
-          await controller.goBack();
-        } else {
-          await SystemNavigator.pop();
+        if (controller != null) {
+          try {
+            final Object jsRes = await controller.runJavaScriptReturningResult(
+              '(typeof window.__nmHandleBackPress === "function") ? window.__nmHandleBackPress() : false',
+            );
+            final String normalized =
+                jsRes.toString().trim().replaceAll('"', '').toLowerCase();
+            if (normalized == 'true') {
+              return;
+            }
+          } catch (_) {
+            // Fall through to WebView history / minimize
+          }
+          if (await controller.canGoBack()) {
+            await controller.goBack();
+            return;
+          }
         }
+        await SystemNavigator.pop();
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF040D16),

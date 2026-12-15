@@ -38,6 +38,10 @@ export interface OperationsTabProps {
   onPickDate?: (currentIso: string, title: string, allowClear: boolean, cb: (iso: string) => void) => void;
   onToast?: (msg: string) => void;
   periodKey?: string;
+  searchQuery?: string;
+  onSearchQueryChange?: (q: string) => void;
+  clearSelectionSignal?: number;
+  onSelectionActiveChange?: (active: boolean) => void;
 }
 
 const LONG_PRESS_MS = 400;
@@ -62,11 +66,20 @@ export const OperationsTab = React.memo(function OperationsTab({
   onPickDate,
   onToast,
   periodKey,
+  searchQuery: controlledSearchQuery,
+  onSearchQueryChange,
+  clearSelectionSignal,
+  onSelectionActiveChange,
 }: OperationsTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [visibleCount, setVisibleCount] = useState<number>(OPS_PAGE_SIZE);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [internalSearchQuery, setInternalSearchQuery] = useState('');
+  const searchQuery = controlledSearchQuery !== undefined ? controlledSearchQuery : internalSearchQuery;
+  const setSearchQuery = (q: string) => {
+    if (onSearchQueryChange) onSearchQueryChange(q);
+    else setInternalSearchQuery(q);
+  };
   const [isVoiceListening, setIsVoiceListening] = useState(false);
 
   const pressTimerRef = useRef<number | null>(null);
@@ -98,6 +111,17 @@ export const OperationsTab = React.memo(function OperationsTab({
     setSelectedIds(new Set());
     setVisibleCount(OPS_PAGE_SIZE);
   }, [filter, periodKey, searchQuery]);
+
+  // Cancel multi-select when triggered externally (e.g. Android Back button)
+  useEffect(() => {
+    if (clearSelectionSignal && clearSelectionSignal > 0) {
+      setSelectedIds(new Set());
+    }
+  }, [clearSelectionSignal]);
+
+  useEffect(() => {
+    onSelectionActiveChange?.(selectedIds.size > 0);
+  }, [selectedIds.size, onSelectionActiveChange]);
 
   // Prune any selected IDs that are no longer visible
   useEffect(() => {
