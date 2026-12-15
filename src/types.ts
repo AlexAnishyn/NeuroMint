@@ -18,6 +18,7 @@ export interface Transaction {
   category: string;
   date: string; // YYYY-MM-DD
   goalId?: string;
+  utilityService?: string;
 }
 
 export interface UtilityRecord {
@@ -86,14 +87,18 @@ export interface CategoryDef {
   color: string;
 }
 
+export type RegionalFeatureId = 'monobank' | 'rub_currency';
+
 export interface CountryPreset {
   id: string;
   flag: string;
   native: string;
+  names?: Record<LangCode, string>;
   langs: LangCode[];
   currs: CurrencyCode[];
   defLang: LangCode;
   defCurr: CurrencyCode;
+  regionalFeatures?: RegionalFeatureId[];
 }
 
 export interface AnalyticsDrillState {

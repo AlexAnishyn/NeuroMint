@@ -1,4 +1,4 @@
-import { countryById } from '../data/constants';
+import { KNOWN_CURRENCIES, countryById } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction } from '../types';
 
 export function toUAH(amount: number, currency: CurrencyCode, rates: ExchangeRates): number {
@@ -34,9 +34,33 @@ export function getCurrencySymbol(curr: CurrencyCode): string {
   return '₴';
 }
 
-export function availableCurrenciesForCountry(countryId: string): CurrencyCode[] {
+const GLOBAL_CURRENCIES: CurrencyCode[] = ['UAH', 'USD', 'EUR'];
+
+/**
+ * Returns currencies available for the selected region, ordered with the active
+ * default currency and regional preset currencies first.
+ * RUB is a regional currency shown only when Region is Russia (RU)
+ * (or while RUB is still actively selected as preferredCurrency so active setups never break).
+ */
+export function availableCurrenciesForCountry(
+  countryId: string,
+  preferredCurrency?: CurrencyCode
+): CurrencyCode[] {
   const pack = countryById(countryId);
-  return pack && pack.currs.length ? [...pack.currs] : ['UAH', 'USD', 'EUR'];
+  const allowRub = Boolean(pack?.regionalFeatures?.includes('rub_currency')) || preferredCurrency === 'RUB';
+  const ordered: CurrencyCode[] = [];
+  const pushUnique = (c: CurrencyCode | undefined) => {
+    if (!c || !KNOWN_CURRENCIES.includes(c) || ordered.includes(c)) return;
+    if (c === 'RUB' && !allowRub) return;
+    ordered.push(c);
+  };
+  pushUnique(preferredCurrency);
+  if (pack && Array.isArray(pack.currs)) {
+    pack.currs.forEach(pushUnique);
+  }
+  GLOBAL_CURRENCIES.forEach(pushUnique);
+  if (allowRub) pushUnique('RUB');
+  return ordered;
 }
 
 export function formatPlainNumber(val: number, lang: LangCode): string {

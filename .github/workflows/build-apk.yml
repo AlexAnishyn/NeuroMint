@@ -133,7 +133,28 @@ jobs:
                   canvas.save(os.path.join(out_dir, "ic_launcher.png"))
                   canvas.save(os.path.join(out_dir, "ic_launcher_round.png"))
 
-              print("Generated transparent Android launcher icons (normal scale, no edge background) from", icon_src)
+              # Generate crisp monochrome white status-bar notification icon (ic_stat_neuromint.png)
+              alpha_mask = square.split()[3]
+              white_silhouette = Image.new("RGBA", square.size, (255, 255, 255, 0))
+              white_silhouette.putalpha(alpha_mask)
+              stat_densities = {
+                  "drawable-mdpi": 24,
+                  "drawable-hdpi": 36,
+                  "drawable-xhdpi": 48,
+                  "drawable-xxhdpi": 72,
+                  "drawable-xxxhdpi": 96,
+              }
+              for folder, size in stat_densities.items():
+                  out_dir = os.path.join(res_dir, folder)
+                  os.makedirs(out_dir, exist_ok=True)
+                  canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+                  icon_px = max(1, int(round(size * 0.88)))
+                  resized_stat = white_silhouette.resize((icon_px, icon_px), resampling)
+                  offset = (size - icon_px) // 2
+                  canvas.paste(resized_stat, (offset, offset), resized_stat)
+                  canvas.save(os.path.join(out_dir, "ic_stat_neuromint.png"))
+
+              print("Generated transparent Android launcher icons + monochrome notification status icons from", icon_src)
           else:
               print("Warning: launcher logo source not found; keeping default launcher icon")
           PY
@@ -181,6 +202,7 @@ jobs:
               import io.flutter.embedding.android.FlutterFragmentActivity
               import io.flutter.embedding.engine.FlutterEngine
               import io.flutter.plugin.common.MethodChannel
+              import org.json.JSONObject
               import java.io.File
 
               class MainActivity : FlutterFragmentActivity() {
@@ -203,7 +225,7 @@ jobs:
                       private const val GOOGLE_SHEETS_PKG = "com.google.android.apps.docs.editors.sheets"
                       private const val GOOGLE_DRIVE_PKG = "com.google.android.apps.docs"
                       const val MONO_PREFS = "neuromint_mono_bg"
-                      const val MONO_NOTIF_CHANNEL = "neuromint_new_tx"
+                      const val MONO_NOTIF_CHANNEL = "neuromint_new_tx_v2"
                       const val MONO_JOB_ID = 7742
                   }
 
@@ -293,41 +315,90 @@ jobs:
                                   "configure" -> {
                                       try {
                                           val enabled = call.argument<Boolean>("enabled") ?: false
+                                          val notificationsEnabled = call.argument<Boolean>("notificationsEnabled") ?: true
                                           val token = (call.argument<String>("token") ?: "").trim()
                                           val ids = call.argument<List<String>>("accountIds") ?: emptyList()
                                           val liveSinceSec = (call.argument<Number>("liveSinceSec")?.toLong()) ?: 0L
+                                          val lastApiCallAt = (call.argument<Number>("lastApiCallAt")?.toLong()) ?: 0L
                                           val lang = (call.argument<String>("lang") ?: "ru").trim()
+                                          val accCurrencies = call.argument<Map<String, Any>>("accountCurrencies") ?: emptyMap()
+                                          val accLabels = call.argument<Map<String, Any>>("accountLabels") ?: emptyMap()
+                                          val knownIds = call.argument<List<String>>("knownIds") ?: emptyList()
+
+                                          val active = enabled && token.isNotEmpty() && ids.isNotEmpty()
                                           val prefs = getSharedPreferences(MONO_PREFS, Context.MODE_PRIVATE)
+                                          val existingSeen = (prefs.getStringSet("seenIds", emptySet()) ?: emptySet()).toMutableSet()
+                                          for (kid in knownIds) {
+                                              if (kid.isNotBlank()) existingSeen.add(kid.trim())
+                                          }
+                                          val trimmedSeen = if (existingSeen.size > 500) existingSeen.toList().takeLast(400).toSet() else existingSeen
+
+                                          val currJson = JSONObject()
+                                          for ((k, v) in accCurrencies) {
+                                              val num = (v as? Number)?.toInt() ?: 980
+                                              currJson.put(k, num)
+                                          }
+                                          val labelJson = JSONObject()
+                                          for ((k, v) in accLabels) {
+                                              labelJson.put(k, v.toString())
+                                          }
+
+                                          val prevLastCall = prefs.getLong("lastApiCallAt", 0L)
+                                          val mergedLastCall = maxOf(prevLastCall, lastApiCallAt)
+
                                           prefs.edit()
-                                              .putBoolean("enabled", enabled && token.isNotEmpty() && ids.isNotEmpty())
-                                              .putString("token", token)
-                                              .putString("accountIds", ids.joinToString(","))
+                                              .putBoolean("enabled", active)
+                                              .putBoolean("notificationsEnabled", notificationsEnabled)
+                                              .putString("token", if (active) token else "")
+                                              .putString("accountIds", if (active) ids.joinToString(",") else "")
+                                              .putString("accountCurrenciesJson", currJson.toString())
+                                              .putString("accountLabelsJson", labelJson.toString())
+                                              .putStringSet("seenIds", trimmedSeen)
                                               .putLong("liveSinceSec", liveSinceSec)
+                                              .putLong("lastApiCallAt", mergedLastCall)
                                               .putString("lang", lang)
                                               .apply()
-                                          ensureNotificationChannel()
+
+                                          MonobankBgPoller.ensureNotificationChannel(this)
                                           val scheduler = getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-                                          if (enabled && token.isNotEmpty() && ids.isNotEmpty()) {
+                                          if (active) {
                                               val comp = ComponentName(this, MonobankBgJobService::class.java)
                                               val builder = JobInfo.Builder(MONO_JOB_ID, comp)
                                                   .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                                                   .setPeriodic(15L * 60L * 1000L)
                                                   .setPersisted(true)
                                               scheduler.schedule(builder.build())
+                                              MonobankBgPoller.scheduleNextAlarm(this, 120_000L)
                                           } else {
                                               scheduler.cancel(MONO_JOB_ID)
+                                              MonobankBgPoller.cancelAlarm(this)
                                           }
                                           result.success(true)
                                       } catch (_: Exception) {
                                           result.success(false)
                                       }
                                   }
+                                  "drainPending" -> {
+                                      try {
+                                          result.success(MonobankBgPoller.drainPendingJson(this))
+                                      } catch (_: Exception) {
+                                          result.success("{\"items\":[]}")
+                                      }
+                                  }
                                   "notify" -> {
                                       try {
                                           val title = call.argument<String>("title") ?: "NeuroMint"
                                           val body = call.argument<String>("body") ?: ""
-                                          if (body.isNotBlank()) {
-                                              postLocalNotification(title, body)
+                                          val subText = call.argument<String>("subText") ?: "Monobank"
+                                          val isIncome = call.argument<Boolean>("isIncome") ?: false
+                                          if (body.isNotBlank() || title.isNotBlank()) {
+                                              MonobankBgPoller.postBrandedNotification(
+                                                  this,
+                                                  title = title,
+                                                  body = body,
+                                                  subText = subText,
+                                                  isIncome = isIncome
+                                              )
                                           }
                                           result.success(true)
                                       } catch (_: Exception) {
@@ -335,7 +406,7 @@ jobs:
                                       }
                                   }
                                   "requestPermission" -> {
-                                      ensureNotificationChannel()
+                                      MonobankBgPoller.ensureNotificationChannel(this)
                                       if (Build.VERSION.SDK_INT >= 33) {
                                           if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                                               != PackageManager.PERMISSION_GRANTED
@@ -551,52 +622,11 @@ jobs:
                   }
 
                   private fun ensureNotificationChannel() {
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                          val existing = nm.getNotificationChannel(MONO_NOTIF_CHANNEL)
-                          if (existing == null) {
-                              val ch = NotificationChannel(
-                                  MONO_NOTIF_CHANNEL,
-                                  "NeuroMint Operations",
-                                  NotificationManager.IMPORTANCE_HIGH
-                              )
-                              ch.description = "New bank card operations"
-                              nm.createNotificationChannel(ch)
-                          }
-                      }
+                      MonobankBgPoller.ensureNotificationChannel(this)
                   }
 
                   private fun postLocalNotification(title: String, body: String) {
-                      ensureNotificationChannel()
-                      if (Build.VERSION.SDK_INT >= 33 &&
-                          ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                          != PackageManager.PERMISSION_GRANTED
-                      ) {
-                          return
-                      }
-                      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                      val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-                      val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                      } else {
-                          PendingIntent.FLAG_UPDATE_CURRENT
-                      }
-                      val pi = if (launchIntent != null) PendingIntent.getActivity(this, 0, launchIntent, flags) else null
-                      val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          Notification.Builder(this, MONO_NOTIF_CHANNEL)
-                      } else {
-                          @Suppress("DEPRECATION")
-                          Notification.Builder(this)
-                      }
-                      builder
-                          .setSmallIcon(applicationInfo.icon)
-                          .setContentTitle(title)
-                          .setContentText(body)
-                          .setAutoCancel(true)
-                      if (pi != null) {
-                          builder.setContentIntent(pi)
-                      }
-                      nm.notify((System.currentTimeMillis() % 100000).toInt(), builder.build())
+                      MonobankBgPoller.postBrandedNotification(this, title = title, body = body)
                   }
 
                   private fun hasAllFilesAccess(): Boolean {
@@ -1073,32 +1103,396 @@ jobs:
               }
           ''').lstrip()
 
-          bg_service_template = textwrap.dedent(r'''
+          bg_poller_template = textwrap.dedent(r'''
               __PKG__
 
               import android.Manifest
+              import android.app.AlarmManager
               import android.app.Notification
               import android.app.NotificationChannel
               import android.app.NotificationManager
               import android.app.PendingIntent
-              import android.app.job.JobParameters
-              import android.app.job.JobService
               import android.content.Context
+              import android.content.Intent
               import android.content.pm.PackageManager
+              import android.graphics.BitmapFactory
+              import android.graphics.Color
               import android.os.Build
+              import android.os.SystemClock
               import androidx.core.content.ContextCompat
               import org.json.JSONArray
+              import org.json.JSONObject
               import java.io.BufferedReader
               import java.io.InputStreamReader
               import java.net.HttpURLConnection
               import java.net.URL
               import kotlin.math.abs
 
+              object MonobankBgPoller {
+                  const val ACTION_POLL = "com.neuromint.ACTION_MONO_BG_POLL"
+                  private const val ALARM_REQ_CODE = 7743
+                  private const val MIN_API_GAP_MS = 62_000L
+                  private const val OVERLAP_SEC = 6L * 3600L
+                  private const val COLOR_TEAL = 0xFF0D9488.toInt()
+                  private const val COLOR_MINT_INCOME = 0xFF10B981.toInt()
+                  private val lock = Any()
+
+                  fun ensureNotificationChannel(context: Context) {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                          if (nm.getNotificationChannel(MainActivity.MONO_NOTIF_CHANNEL) == null) {
+                              val ch = NotificationChannel(
+                                  MainActivity.MONO_NOTIF_CHANNEL,
+                                  "NeuroMint · Операции",
+                                  NotificationManager.IMPORTANCE_HIGH
+                              ).apply {
+                                  description = "Мгновенные уведомления о новых операциях по карте в стиле NeuroMint"
+                                  enableLights(true)
+                                  lightColor = COLOR_TEAL
+                                  enableVibration(true)
+                                  vibrationPattern = longArrayOf(0L, 140L, 80L, 140L)
+                                  setShowBadge(true)
+                                  lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                              }
+                              nm.createNotificationChannel(ch)
+                          }
+                      }
+                  }
+
+                  fun scheduleNextAlarm(context: Context, delayMs: Long = 120_000L) {
+                      try {
+                          val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
+                          if (!prefs.getBoolean("enabled", false)) return
+                          val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                          val intent = Intent(context, MonobankAlarmReceiver::class.java).apply {
+                              action = ACTION_POLL
+                          }
+                          val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                          } else {
+                              PendingIntent.FLAG_UPDATE_CURRENT
+                          }
+                          val pi = PendingIntent.getBroadcast(context, ALARM_REQ_CODE, intent, flags)
+                          val triggerAt = SystemClock.elapsedRealtime() + maxOf(65_000L, delayMs)
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                          } else {
+                              am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                          }
+                      } catch (_: Exception) {
+                          // Safe fallback: JobScheduler backup still runs
+                      }
+                  }
+
+                  fun cancelAlarm(context: Context) {
+                      try {
+                          val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                          val intent = Intent(context, MonobankAlarmReceiver::class.java).apply {
+                              action = ACTION_POLL
+                          }
+                          val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                          } else {
+                              PendingIntent.FLAG_UPDATE_CURRENT
+                          }
+                          val pi = PendingIntent.getBroadcast(context, ALARM_REQ_CODE, intent, flags)
+                          am.cancel(pi)
+                      } catch (_: Exception) {
+                          // ignore
+                      }
+                  }
+
+                  fun drainPendingJson(context: Context): String {
+                      synchronized(lock) {
+                          val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
+                          val raw = prefs.getString("pendingItemsJson", "[]") ?: "[]"
+                          val lastCall = prefs.getLong("lastApiCallAt", 0L)
+                          prefs.edit().remove("pendingItemsJson").apply()
+                          val arr = try {
+                              JSONArray(raw)
+                          } catch (_: Exception) {
+                              JSONArray()
+                          }
+                          return JSONObject()
+                              .put("items", arr)
+                              .put("lastApiCallAt", lastCall)
+                              .toString()
+                      }
+                  }
+
+                  fun pollOnce(context: Context) {
+                      synchronized(lock) {
+                          val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
+                          val enabled = prefs.getBoolean("enabled", false)
+                          val notificationsEnabled = prefs.getBoolean("notificationsEnabled", true)
+                          val token = (prefs.getString("token", "") ?: "").trim()
+                          val accountRaw = (prefs.getString("accountIds", "") ?: "").trim()
+                          val lang = prefs.getString("lang", "ru") ?: "ru"
+                          if (!enabled || token.isEmpty() || accountRaw.isEmpty()) return
+
+                          val accounts = accountRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                          if (accounts.isEmpty()) return
+
+                          val nowMs = System.currentTimeMillis()
+                          val lastCallMs = prefs.getLong("lastApiCallAt", 0L)
+                          if (lastCallMs > 0L && nowMs - lastCallMs < MIN_API_GAP_MS) {
+                              return
+                          }
+
+                          val nextIdx = prefs.getInt("rrIdx", 0) % accounts.size
+                          val accountId = accounts[nextIdx]
+                          prefs.edit().putInt("rrIdx", (nextIdx + 1) % accounts.size).apply()
+
+                          val currenciesObj = try {
+                              JSONObject(prefs.getString("accountCurrenciesJson", "{}") ?: "{}")
+                          } catch (_: Exception) {
+                              JSONObject()
+                          }
+                          val labelsObj = try {
+                              JSONObject(prefs.getString("accountLabelsJson", "{}") ?: "{}")
+                          } catch (_: Exception) {
+                              JSONObject()
+                          }
+                          val accCurrencyCode = currenciesObj.optInt(accountId, 980)
+                          val accLabel = labelsObj.optString(accountId, "").trim()
+
+                          val nowSec = nowMs / 1000L
+                          val liveFloor = prefs.getLong("liveSinceSec", nowSec - 3600L)
+                          val safeFloor = maxOf(nowSec - 7L * 86400L, liveFloor - 300L)
+                          val lastChecked = prefs.getLong("lastCheck_$accountId", safeFloor)
+                          val fromSec = maxOf(safeFloor, minOf(nowSec - 60L, lastChecked - OVERLAP_SEC))
+
+                          val url = URL("https://api.monobank.ua/personal/statement/$accountId/$fromSec")
+                          val conn = (url.openConnection() as HttpURLConnection).apply {
+                              requestMethod = "GET"
+                              connectTimeout = 12000
+                              readTimeout = 12000
+                              setRequestProperty("X-Token", token)
+                          }
+                          try {
+                              prefs.edit().putLong("lastApiCallAt", System.currentTimeMillis()).apply()
+                              if (conn.responseCode !in 200..299) return
+                              val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                              val arr = JSONArray(body)
+                              val seen = (prefs.getStringSet("seenIds", emptySet()) ?: emptySet()).toMutableSet()
+                              val pendingArr = try {
+                                  JSONArray(prefs.getString("pendingItemsJson", "[]") ?: "[]")
+                              } catch (_: Exception) {
+                                  JSONArray()
+                              }
+                              val pendingIdSet = mutableSetOf<String>()
+                              for (p in 0 until pendingArr.length()) {
+                                  val pid = pendingArr.optJSONObject(p)?.optString("id", "") ?: ""
+                                  if (pid.isNotEmpty()) pendingIdSet.add(pid)
+                              }
+
+                              var newCount = 0
+                              var latestDesc = ""
+                              var latestSign = "−"
+                              var latestAmt = ""
+                              var latestIsIncome = false
+                              val latestCurrSym = currencySymbol(accCurrencyCode)
+
+                              for (i in 0 until arr.length()) {
+                                  val obj = arr.optJSONObject(i) ?: continue
+                                  val id = obj.optString("id", "")
+                                  val timeSec = obj.optLong("time", 0L)
+                                  if (id.isEmpty() || timeSec < safeFloor || seen.contains(id)) continue
+                                  seen.add(id)
+                                  newCount++
+
+                                  if (!pendingIdSet.contains(id)) {
+                                      pendingIdSet.add(id)
+                                      val queued = JSONObject(obj.toString())
+                                      queued.put("accountCurrencyCode", accCurrencyCode)
+                                      queued.put("accountId", accountId)
+                                      pendingArr.put(queued)
+                                  }
+
+                                  if (newCount == 1) {
+                                      latestDesc = obj.optString("description", "Monobank").trim()
+                                      val rawAmt = obj.optLong("amount", 0L)
+                                      latestIsIncome = rawAmt >= 0L
+                                      latestSign = if (latestIsIncome) "+" else "−"
+                                      val absRaw = abs(rawAmt)
+                                      latestAmt = if (absRaw % 100L == 0L) {
+                                          "${absRaw / 100L}"
+                                      } else {
+                                          String.format("%.2f", absRaw / 100.0)
+                                      }
+                                  }
+                              }
+
+                              val trimmedPending = JSONArray()
+                              val startIdx = maxOf(0, pendingArr.length() - 200)
+                              for (k in startIdx until pendingArr.length()) {
+                                  trimmedPending.put(pendingArr.get(k))
+                              }
+
+                              val trimmedSeen = if (seen.size > 500) seen.toList().takeLast(400).toSet() else seen
+                              prefs.edit()
+                                  .putStringSet("seenIds", trimmedSeen)
+                                  .putString("pendingItemsJson", trimmedPending.toString())
+                                  .putLong("lastCheck_$accountId", nowSec)
+                                  .apply()
+
+                              if (newCount > 0 && notificationsEnabled) {
+                                  val title = if (newCount == 1) {
+                                      "$latestSign$latestAmt $latestCurrSym · $latestDesc"
+                                  } else {
+                                      when (lang) {
+                                          "en" -> "+$newCount new operations"
+                                          "uk" -> "Нові операції: +$newCount"
+                                          else -> "Новые операции: +$newCount"
+                                      }
+                                  }
+                                  val cardPart = if (accLabel.isNotEmpty()) "$accLabel · " else ""
+                                  val bodyText = if (newCount == 1) {
+                                      when (lang) {
+                                          "en" -> "${cardPart}Recorded automatically in NeuroMint"
+                                          "uk" -> "${cardPart}Автоматично додано до NeuroMint"
+                                          else -> "${cardPart}Автоматически добавлено в NeuroMint"
+                                      }
+                                  } else {
+                                      "$latestSign$latestAmt $latestCurrSym $latestDesc (+${newCount - 1})"
+                                  }
+                                  postBrandedNotification(
+                                      context = context,
+                                      title = title,
+                                      body = bodyText,
+                                      subText = "Monobank",
+                                      isIncome = latestIsIncome
+                                  )
+                              }
+                          } finally {
+                              conn.disconnect()
+                          }
+                      }
+                  }
+
+                  private fun currencySymbol(code: Int): String = when (code) {
+                      980 -> "₴"
+                      840 -> "$"
+                      978 -> "€"
+                      643 -> "₽"
+                      985 -> "zł"
+                      826 -> "£"
+                      else -> "₴"
+                  }
+
+                  fun postBrandedNotification(
+                      context: Context,
+                      title: String,
+                      body: String,
+                      subText: String = "Monobank",
+                      isIncome: Boolean = false
+                  ) {
+                      ensureNotificationChannel(context)
+                      if (Build.VERSION.SDK_INT >= 33 &&
+                          ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                          != PackageManager.PERMISSION_GRANTED
+                      ) {
+                          return
+                      }
+                      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                      val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                      }
+                      val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                      } else {
+                          PendingIntent.FLAG_UPDATE_CURRENT
+                      }
+                      val pi = if (launchIntent != null) PendingIntent.getActivity(context, 7744, launchIntent, flags) else null
+
+                      val statIconId = context.resources.getIdentifier("ic_stat_neuromint", "drawable", context.packageName)
+                      val smallIcon = if (statIconId != 0) statIconId else context.applicationInfo.icon
+                      val largeIcon = try {
+                          BitmapFactory.decodeResource(context.resources, context.applicationInfo.icon)
+                      } catch (_: Exception) {
+                          null
+                      }
+                      val accentColor = if (isIncome) COLOR_MINT_INCOME else COLOR_TEAL
+
+                      val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          Notification.Builder(context, MainActivity.MONO_NOTIF_CHANNEL)
+                      } else {
+                          @Suppress("DEPRECATION")
+                          Notification.Builder(context)
+                              .setPriority(Notification.PRIORITY_HIGH)
+                              .setDefaults(Notification.DEFAULT_ALL)
+                      }
+
+                      builder
+                          .setSmallIcon(smallIcon)
+                          .setContentTitle(title)
+                          .setContentText(body)
+                          .setSubText("NeuroMint · $subText")
+                          .setColor(accentColor)
+                          .setCategory(Notification.CATEGORY_MESSAGE)
+                          .setVisibility(Notification.VISIBILITY_PUBLIC)
+                          .setShowWhen(true)
+                          .setWhen(System.currentTimeMillis())
+                          .setAutoCancel(true)
+                          .setStyle(
+                              Notification.BigTextStyle()
+                                  .setBigContentTitle(title)
+                                  .bigText(body)
+                                  .setSummaryText("NeuroMint · $subText")
+                          )
+
+                      if (largeIcon != null) {
+                          builder.setLargeIcon(largeIcon)
+                      }
+                      if (pi != null) {
+                          builder.setContentIntent(pi)
+                      }
+                      nm.notify(((System.currentTimeMillis() % 90000L) + 1000L).toInt(), builder.build())
+                  }
+              }
+          ''').lstrip()
+
+          bg_receiver_template = textwrap.dedent(r'''
+              __PKG__
+
+              import android.content.BroadcastReceiver
+              import android.content.Context
+              import android.content.Intent
+
+              class MonobankAlarmReceiver : BroadcastReceiver() {
+                  override fun onReceive(context: Context, intent: Intent?) {
+                      val pending = goAsync()
+                      Thread {
+                          try {
+                              val action = intent?.action ?: ""
+                              if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                                  MonobankBgPoller.scheduleNextAlarm(context, 75_000L)
+                              } else {
+                                  MonobankBgPoller.pollOnce(context)
+                                  MonobankBgPoller.scheduleNextAlarm(context, 120_000L)
+                              }
+                          } catch (_: Exception) {
+                              MonobankBgPoller.scheduleNextAlarm(context, 180_000L)
+                          } finally {
+                              pending.finish()
+                          }
+                      }.start()
+                  }
+              }
+          ''').lstrip()
+
+          bg_service_template = textwrap.dedent(r'''
+              __PKG__
+
+              import android.app.job.JobParameters
+              import android.app.job.JobService
+
               class MonobankBgJobService : JobService() {
                   override fun onStartJob(params: JobParameters?): Boolean {
                       Thread {
                           try {
-                              pollMonobank()
+                              MonobankBgPoller.pollOnce(this)
+                              MonobankBgPoller.scheduleNextAlarm(this, 120_000L)
                           } catch (_: Exception) {
                               // Ignore transient network errors
                           } finally {
@@ -1109,121 +1503,6 @@ jobs:
                   }
 
                   override fun onStopJob(params: JobParameters?): Boolean = false
-
-                  private fun pollMonobank() {
-                      val prefs = getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
-                      val enabled = prefs.getBoolean("enabled", false)
-                      val token = (prefs.getString("token", "") ?: "").trim()
-                      val accountRaw = (prefs.getString("accountIds", "") ?: "").trim()
-                      val lang = prefs.getString("lang", "ru") ?: "ru"
-                      if (!enabled || token.isEmpty() || accountRaw.isEmpty()) return
-
-                      val accounts = accountRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                      if (accounts.isEmpty()) return
-
-                      val nextIdx = prefs.getInt("rrIdx", 0) % accounts.size
-                      val accountId = accounts[nextIdx]
-                      prefs.edit().putInt("rrIdx", (nextIdx + 1) % accounts.size).apply()
-
-                      val nowSec = System.currentTimeMillis() / 1000L
-                      val liveFloor = prefs.getLong("liveSinceSec", nowSec - 3600L)
-                      val lastChecked = prefs.getLong("lastCheck_$accountId", liveFloor)
-                      val fromSec = maxOf(liveFloor, lastChecked - 120L)
-
-                      val url = URL("https://api.monobank.ua/personal/statement/$accountId/$fromSec")
-                      val conn = (url.openConnection() as HttpURLConnection).apply {
-                          requestMethod = "GET"
-                          connectTimeout = 12000
-                          readTimeout = 12000
-                          setRequestProperty("X-Token", token)
-                      }
-                      try {
-                          if (conn.responseCode !in 200..299) return
-                          val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
-                          val arr = JSONArray(body)
-                          val seen = (prefs.getStringSet("seenIds", emptySet()) ?: emptySet()).toMutableSet()
-                          var newCount = 0
-                          var latestDesc = ""
-                          var latestSign = "-"
-                          var latestAmt = ""
-
-                          for (i in 0 until arr.length()) {
-                              val obj = arr.optJSONObject(i) ?: continue
-                              val id = obj.optString("id", "")
-                              val timeSec = obj.optLong("time", 0L)
-                              if (id.isEmpty() || timeSec < liveFloor || seen.contains(id)) continue
-                              seen.add(id)
-                              newCount++
-                              if (newCount == 1) {
-                                  latestDesc = obj.optString("description", "Monobank").trim()
-                                  val rawAmt = obj.optLong("amount", 0L)
-                                  latestSign = if (rawAmt >= 0L) "+" else "-"
-                                  val major = abs(rawAmt) / 100.0
-                                  latestAmt = if (abs(rawAmt) % 100L == 0L) "${abs(rawAmt) / 100L}" else String.format("%.2f", major)
-                              }
-                          }
-
-                          val trimmedSeen = if (seen.size > 400) seen.toList().takeLast(300).toSet() else seen
-                          prefs.edit()
-                              .putStringSet("seenIds", trimmedSeen)
-                              .putLong("lastCheck_$accountId", nowSec)
-                              .apply()
-
-                          if (newCount > 0) {
-                              val title = when (lang) {
-                                  "en" -> if (newCount == 1) "NeuroMint · New operation" else "NeuroMint · +$newCount new operations"
-                                  "uk" -> if (newCount == 1) "NeuroMint · Нова операція" else "NeuroMint · +$newCount нових операцій"
-                                  else -> if (newCount == 1) "NeuroMint · Новая операция" else "NeuroMint · +$newCount новых операций"
-                              }
-                              val text = if (newCount == 1) "$latestSign$latestAmt · $latestDesc" else "$latestDesc (+${newCount - 1})"
-                              notifyUser(title, text)
-                          }
-                      } finally {
-                          conn.disconnect()
-                      }
-                  }
-
-                  private fun notifyUser(title: String, body: String) {
-                      if (Build.VERSION.SDK_INT >= 33 &&
-                          ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                          != PackageManager.PERMISSION_GRANTED
-                      ) {
-                          return
-                      }
-                      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          if (nm.getNotificationChannel(MainActivity.MONO_NOTIF_CHANNEL) == null) {
-                              val ch = NotificationChannel(
-                                  MainActivity.MONO_NOTIF_CHANNEL,
-                                  "NeuroMint Operations",
-                                  NotificationManager.IMPORTANCE_HIGH
-                              )
-                              nm.createNotificationChannel(ch)
-                          }
-                      }
-                      val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-                      val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                      } else {
-                          PendingIntent.FLAG_UPDATE_CURRENT
-                      }
-                      val pi = if (launchIntent != null) PendingIntent.getActivity(this, 0, launchIntent, flags) else null
-                      val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          Notification.Builder(this, MainActivity.MONO_NOTIF_CHANNEL)
-                      } else {
-                          @Suppress("DEPRECATION")
-                          Notification.Builder(this)
-                      }
-                      builder
-                          .setSmallIcon(applicationInfo.icon)
-                          .setContentTitle(title)
-                          .setContentText(body)
-                          .setAutoCancel(true)
-                      if (pi != null) {
-                          builder.setContentIntent(pi)
-                      }
-                      nm.notify((System.currentTimeMillis() % 100000).toInt(), builder.build())
-                  }
               }
           ''').lstrip()
 
@@ -1237,10 +1516,13 @@ jobs:
                       pkg_line = pkg_match.group(0).strip() if pkg_match else "package com.neuromint.neuromint"
                       with open(p, "w", encoding="utf-8") as f:
                           f.write(kt_template.replace("__PKG__", pkg_line, 1))
-                      bg_path = os.path.join(root, "MonobankBgJobService.kt")
-                      with open(bg_path, "w", encoding="utf-8") as f:
+                      with open(os.path.join(root, "MonobankBgPoller.kt"), "w", encoding="utf-8") as f:
+                          f.write(bg_poller_template.replace("__PKG__", pkg_line, 1))
+                      with open(os.path.join(root, "MonobankAlarmReceiver.kt"), "w", encoding="utf-8") as f:
+                          f.write(bg_receiver_template.replace("__PKG__", pkg_line, 1))
+                      with open(os.path.join(root, "MonobankBgJobService.kt"), "w", encoding="utf-8") as f:
                           f.write(bg_service_template.replace("__PKG__", pkg_line, 1))
-                      print("Patched MainActivity.kt + MonobankBgJobService.kt:", p)
+                      print("Patched MainActivity.kt + MonobankBgPoller.kt + MonobankAlarmReceiver.kt + MonobankBgJobService.kt:", p)
                   elif fn == "MainActivity.java":
                       p = os.path.join(root, fn)
                       with open(p, "r", encoding="utf-8") as f:
@@ -1392,6 +1674,7 @@ jobs:
               '<uses-permission android:name="android.permission.USE_FINGERPRINT"/>',
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
               '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
+              '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
               '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>',
               '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
               '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>',
@@ -1449,6 +1732,14 @@ jobs:
               '            android:name=".MonobankBgJobService"\n'
               '            android:permission="android.permission.BIND_JOB_SERVICE"\n'
               '            android:exported="true" />\n'
+              '        <receiver\n'
+              '            android:name=".MonobankAlarmReceiver"\n'
+              '            android:exported="false">\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.intent.action.BOOT_COMPLETED" />\n'
+              '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n'
+              '            </intent-filter>\n'
+              '        </receiver>\n'
           )
           if 'MonobankBgJobService' not in xml:
               xml = xml.replace('</application>', f'{service_block}    </application>', 1)

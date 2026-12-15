@@ -29,7 +29,6 @@ import {
   CURR_META,
   I18N,
   LANG_META,
-  countryById,
   getCategoryDisplayName,
   pickLang,
 } from '../data/constants';
@@ -52,6 +51,14 @@ import {
 import { PinSetupModal, type PinModalFlow } from './PinSetupModal';
 import { MonobankCardSection } from './MonobankCardSection';
 import type { AutoBackupMeta } from '../utils/autoBackup';
+import {
+  ALL_LANGUAGES,
+  describeRegionalFeatures,
+  getCountryDisplayName,
+  getSettingsRegionChangeHint,
+  isMonobankVisibleForRegion,
+} from '../utils/localization';
+import { loadMonobankConfig } from '../utils/monobankSync';
 
 export interface SettingsModalProps {
   open: boolean;
@@ -317,8 +324,9 @@ export const SettingsModal = React.memo(function SettingsModal({
 
   if (!open) return null;
 
-  const countryPack = countryById(countryId);
-  const allowedLangs = countryPack.langs;
+  const regionHint = getSettingsRegionChangeHint(countryId, defaultCurrency);
+  const monobankConnected = Boolean(loadMonobankConfig()?.connected);
+  const showMonobankSection = isMonobankVisibleForRegion(countryId, monobankConnected);
 
   const styles: Array<{ id: UiStyle; label: string }> = [
     { id: 'base', label: dict.styleBase },
@@ -408,95 +416,106 @@ export const SettingsModal = React.memo(function SettingsModal({
           </button>
         </div>
 
-        {/* Region & Language */}
-        <div className="space-y-2.5 pt-1">
-          <h3 className="text-sm font-black tracking-tight flex items-center gap-1.5">
-            <span>🌍</span>
-            <span>{pickLang(lang, 'Region & Language', 'Регион и язык', 'Регіон і мова')}</span>
-          </h3>
-          <div>
-            <label className="block text-xs font-extrabold text-muted mb-1">
-              {pickLang(lang, 'Country', 'Страна', 'Країна')}
-            </label>
-            <select
-              data-testid="settings-country-select"
-              value={countryId}
-              onChange={(e) => onChangeCountry(e.target.value)}
-              className="app-input w-full px-3 py-2 text-xs font-extrabold cursor-pointer"
-            >
-              {COUNTRY_PRESETS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.flag} {c.native}
-                </option>
+        {/* Language & Currency — always independent, never restricted by region */}
+        <div className="space-y-3 pt-1">
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-black tracking-tight">
+              {pickLang(lang, 'Language', 'Язык интерфейса', 'Мова інтерфейсу')}
+            </h3>
+            <div data-testid="settings-lang-buttons" className="grid grid-cols-3 gap-1.5">
+              {ALL_LANGUAGES.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  data-lang-option={code}
+                  data-testid={`settings-lang-${code}`}
+                  onClick={() => onChangeLang(code)}
+                  className={`min-h-[40px] py-2 px-1.5 rounded-[var(--radius-sub)] text-xs font-extrabold border whitespace-nowrap text-center transition-colors cursor-pointer ${
+                    lang === code
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                      : 'app-subsurface hover:opacity-90'
+                  }`}
+                >
+                  {LANG_META[code].flag} {LANG_META[code].label}
+                </button>
               ))}
-            </select>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-extrabold text-muted mb-1">
-              {pickLang(lang, 'Language', 'Язык', 'Мова')}
-            </label>
-            {allowedLangs.length === 1 ? (
-              <div
-                data-testid="settings-lang-single"
-                className="app-input w-full px-3 py-2 text-xs font-extrabold flex items-center gap-1.5"
-              >
-                {LANG_META[allowedLangs[0]].flag} {LANG_META[allowedLangs[0]].label}
-              </div>
-            ) : allowedLangs.length === 2 ? (
-              <div data-testid="settings-lang-buttons" className="grid grid-cols-2 gap-1.5">
-                {allowedLangs.map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    data-lang-option={code}
-                    onClick={() => onChangeLang(code)}
-                    className={`py-2 px-2 rounded-[var(--radius-sub)] text-xs font-extrabold border whitespace-normal leading-tight text-center transition-colors ${
-                      lang === code
-                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
-                        : 'app-subsurface hover:opacity-90'
-                    }`}
-                  >
-                    {LANG_META[code].flag} {LANG_META[code].label}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <select
-                data-testid="settings-lang-select"
-                value={allowedLangs.includes(lang) ? lang : countryPack.defLang}
-                onChange={(e) => onChangeLang(e.target.value as LangCode)}
-                className="app-input w-full px-3 py-2 text-xs font-extrabold cursor-pointer"
-              >
-                {allowedLangs.map((code) => (
-                  <option key={code} value={code}>
-                    {LANG_META[code].flag} {LANG_META[code].label}
-                  </option>
-                ))}
-              </select>
-            )}
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-black tracking-tight">{dict.defCurr}</h3>
+            <div
+              className={`grid gap-1.5 ${availableCurrencies.length === 3 ? 'grid-cols-3' : 'grid-cols-4'}`}
+              data-testid="settings-curr-buttons"
+            >
+              {availableCurrencies.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  data-testid={`settings-curr-${c}`}
+                  onClick={() => onChangeDefaultCurrency(c)}
+                  className={`min-h-[40px] py-2 px-1 rounded-[var(--radius-sub)] text-[11px] font-black border whitespace-nowrap transition-colors cursor-pointer ${
+                    defaultCurrency === c
+                      ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                      : 'app-subsurface hover:opacity-90'
+                  }`}
+                >
+                  {CURR_META[c].flag} {c}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Default currency */}
-        <div className="pt-2 border-t border-slate-500/15 space-y-2">
-          <h3 className="text-sm font-black tracking-tight">{dict.defCurr}</h3>
-          <div className="grid grid-cols-4 gap-1.5">
-            {availableCurrencies.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => onChangeDefaultCurrency(c)}
-                className={`py-2 px-1 rounded-[var(--radius-sub)] text-[11px] font-black border whitespace-normal leading-tight transition-colors ${
-                  defaultCurrency === c
-                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
-                    : 'app-subsurface hover:opacity-90'
-                }`}
-              >
-                {CURR_META[c].flag} {c}
-              </button>
+        {/* Optional Region Preset & Regional Features */}
+        <div className="pt-2.5 border-t border-slate-500/15 space-y-2" data-testid="settings-region-section">
+          <h3 className="text-sm font-black tracking-tight">
+            {pickLang(
+              lang,
+              'Region & regional features',
+              'Регион и региональные функции',
+              'Регіон і регіональні функції'
+            )}
+          </h3>
+          <select
+            data-testid="settings-country-select"
+            aria-label={pickLang(lang, 'Region preset', 'Региональный пресет', 'Регіональний пресет')}
+            value={countryId}
+            onChange={(e) => onChangeCountry(e.target.value)}
+            className="app-input w-full min-h-[40px] px-3 py-2 text-xs font-extrabold cursor-pointer"
+          >
+            {COUNTRY_PRESETS.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.flag} {getCountryDisplayName(c, lang)}
+              </option>
             ))}
-          </div>
+          </select>
+          {(() => {
+            const regionalNote = describeRegionalFeatures(countryId, lang);
+            if (!regionalNote && !regionHint.suggestedCurrency) return null;
+            return (
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-muted leading-tight" data-testid="settings-region-features-note">
+                  {regionalNote}
+                </span>
+                {regionHint.suggestedCurrency && (
+                  <button
+                    type="button"
+                    data-testid="settings-apply-region-curr-btn"
+                    onClick={() => onChangeDefaultCurrency(regionHint.suggestedCurrency!)}
+                    className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-indigo-600 dark:text-indigo-300 bg-indigo-500/12 hover:bg-indigo-500/20 border border-indigo-500/25 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    {pickLang(
+                      lang,
+                      `Use ${CURR_META[regionHint.suggestedCurrency].flag} ${regionHint.suggestedCurrency}`,
+                      `Выбрать ${CURR_META[regionHint.suggestedCurrency].flag} ${regionHint.suggestedCurrency}`,
+                      `Обрати ${CURR_META[regionHint.suggestedCurrency].flag} ${regionHint.suggestedCurrency}`
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* UI Scale (85% – 125%) with one-tap 100% reset */}
@@ -822,47 +841,49 @@ export const SettingsModal = React.memo(function SettingsModal({
             )}
           </div>
 
-          {/* 2. Bank Auto-Sync Accordion (Monobank) */}
-          <div className="app-subsurface rounded-[var(--radius-sub)] border border-slate-500/18 overflow-hidden">
-            <button
-              type="button"
-              data-testid="settings-acc-monobank"
-              aria-expanded={openAcc.monobank}
-              onClick={() => toggleAcc('monobank')}
-              className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-left cursor-pointer hover:opacity-95"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                  <Landmark className="w-4.5 h-4.5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-black tracking-tight leading-snug">
-                    {pickLang(lang, 'Bank Auto-Sync', 'Синхронизация с банком', 'Синхронізація з банком')}
+          {/* 2. Bank Auto-Sync Accordion (Monobank — regional feature for Ukraine or active connection) */}
+          {showMonobankSection && (
+            <div className="app-subsurface rounded-[var(--radius-sub)] border border-slate-500/18 overflow-hidden">
+              <button
+                type="button"
+                data-testid="settings-acc-monobank"
+                aria-expanded={openAcc.monobank}
+                onClick={() => toggleAcc('monobank')}
+                className="w-full px-3.5 py-3 flex items-center justify-between gap-2.5 text-left cursor-pointer hover:opacity-95"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <Landmark className="w-4.5 h-4.5" />
                   </div>
-                  <div className="text-[11px] font-bold text-muted leading-tight">
-                    Monobank API
+                  <div className="min-w-0">
+                    <div className="text-sm font-black tracking-tight leading-snug">
+                      {pickLang(lang, 'Bank Auto-Sync', 'Синхронизация с банком', 'Синхронізація з банком')}
+                    </div>
+                    <div className="text-[11px] font-bold text-muted leading-tight">
+                      Monobank API
+                    </div>
                   </div>
                 </div>
-              </div>
-              <ChevronDown
-                className={`w-4.5 h-4.5 text-muted shrink-0 transition-transform duration-200 ${
-                  openAcc.monobank ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {openAcc.monobank && (
-              <div className="px-3 pb-3 pt-1 border-t border-slate-500/12">
-                <MonobankCardSection
-                  lang={lang}
-                  uiStyle={uiStyle}
-                  rates={rates}
-                  onMergeBankTransactions={onMergeBankTransactions}
-                  onToast={onToast}
+                <ChevronDown
+                  className={`w-4.5 h-4.5 text-muted shrink-0 transition-transform duration-200 ${
+                    openAcc.monobank ? 'rotate-180' : ''
+                  }`}
                 />
-              </div>
-            )}
-          </div>
+              </button>
+
+              {openAcc.monobank && (
+                <div className="px-3 pb-3 pt-1 border-t border-slate-500/12">
+                  <MonobankCardSection
+                    lang={lang}
+                    uiStyle={uiStyle}
+                    rates={rates}
+                    onMergeBankTransactions={onMergeBankTransactions}
+                    onToast={onToast}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 3. Data, Auto-Backup & Excel Import Accordion */}
           <div

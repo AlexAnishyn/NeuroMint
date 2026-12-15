@@ -1,6 +1,11 @@
 import type { CategoryLimit, LangCode, SavingsGoal, Transaction, UtilityRecord } from '../types';
 import type { CategoryCustomizationState, CustomCategoryDef } from './customCategories';
-import type { MonobankSavedConfig } from './monobankSync';
+import {
+  buildMonobankNotificationPayload,
+  formatMonobankAccountLabel,
+  type MonobankSavedConfig,
+  type NativeMonobankPendingItem,
+} from './monobankSync';
 
 export const STORAGE_KEY_AUTOBACKUP_ENABLED = 'neuromint_autobackup_enabled_v1';
 export const STORAGE_KEY_AUTOBACKUP_SNAPSHOT = 'neuromint_auto_backup_v1';
@@ -35,11 +40,18 @@ interface NativeMonobankBgBridge {
   postMessage?: (msg: string) => void;
 }
 
+export interface NativeMonobankDrainResponse {
+  items: NativeMonobankPendingItem[];
+  lastApiCallAt?: number;
+}
+
 declare global {
   interface Window {
     NeuroMintAutoBackup?: NativeAutoBackupBridge;
     NeuroMintMonobankBg?: NativeMonobankBgBridge;
     __nmAutoBackupResolve?: (reqId: string, res: { ok?: boolean; path?: string; content?: string }) => void;
+    __nmMonoPendingResolve?: (reqId: string, res: NativeMonobankDrainResponse | string) => void;
+    __nmOnAppResume?: () => void;
   }
 }
 
@@ -316,39 +328,94 @@ export async function readAutoBackupSnapshotJson(): Promise<string | null> {
   }
 }
 
+const pendingMonoResolvers = new Map<string, (res: NativeMonobankDrainResponse) => void>();
+
+function ensureNativeMonoResolver(): void {
+  if (typeof window === 'undefined') return;
+  if (!window.__nmMonoPendingResolve) {
+    window.__nmMonoPendingResolve = (reqId: string, rawRes: NativeMonobankDrainResponse | string) => {
+      const fn = pendingMonoResolvers.get(reqId);
+      if (!fn) return;
+      pendingMonoResolvers.delete(reqId);
+      try {
+        const parsed =
+          typeof rawRes === 'string'
+            ? (JSON.parse(rawRes) as Partial<NativeMonobankDrainResponse>)
+            : rawRes;
+        const items = Array.isArray(parsed?.items) ? parsed.items : [];
+        const lastApiCallAt =
+          typeof parsed?.lastApiCallAt === 'number' && Number.isFinite(parsed.lastApiCallAt)
+            ? parsed.lastApiCallAt
+            : undefined;
+        fn({ items, lastApiCallAt });
+      } catch {
+        fn({ items: [] });
+      }
+    };
+  }
+}
+
 /**
- * Synchronizes Monobank live auto-sync configuration to Android's native `MonobankBgJobService`
- * so the device checks for new card operations and posts system notifications even when the app is closed.
+ * Synchronizes Monobank live auto-sync configuration to Android's native background poller
+ * (`MonobankBgPoller` + `MonobankAlarmReceiver` + `MonobankBgJobService`) so the device
+ * pulls new card operations, queues them for instant app ingestion, and posts NeuroMint-branded
+ * notifications even while the app is closed.
  */
 export function syncNativeMonobankBackground(
   config: MonobankSavedConfig | null,
-  lang: LangCode
+  lang: LangCode,
+  knownTransactionIds?: string[]
 ): void {
   if (!isNativeMonobankBgAvailable()) return;
   try {
-    const notificationsOn = loadMonobankNotificationsEnabled();
+    const notificationsEnabled = loadMonobankNotificationsEnabled();
     const enabled = Boolean(
       config &&
         config.connected &&
         config.autoSync &&
         config.token &&
-        config.selectedAccountIds.length > 0 &&
-        notificationsOn
+        config.selectedAccountIds.length > 0
     );
-    const liveSinceSec = enabled
-      ? Math.max(
-          config?.liveSinceSec || Math.floor(Date.now() / 1000),
-          ...Object.values(config?.cardLastSynced || {}).map((ms) => Math.floor(Number(ms || 0) / 1000))
-        )
-      : Math.floor(Date.now() / 1000);
+    // Preserve the true original liveSinceSec floor — NEVER overwrite it with max(cardLastSynced),
+    // otherwise delayed holds or operations on other cards would be permanently skipped!
+    const liveSinceSec =
+      typeof config?.liveSinceSec === 'number' && config.liveSinceSec > 0
+        ? Math.floor(config.liveSinceSec)
+        : Math.floor(Date.now() / 1000) - 3600;
+
+    const accountCurrencies: Record<string, number> = {};
+    const accountLabels: Record<string, string> = {};
+    if (enabled && config) {
+      for (const acc of config.accounts) {
+        if (config.selectedAccountIds.includes(acc.id)) {
+          accountCurrencies[acc.id] = acc.currencyCode || 980;
+          accountLabels[acc.id] = formatMonobankAccountLabel(acc, lang);
+        }
+      }
+    }
+
+    // Pass recent known raw Monobank statement IDs (without `mono_` prefix) so native poller
+    // never double-notifies operations already pulled in the foreground.
+    const knownIds = Array.isArray(knownTransactionIds)
+      ? knownTransactionIds
+          .filter((id) => typeof id === 'string' && id.startsWith('mono_'))
+          .slice(0, 200)
+          .map((id) => id.slice('mono_'.length))
+      : [];
+
     window.NeuroMintMonobankBg?.postMessage?.(
       JSON.stringify({
         action: 'configure',
         enabled,
+        notificationsEnabled,
         token: enabled ? config?.token || '' : '',
         accountIds: enabled ? config?.selectedAccountIds || [] : [],
+        accountCurrencies,
+        accountLabels,
+        knownIds,
         liveSinceSec,
         sinceSec: liveSinceSec,
+        lastApiCallAt: Number(config?.lastApiCallAt) || 0,
         lang,
       })
     );
@@ -358,7 +425,45 @@ export function syncNativeMonobankBackground(
 }
 
 /**
- * Fires a system / browser notification when new Monobank operations arrive in real time.
+ * Drains any Monobank operations captured by the native Android background poller while the app was closed.
+ * Resolves immediately to `{ items: [] }` on web browsers where the native bridge is not present.
+ */
+export function drainNativeMonobankPending(): Promise<NativeMonobankDrainResponse> {
+  if (!isNativeMonobankBgAvailable()) {
+    return Promise.resolve({ items: [] });
+  }
+  ensureNativeMonoResolver();
+  const reqId = `mp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      if (pendingMonoResolvers.has(reqId)) {
+        pendingMonoResolvers.delete(reqId);
+        resolve({ items: [] });
+      }
+    }, 2500);
+
+    pendingMonoResolvers.set(reqId, (res) => {
+      window.clearTimeout(timer);
+      resolve(res);
+    });
+
+    try {
+      window.NeuroMintMonobankBg?.postMessage?.(
+        JSON.stringify({
+          action: 'drainPending',
+          reqId,
+        })
+      );
+    } catch {
+      window.clearTimeout(timer);
+      pendingMonoResolvers.delete(reqId);
+      resolve({ items: [] });
+    }
+  });
+}
+
+/**
+ * Fires a NeuroMint-branded system / browser notification when new Monobank operations arrive.
  */
 export function notifyNewMonobankTransactions(
   addedTxs: Transaction[],
@@ -366,26 +471,22 @@ export function notifyNewMonobankTransactions(
 ): void {
   if (!addedTxs.length) return;
   if (!loadMonobankNotificationsEnabled()) return;
-  const first = addedTxs[0];
-  const sign = first.type === 'income' ? '+' : '−';
-  const title =
-    lang === 'en'
-      ? `NeuroMint · ${addedTxs.length} new Monobank ${addedTxs.length === 1 ? 'operation' : 'operations'}`
-      : lang === 'uk'
-        ? `NeuroMint · Нові операції Monobank (${addedTxs.length})`
-        : `NeuroMint · Новые операции Monobank (${addedTxs.length})`;
-  const body =
-    addedTxs.length === 1
-      ? `${first.title}: ${sign}${first.amount} ${first.currency} (${first.category})`
-      : `${first.title}: ${sign}${first.amount} ${first.currency} (+${addedTxs.length - 1})`;
+  const payload = buildMonobankNotificationPayload(addedTxs, lang);
+  if (!payload) return;
 
   if (isNativeMonobankBgAvailable()) {
     try {
       window.NeuroMintMonobankBg?.postMessage?.(
         JSON.stringify({
           action: 'notify',
-          title,
-          body,
+          title: payload.title,
+          body: payload.body,
+          subText: payload.subText,
+          amountText: payload.amountText,
+          merchant: payload.merchant,
+          category: payload.category,
+          isIncome: payload.isIncome,
+          count: payload.count,
         })
       );
       return;
@@ -396,13 +497,73 @@ export function notifyNewMonobankTransactions(
 
   if (typeof window !== 'undefined' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
-      new Notification(title, {
-        body,
+      new Notification(`NeuroMint · ${payload.title}`, {
+        body: payload.body,
         icon: '/app-icon.png',
-        tag: `neuromint-mono-${first.id}`,
+        badge: '/app-icon.png',
+        tag: `neuromint-mono-${addedTxs[0].id}`,
       });
     } catch {
       // ignore notification errors in restricted iframes
     }
   }
+}
+
+/**
+ * Sends a single NeuroMint-branded preview notification so the user can verify phone alerts work.
+ */
+export function sendTestMonobankNotification(lang: LangCode): boolean {
+  const sampleTx: Transaction = {
+    id: `mono_preview_${Date.now()}`,
+    title: lang === 'en' ? 'Aroma Kava' : lang === 'uk' ? 'Aroma Kava · Тест' : 'Aroma Kava · Тест',
+    amount: 145,
+    currency: 'UAH',
+    amountUAH: 145,
+    type: 'expense',
+    category: '☕ Кафе',
+    date: new Date().toISOString().slice(0, 10),
+  };
+  const payload = buildMonobankNotificationPayload([sampleTx], lang);
+  if (!payload) return false;
+
+  if (isNativeMonobankBgAvailable()) {
+    try {
+      window.NeuroMintMonobankBg?.postMessage?.(
+        JSON.stringify({
+          action: 'requestPermission',
+        })
+      );
+      window.NeuroMintMonobankBg?.postMessage?.(
+        JSON.stringify({
+          action: 'notify',
+          title: payload.title,
+          body: payload.body,
+          subText: payload.subText,
+          amountText: payload.amountText,
+          merchant: payload.merchant,
+          category: payload.category,
+          isIncome: payload.isIncome,
+          count: 1,
+        })
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  if (typeof window !== 'undefined' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    try {
+      new Notification(`NeuroMint · ${payload.title}`, {
+        body: payload.body,
+        icon: '/app-icon.png',
+        badge: '/app-icon.png',
+        tag: 'neuromint-mono-test',
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }

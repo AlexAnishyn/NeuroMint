@@ -39,6 +39,7 @@ import {
 import type { UtilitiesImportResult } from '../utils/utilitiesSpreadsheet';
 
 export interface BulkUtilityPatch {
+  service?: string;
   currency?: CurrencyCode;
   date?: string;
 }
@@ -498,7 +499,26 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
             </div>
 
             {(onBulkUpdateUtilities || onBulkUpdateMixedUtilities) && (
-              <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-400/20">
+              <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.85fr)] gap-1.5 pt-1 border-t border-slate-400/20">
+                <select
+                  data-testid="util-bulk-service"
+                  aria-label={pickLang(lang, 'Change category', 'Изменить категорию', 'Змінити категорію')}
+                  value=""
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) applyBulkPatch({ service: val });
+                  }}
+                  className="app-input w-full px-2 py-1.5 text-[11px] font-extrabold cursor-pointer truncate"
+                >
+                  <option value="">
+                    {pickLang(lang, '🏷️ Category', '🏷️ Категория', '🏷️ Категорія')}
+                  </option>
+                  {services.map((s) => (
+                    <option key={s.id} value={s.label}>
+                      {s.icon} {s.label}
+                    </option>
+                  ))}
+                </select>
                 <select
                   data-testid="util-bulk-currency"
                   aria-label={pickLang(lang, 'Change currency', 'Изменить валюту', 'Змінити валюту')}

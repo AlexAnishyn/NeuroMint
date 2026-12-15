@@ -371,6 +371,7 @@ export function TransactionModal({
       category,
       date,
       goalId: editingTx?.goalId,
+      ...(editingTx?.utilityService ? { utilityService: editingTx.utilityService } : {}),
     };
     onSave(tx, Boolean(editingTx));
     onClose();

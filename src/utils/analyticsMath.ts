@@ -27,16 +27,27 @@ function dayTickLabel(iso: string, includeYear = false): string {
 }
 
 export function txSubInfo(tx: Transaction, lang: LangCode): { id: string; name: string } {
+  const explicitSvc = String(tx.utilityService || '').trim();
   const title = String(tx.title || '').trim();
   const rules = [
-    { id: 'rent', re: /квартплат|аренд|оренд|rent|квартир|житло/i, en: 'Rent', ru: 'Квартплата', uk: 'Квартплата' },
+    { id: 'rent', re: /квартплат|аренд|оренд|rent|квартир|житло|осбб|hoa/i, en: 'Rent', ru: 'Квартплата', uk: 'Квартплата' },
     { id: 'gas', re: /газ|gas/i, en: 'Gas', ru: 'Газ', uk: 'Газ' },
-    { id: 'water', re: /вода|water|водопос|каналіз/i, en: 'Water', ru: 'Вода', uk: 'Вода' },
-    { id: 'power', re: /свет|світло|електр|electric|енерг|энерг/i, en: 'Electricity', ru: 'Свет', uk: 'Світло' },
+    { id: 'water', re: /вод[ауыеойі]?|water|водопос|водоканал|каналіз|канализ/i, en: 'Water', ru: 'Вода', uk: 'Вода' },
+    { id: 'power', re: /свет|світло|електр|электр|electric|енерг|энерг/i, en: 'Electricity', ru: 'Свет', uk: 'Світло' },
     { id: 'heat', re: /отопл|тепло|heating|опален/i, en: 'Heating', ru: 'Отопление', uk: 'Опалення' },
     { id: 'net', re: /интернет|інтернет|internet|wifi|вайфай/i, en: 'Internet', ru: 'Интернет', uk: 'Інтернет' },
-    { id: 'trash', re: /мусор|смітт|waste|вивіз/i, en: 'Waste', ru: 'Мусор', uk: 'Сміття' },
+    { id: 'intercom', re: /домофон|intercom/i, en: 'Intercom', ru: 'Домофон', uk: 'Домофон' },
+    { id: 'trash', re: /мусор|смітт|waste|вивіз|вывоз/i, en: 'Waste', ru: 'Мусор', uk: 'Сміття' },
   ];
+  if (explicitSvc) {
+    for (let i = 0; i < rules.length; i++) {
+      if (rules[i].re.test(explicitSvc)) {
+        return { id: rules[i].id, name: pickLang(lang, rules[i].en, rules[i].ru, rules[i].uk) };
+      }
+    }
+    const cleanSvc = explicitSvc.slice(0, 42);
+    return { id: 'svc:' + cleanSvc.toLowerCase(), name: cleanSvc };
+  }
   for (let i = 0; i < rules.length; i++) {
     if (rules[i].re.test(title)) {
       return { id: rules[i].id, name: pickLang(lang, rules[i].en, rules[i].ru, rules[i].uk) };

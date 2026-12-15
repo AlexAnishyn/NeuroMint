@@ -35,7 +35,6 @@ import {
   STORAGE_KEY_THEME,
   STORAGE_KEY_TX,
   UTILITIES_CATEGORY_ID,
-  countryById,
   pickLang,
   setActiveCategoryOverrides,
 } from './data/constants';
@@ -57,6 +56,7 @@ import type {
 } from './types';
 import { pad2 } from './utils/analyticsMath';
 import { availableCurrenciesForCountry, convertCurrency, formatMoney, toUAH, txAmountUAH } from './utils/currency';
+import { detectBrowserLocalization } from './utils/localization';
 import {
   computeAvailableForGoalUAH,
   computePlanBalanceSummary,
@@ -81,8 +81,13 @@ import {
 } from './utils/googleSheetsTemplate';
 import {
   MONOBANK_CONFIG_EVENT,
+  MONOBANK_RATE_LIMIT_MS,
   MONOBANK_SYNCING_EVENT,
+  MonobankApiError,
+  buildMonobankNotificationPayload,
+  computeAutoSyncFromSec,
   convertMonobankStatementWithLocalization,
+  convertNativePendingItemsToTransactions,
   fetchMonobankStatementSince,
   formatMonobankAccountLabel,
   loadMonobankConfig,
@@ -90,6 +95,7 @@ import {
   pickNextAccountForAutoSync,
   saveMonobankConfig,
   stripLegacyDemoMonobankTransactions,
+  type MonobankNotificationPayload,
 } from './utils/monobankSync';
 import type { SmartImportResult } from './utils/smartSpreadsheetParser';
 import type { UtilitiesImportResult } from './utils/utilitiesSpreadsheet';
@@ -116,6 +122,7 @@ import {
   type CustomCategoryDef,
 } from './utils/customCategories';
 import {
+  drainNativeMonobankPending,
   loadAutoBackupEnabled,
   loadAutoBackupMeta,
   notifyNewMonobankTransactions,
@@ -244,28 +251,34 @@ export default function App() {
     }
   }, []);
 
+  const detectedInitLocale = useMemo(() => detectBrowserLocalization(), []);
+
   // Settings & preferences
   const [onboarded, setOnboarded] = useState<boolean>(() => {
     if (autostart || forceSplash || gdriveTemplate) return true;
     return safeStorageGet(STORAGE_KEY_ONBOARDED) === '1';
   });
-  const [countryId, setCountryId] = useState<string>(() => safeStorageGet(STORAGE_KEY_COUNTRY) || 'UA');
+  const [countryId, setCountryId] = useState<string>(
+    () => safeStorageGet(STORAGE_KEY_COUNTRY) || detectedInitLocale.countryId
+  );
   const [lang, setLang] = useState<LangCode>(() => {
     if (urlLang) return urlLang;
     const stored = safeStorageGet(STORAGE_KEY_LANG);
-    return stored === 'en' || stored === 'uk' || stored === 'ru' ? stored : 'ru';
+    return stored === 'en' || stored === 'uk' || stored === 'ru'
+      ? stored
+      : detectedInitLocale.lang;
   });
   const [defaultCurrency, setDefaultCurrency] = useState<CurrencyCode>(() => {
     if (urlCurrency) return urlCurrency;
     const stored = safeStorageGet(STORAGE_KEY_DEFCURR);
     if (stored === 'UAH' || stored === 'USD' || stored === 'EUR' || stored === 'RUB') return stored;
-    return 'UAH';
+    return detectedInitLocale.currency;
   });
   const [displayCurrency, setDisplayCurrency] = useState<CurrencyCode>(() => {
     if (urlCurrency) return urlCurrency;
     const stored = safeStorageGet(STORAGE_KEY_DEFCURR);
     if (stored === 'UAH' || stored === 'USD' || stored === 'EUR' || stored === 'RUB') return stored;
-    return 'UAH';
+    return detectedInitLocale.currency;
   });
   const [darkMode, setDarkMode] = useState<boolean>(() => safeStorageGet(STORAGE_KEY_THEME) === '1');
   const [uiStyle, setUiStyle] = useState<UiStyle>(() => {
@@ -658,7 +671,16 @@ export default function App() {
   }, []);
 
   const dict = I18N[lang] || I18N.ru;
-  const availableCurrencies = useMemo(() => availableCurrenciesForCountry(countryId), [countryId]);
+  const availableCurrencies = useMemo(
+    () => availableCurrenciesForCountry(countryId, defaultCurrency),
+    [countryId, defaultCurrency]
+  );
+
+  useEffect(() => {
+    if (!availableCurrencies.includes(displayCurrency)) {
+      setDisplayCurrency(availableCurrencies[0] || defaultCurrency);
+    }
+  }, [availableCurrencies, displayCurrency, defaultCurrency]);
 
   const periodLabel = useMemo(() => {
     if (isAllTime) return pickLang(lang, 'All time', 'Всё время', 'Весь час');
@@ -1288,6 +1310,7 @@ export default function App() {
               : item.amountUAH;
           return {
             ...item,
+            ...(patch.service !== undefined ? { service: patch.service } : {}),
             currency: nextCurr,
             amountUAH: nextAmountUAH,
             date: patch.date ?? item.date,
@@ -1322,6 +1345,7 @@ export default function App() {
                 : item.amountUAH;
             return {
               ...item,
+              ...(patch.service !== undefined ? { service: patch.service } : {}),
               currency: nextCurr,
               amountUAH: nextAmountUAH,
               date: patch.date ?? item.date,
@@ -1341,6 +1365,7 @@ export default function App() {
                 : tx.amountUAH;
             return {
               ...tx,
+              ...(patch.service !== undefined ? { utilityService: patch.service } : {}),
               currency: nextCurr,
               amountUAH: nextAmountUAH,
               date: patch.date ?? tx.date,
@@ -1809,6 +1834,9 @@ export default function App() {
               category: cat,
               date: dt,
               goalId: typeof item.goalId === 'string' ? item.goalId : undefined,
+              ...(typeof item.utilityService === 'string' && item.utilityService.trim()
+                ? { utilityService: item.utilityService.trim().slice(0, 48) }
+                : {}),
             };
           })
           .filter((tx) => tx.amount > 0);
@@ -2553,24 +2581,131 @@ export default function App() {
     return { addedCount, skippedCount };
   }, []);
 
-  // Keep native Android background Monobank job synced with active config & language
+  const [monoLiveAlert, setMonoLiveAlert] = useState<MonobankNotificationPayload | null>(null);
+  const monoAlertTimerRef = useRef<number | null>(null);
+
+  const triggerMonoLiveAlert = useCallback((addedTxs: Transaction[], currentLang: LangCode) => {
+    const payload = buildMonobankNotificationPayload(addedTxs, currentLang);
+    if (!payload) return;
+    setMonoLiveAlert(payload);
+    if (monoAlertTimerRef.current) {
+      window.clearTimeout(monoAlertTimerRef.current);
+    }
+    monoAlertTimerRef.current = window.setTimeout(() => {
+      setMonoLiveAlert(null);
+      monoAlertTimerRef.current = null;
+    }, 6500);
+  }, []);
+
+  // Keep native Android background Monobank poller synced with active config, language & known tx IDs
   useEffect(() => {
-    syncNativeMonobankBackground(loadMonobankConfig(), lang);
+    syncNativeMonobankBackground(
+      loadMonobankConfig(),
+      lang,
+      transactionsRef.current.map((t) => t.id)
+    );
   }, [lang]);
 
-  // Real-time Monobank auto-sync: pulls ONLY new operations since liveSinceSec / last card sync
-  // (never pulls old history automatically), updates home screen live, and fires push/system notifications.
+  // Real-time Monobank auto-sync:
+  // 1) Immediately drains any operations captured by Android's native background poller while app was closed.
+  // 2) Immediately polls Monobank on cold start, app resume (__nmOnAppResume), visibilitychange, focus, and online.
+  // 3) Uses a 6h safe overlap window + exact cooldown scheduling so operations NEVER stall waiting for Settings.
   useEffect(() => {
     let disposed = false;
+    let nextTickTimer: number | null = null;
 
-    const runAutoSyncTick = async () => {
+    const clearScheduledTick = () => {
+      if (nextTickTimer !== null) {
+        window.clearTimeout(nextTickTimer);
+        nextTickTimer = null;
+      }
+    };
+
+    const scheduleNextTick = (delayMs: number, forceImmediate = false) => {
+      if (disposed) return;
+      clearScheduledTick();
+      const safeDelay = Math.max(400, Math.min(delayMs, 90_000));
+      nextTickTimer = window.setTimeout(() => {
+        nextTickTimer = null;
+        void runAutoSyncTick({ forceImmediate });
+      }, safeDelay);
+    };
+
+    const drainBackgroundPending = async () => {
+      try {
+        const { items, lastApiCallAt } = await drainNativeMonobankPending();
+        if (disposed) return;
+
+        // Sync native background poller's lastApiCallAt so foreground avoids immediate 429
+        if (typeof lastApiCallAt === 'number' && lastApiCallAt > 0) {
+          const curCfg = loadMonobankConfig();
+          if (curCfg && lastApiCallAt > (curCfg.lastApiCallAt || 0)) {
+            saveMonobankConfig({
+              ...curCfg,
+              lastApiCallAt,
+            });
+          }
+        }
+
+        if (!items || items.length === 0) return;
+        const converted = await convertNativePendingItemsToTransactions(
+          items,
+          ratesRef.current,
+          langRef.current
+        );
+        if (disposed || converted.length === 0) return;
+
+        const existingIds = new Set(transactionsRef.current.map((t) => t.id));
+        const { addedCount } = handleMergeBankTransactions(converted);
+        if (addedCount > 0) {
+          const nowMs = Date.now();
+          const addedTxs = converted.filter((t) => !existingIds.has(t.id));
+          const latestCfg = loadMonobankConfig();
+          if (latestCfg) {
+            const updatedCardMap = { ...(latestCfg.cardLastSynced || {}) };
+            for (const rawItem of items) {
+              if (rawItem.accountId) {
+                updatedCardMap[rawItem.accountId] = Math.max(updatedCardMap[rawItem.accountId] || 0, nowMs);
+              }
+            }
+            const nextCfg = {
+              ...latestCfg,
+              lastSyncedAt: new Date(nowMs).toISOString(),
+              lastSyncedAdded: addedCount,
+              lastSyncedTotal: converted.length,
+              lastSyncStatus: 'loaded' as const,
+              lastSyncError: undefined,
+              cardLastSynced: updatedCardMap,
+            };
+            saveMonobankConfig(nextCfg);
+            syncNativeMonobankBackground(
+              nextCfg,
+              langRef.current,
+              transactionsRef.current.map((t) => t.id)
+            );
+          }
+          triggerMonoLiveAlert(addedTxs, langRef.current);
+        }
+      } catch {
+        // non-fatal
+      }
+    };
+
+    const runAutoSyncTick = async (options?: { forceImmediate?: boolean }) => {
       if (disposed || monoAutoSyncBusyRef.current) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
 
       const cfg = loadMonobankConfig();
-      if (!cfg) return;
-      const { account } = pickNextAccountForAutoSync(cfg, Date.now());
-      if (!account || !cfg.token) return;
+      if (!cfg || !cfg.connected || !cfg.autoSync || !cfg.token) return;
+
+      const minCardAgeMs = options?.forceImmediate ? 0 : undefined;
+      const { account, waitMs } = pickNextAccountForAutoSync(cfg, Date.now(), minCardAgeMs);
+      if (!account) {
+        if (waitMs > 0) {
+          scheduleNextTick(waitMs + 450, Boolean(options?.forceImmediate));
+        }
+        return;
+      }
 
       monoAutoSyncBusyRef.current = true;
       const cardLabel = formatMonobankAccountLabel(account, langRef.current);
@@ -2581,11 +2716,8 @@ export default function App() {
       );
       try {
         const nowSec = Math.floor(Date.now() / 1000);
-        const liveFloorSec = cfg.liveSinceSec || nowSec - 3600;
         const cardLastMs = cfg.cardLastSynced?.[account.id] || 0;
-        const fromSec = cardLastMs > 0
-          ? Math.max(liveFloorSec, Math.floor(cardLastMs / 1000) - 120)
-          : liveFloorSec;
+        const fromSec = computeAutoSyncFromSec(cfg.liveSinceSec, cardLastMs, nowSec);
 
         const items = await fetchMonobankStatementSince(cfg.token, account.id, fromSec);
         if (disposed) return;
@@ -2605,12 +2737,12 @@ export default function App() {
 
         const latestCfg = loadMonobankConfig();
         if (latestCfg) {
-          saveMonobankConfig({
+          const updatedCfg = {
             ...latestCfg,
             lastSyncedAt: new Date(nowMs).toISOString(),
             lastSyncedAdded: addedCount,
             lastSyncedTotal: txs.length,
-            lastSyncStatus: syncStatus,
+            lastSyncStatus: syncStatus as 'loaded' | 'up_to_date' | 'empty',
             lastSyncedCardLabel: cardLabel,
             lastSyncError: undefined,
             lastApiCallAt: nowMs,
@@ -2618,23 +2750,37 @@ export default function App() {
               ...(latestCfg.cardLastSynced || {}),
               [account.id]: nowMs,
             },
-          });
+          };
+          saveMonobankConfig(updatedCfg);
+          syncNativeMonobankBackground(
+            updatedCfg,
+            langRef.current,
+            transactionsRef.current.map((t) => t.id)
+          );
         }
 
         if (addedCount > 0) {
           const addedTxs = txs.filter((t) => !existingIds.has(t.id));
           notifyNewMonobankTransactions(addedTxs, langRef.current);
-          showToast(
-            pickLang(
-              langRef.current,
-              `New on ${cardLabel}: +${addedCount} operation(s)`,
-              `Новые операции (${cardLabel}): +${addedCount}`,
-              `Нові операції (${cardLabel}): +${addedCount}`
-            )
-          );
+          triggerMonoLiveAlert(addedTxs, langRef.current);
         }
-      } catch {
-        // Silent retry on next scheduled tick (e.g. offline or temporary 429)
+
+        // Schedule exact next check right after Monobank's 62s cooldown expires
+        scheduleNextTick(MONOBANK_RATE_LIMIT_MS + 1000, false);
+      } catch (err) {
+        if (err instanceof MonobankApiError && err.code === 'RATE_LIMITED') {
+          const latestCfg = loadMonobankConfig();
+          if (latestCfg) {
+            saveMonobankConfig({
+              ...latestCfg,
+              lastApiCallAt: Date.now(),
+            });
+          }
+          scheduleNextTick(MONOBANK_RATE_LIMIT_MS + 1500, Boolean(options?.forceImmediate));
+        } else {
+          // Transient offline/network hiccup -> retry cleanly in 20s
+          scheduleNextTick(20_000, Boolean(options?.forceImmediate));
+        }
       } finally {
         monoAutoSyncBusyRef.current = false;
         window.dispatchEvent(
@@ -2645,34 +2791,70 @@ export default function App() {
       }
     };
 
-    const initialTimer = window.setTimeout(() => {
-      void runAutoSyncTick();
-    }, 3500);
-    const intervalId = window.setInterval(() => {
-      void runAutoSyncTick();
-    }, 65_000);
-    const onVisChange = () => {
-      if (document.visibilityState === 'visible') {
-        void runAutoSyncTick();
+    const handleWakeAndSync = async (delayMs = 0) => {
+      if (disposed) return;
+      await drainBackgroundPending();
+      if (disposed) return;
+      if (delayMs > 0) {
+        scheduleNextTick(delayMs, true);
+      } else {
+        void runAutoSyncTick({ forceImmediate: true });
       }
     };
+
+    // Cold launch: immediately drain native background queue and start live sync within 600ms
+    void handleWakeAndSync(600);
+
+    // Safety-net periodic heartbeat in case any timer was throttled while backgrounded
+    const intervalId = window.setInterval(() => {
+      void runAutoSyncTick({ forceImmediate: false });
+    }, 65_000);
+
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        void handleWakeAndSync(0);
+      }
+    };
+    const onWindowFocus = () => {
+      void handleWakeAndSync(0);
+    };
+    const onOnline = () => {
+      void handleWakeAndSync(300);
+    };
     const onConfigChanged = () => {
-      syncNativeMonobankBackground(loadMonobankConfig(), langRef.current);
-      window.setTimeout(() => {
-        void runAutoSyncTick();
-      }, 1500);
+      syncNativeMonobankBackground(
+        loadMonobankConfig(),
+        langRef.current,
+        transactionsRef.current.map((t) => t.id)
+      );
+      scheduleNextTick(800, true);
+    };
+
+    // Called directly by Flutter Android WebView on AppLifecycleState.resumed
+    window.__nmOnAppResume = () => {
+      void handleWakeAndSync(0);
     };
 
     document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('online', onOnline);
     window.addEventListener(MONOBANK_CONFIG_EVENT, onConfigChanged);
     return () => {
       disposed = true;
-      window.clearTimeout(initialTimer);
+      clearScheduledTick();
       window.clearInterval(intervalId);
+      if (monoAlertTimerRef.current) {
+        window.clearTimeout(monoAlertTimerRef.current);
+      }
+      if (window.__nmOnAppResume) {
+        delete window.__nmOnAppResume;
+      }
       document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('online', onOnline);
       window.removeEventListener(MONOBANK_CONFIG_EVENT, onConfigChanged);
     };
-  }, [handleMergeBankTransactions, showToast]);
+  }, [handleMergeBankTransactions, triggerMonoLiveAlert]);
 
   // Android Back Button bridge: step back through modals -> selection -> analytics drill -> search -> tab history,
   // and only minimize the app on double-press at root within 2s.
@@ -3431,11 +3613,8 @@ export default function App() {
         uiScale={uiScale}
         uiStyle={uiStyle}
         onChangeCountry={(cId) => {
-          const pack = countryById(cId);
+          // Non-destructive regional feature switch: preserves user's chosen language & currency
           setCountryId(cId);
-          setLang(pack.defLang);
-          setDefaultCurrency(pack.defCurr);
-          setDisplayCurrency(pack.defCurr);
         }}
         onChangeLang={setLang}
         onChangeDefaultCurrency={(curr) => {
@@ -3650,6 +3829,64 @@ export default function App() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* NeuroMint-branded Live Bank Notification Banner */}
+      {monoLiveAlert && (
+        <div
+          role="status"
+          data-testid="monobank-live-alert"
+          onClick={() => {
+            setMonoLiveAlert(null);
+            handleSelectTab('operations');
+          }}
+          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[150] w-[min(calc(100vw-1.5rem),25rem)] cursor-pointer rounded-2xl bg-slate-950/94 backdrop-blur-xl text-white shadow-2xl border border-teal-400/35 px-3.5 py-2.5 flex items-center gap-3 transition-all"
+        >
+          <div className="relative shrink-0">
+            <img
+              src="/app-icon.png"
+              alt="NeuroMint"
+              className="w-10 h-10 rounded-xl object-contain bg-teal-500/15 p-1 border border-teal-400/30"
+            />
+            <span
+              className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-slate-950 ${
+                monoLiveAlert.isIncome ? 'bg-emerald-400' : 'bg-teal-400'
+              }`}
+              aria-hidden="true"
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.68rem] font-extrabold uppercase tracking-wider text-teal-300">
+                NeuroMint · {monoLiveAlert.subText}
+              </span>
+              <span
+                className={`text-xs font-black tabular-nums shrink-0 ${
+                  monoLiveAlert.isIncome ? 'text-emerald-300' : 'text-amber-200'
+                }`}
+              >
+                {monoLiveAlert.count === 1 ? monoLiveAlert.amountText : `+${monoLiveAlert.count}`}
+              </span>
+            </div>
+            <div className="text-xs font-extrabold text-white truncate mt-0.5">
+              {monoLiveAlert.count === 1 ? monoLiveAlert.merchant : monoLiveAlert.title}
+            </div>
+            <div className="text-[0.7rem] text-slate-300/90 truncate">
+              {monoLiveAlert.body}
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMonoLiveAlert(null);
+            }}
+            className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 

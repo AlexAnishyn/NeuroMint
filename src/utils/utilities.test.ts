@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ExchangeRates, Transaction, UtilityRecord } from '../types';
 import { UTILITIES_CATEGORY_ID } from '../data/constants';
+import { txSubInfo } from './analyticsMath';
 import {
   addUtilityService,
   buildCombinedUtilityEntries,
@@ -268,5 +269,51 @@ describe('utilities autonomous tracker logic', () => {
     assert.equal(synthetic.length, 2);
     assert.equal(synthetic[0].category, UTILITIES_CATEGORY_ID);
     assert.equal(synthetic[0].type, 'expense');
+  });
+
+  it('propagates explicit bulk utility service category overrides on both mine and relatives records', () => {
+    const services = getDefaultUtilityServices('ru');
+    const myOps: Transaction[] = [
+      {
+        id: 'tx_b1',
+        title: 'Оплата квитанции',
+        utilityService: 'Домофон',
+        amount: 120,
+        currency: 'UAH',
+        amountUAH: 120,
+        type: 'expense',
+        category: UTILITIES_CATEGORY_ID,
+        date: '2026-12-10',
+      },
+    ];
+    const relUtils: UtilityRecord[] = [
+      {
+        id: 'rel_b1',
+        title: 'Квитанция подъезд',
+        service: 'Домофон',
+        amount: 80,
+        currency: 'UAH',
+        amountUAH: 80,
+        date: '2026-12-10',
+      },
+    ];
+
+    const combined = buildCombinedUtilityEntries(myOps, relUtils, RATES);
+    assert.equal(combined.length, 2);
+    assert.equal(combined[0].service, 'Домофон');
+    assert.equal(combined[1].service, 'Домофон');
+
+    const breakdown = buildUtilityServiceBreakdown(combined, services, RATES);
+    assert.equal(breakdown.length, 1);
+    assert.equal(breakdown[0].label, 'Домофон');
+    assert.equal(breakdown[0].icon, '🔑');
+    assert.equal(breakdown[0].totalUAH, 200);
+    assert.equal(breakdown[0].mineUAH, 120);
+    assert.equal(breakdown[0].relativesUAH, 80);
+
+    const synthetic = toSyntheticUtilityTransactions(relUtils, RATES);
+    assert.equal(synthetic[0].utilityService, 'Домофон');
+    assert.deepEqual(txSubInfo(myOps[0], 'ru'), { id: 'intercom', name: 'Домофон' });
+    assert.deepEqual(txSubInfo(synthetic[0], 'uk'), { id: 'intercom', name: 'Домофон' });
   });
 });

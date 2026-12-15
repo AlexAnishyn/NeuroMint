@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import {
   COUNTRY_PRESETS,
   CURR_META,
@@ -7,6 +8,13 @@ import {
   pickLang,
 } from '../data/constants';
 import type { CurrencyCode, LangCode } from '../types';
+import { availableCurrenciesForCountry } from '../utils/currency';
+import {
+  ALL_LANGUAGES,
+  applyOnboardingRegionPreset,
+  getCountryDisplayName,
+  hasRegionalFeature,
+} from '../utils/localization';
 
 export const SPLASH_IMAGE_URL = '/assets/splash-bg.jpg';
 
@@ -32,6 +40,8 @@ export function SplashLoader({
   const [countryId, setCountryId] = useState(initialCountryId);
   const [lang, setLang] = useState<LangCode>(initialLang);
   const [currency, setCurrency] = useState<CurrencyCode>(initialCurrency);
+  const [langTouched, setLangTouched] = useState(false);
+  const [regionDrawerOpen, setRegionDrawerOpen] = useState(false);
   const [progress, setProgress] = useState(8);
   const [onboardingReady, setOnboardingReady] = useState(false);
 
@@ -82,13 +92,22 @@ export function SplashLoader({
     };
   }, [mode]);
 
-  const pack = countryById(countryId);
+  const activePack = countryById(countryId);
+  const activeCountryName = getCountryDisplayName(activePack, lang);
+  const activeHasMonobank = hasRegionalFeature(activePack.id, 'monobank');
+  const onboardingCurrencies = availableCurrenciesForCountry(countryId, currency);
 
-  const handleSelectCountry = (id: string) => {
-    const nextPack = countryById(id);
-    setCountryId(id);
-    setLang(nextPack.defLang);
-    setCurrency(nextPack.defCurr);
+  const handleSelectLanguage = (nextLang: LangCode) => {
+    setLangTouched(true);
+    setLang(nextLang);
+  };
+
+  const handleSelectRegionPreset = (id: string) => {
+    const next = applyOnboardingRegionPreset(id, { lang, currency, langTouched });
+    setCountryId(next.countryId);
+    setLang(next.lang);
+    setCurrency(next.currency);
+    setRegionDrawerOpen(false);
   };
 
   const renderProgressBar = () => (
@@ -190,47 +209,30 @@ export function SplashLoader({
       ) : (
         <div
           data-testid="onboarding-panel"
-          className="relative z-10 neuromint-glass-panel nm-onboard-slide-up w-full max-w-sm rounded-3xl p-4 sm:p-5 text-slate-100 space-y-3 shadow-2xl mb-1"
+          className="relative z-10 neuromint-glass-panel nm-onboard-slide-up w-full max-w-sm rounded-3xl p-4 sm:p-5 text-slate-100 space-y-3.5 shadow-2xl mb-1"
         >
           <p className="text-center text-xs text-amber-100/95 font-bold tracking-wide">
             {pickLang(
               lang,
-              'Choose your region, language and currency',
-              'Выберите регион, язык и валюту',
-              'Оберіть регіон, мову та валюту'
+              'Choose your language and main currency',
+              'Выберите язык и основную валюту',
+              'Оберіть мову та основну валюту'
             )}
           </p>
 
-          {/* Country */}
+          {/* Language — always all 3 languages unlocked */}
           <div>
-            <label className="block text-[11px] font-extrabold text-amber-200/90 mb-1">
-              🌍 {pickLang(lang, 'Country', 'Страна', 'Країна')}
-            </label>
-            <select
-              value={countryId}
-              onChange={(e) => handleSelectCountry(e.target.value)}
-              className="w-full rounded-xl px-3 py-2 text-xs font-extrabold bg-slate-900/90 border border-teal-400/40 text-white"
-            >
-              {COUNTRY_PRESETS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.flag} {c.native}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Language */}
-          <div>
-            <div className="text-[11px] font-extrabold text-amber-200/90 mb-1">
-              🗣️ {pickLang(lang, 'Language', 'Язык', 'Мова')}
+            <div className="text-[11px] font-extrabold text-amber-200/90 mb-1.5">
+              {pickLang(lang, 'Language', 'Язык', 'Мова')}
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {pack.langs.map((l) => (
+            <div className="grid grid-cols-3 gap-1.5" data-testid="onboarding-lang-group">
+              {ALL_LANGUAGES.map((l) => (
                 <button
                   key={l}
                   type="button"
-                  onClick={() => setLang(l)}
-                  className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition-all ${
+                  data-testid={`onboarding-lang-${l}`}
+                  onClick={() => handleSelectLanguage(l)}
+                  className={`min-h-[44px] py-2 px-1.5 rounded-xl text-xs font-extrabold border transition-all whitespace-nowrap cursor-pointer ${
                     lang === l ? 'neuromint-choice-active-mint' : 'neuromint-choice-idle'
                   }`}
                 >
@@ -240,18 +242,22 @@ export function SplashLoader({
             </div>
           </div>
 
-          {/* Currency */}
+          {/* Currency — RUB shown only when Region is Russia (RU) */}
           <div>
-            <div className="text-[11px] font-extrabold text-amber-200/90 mb-1">
-              💱 {pickLang(lang, 'Currency', 'Валюта', 'Валюта')}
+            <div className="text-[11px] font-extrabold text-amber-200/90 mb-1.5">
+              {pickLang(lang, 'Main currency', 'Основная валюта', 'Основна валюта')}
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {pack.currs.map((c) => (
+            <div
+              className={`grid gap-1.5 ${onboardingCurrencies.length === 3 ? 'grid-cols-3' : 'grid-cols-4'}`}
+              data-testid="onboarding-curr-group"
+            >
+              {onboardingCurrencies.map((c) => (
                 <button
                   key={c}
                   type="button"
+                  data-testid={`onboarding-curr-${c}`}
                   onClick={() => setCurrency(c)}
-                  className={`py-2 px-2 rounded-xl text-xs font-black border transition-all ${
+                  className={`min-h-[44px] py-2 px-1 rounded-xl text-xs font-black border transition-all whitespace-nowrap cursor-pointer ${
                     currency === c ? 'neuromint-choice-active-gold' : 'neuromint-choice-idle'
                   }`}
                 >
@@ -261,10 +267,80 @@ export function SplashLoader({
             </div>
           </div>
 
+          {/* Optional Quick Region Preset & Regional Features (collapsed by default to keep launch ultra-clean) */}
+          <div className="pt-1 border-t border-teal-300/15">
+            <button
+              type="button"
+              data-testid="onboarding-region-toggle"
+              aria-expanded={regionDrawerOpen}
+              onClick={() => setRegionDrawerOpen((v) => !v)}
+              className="w-full min-h-[44px] px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left hover:bg-white/[0.05] transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-slate-300/80 leading-tight">
+                  {pickLang(
+                    lang,
+                    'Region & banks (optional)',
+                    'Регион и банки (необязательно)',
+                    'Регіон і банки (необовʼязково)'
+                  )}
+                </div>
+                <div className="text-xs font-extrabold text-teal-100 truncate mt-0.5">
+                  {activePack.flag} {activeCountryName}
+                  {activeHasMonobank ? ' · Monobank' : ''}
+                </div>
+              </div>
+              <div className="flex items-center gap-1 text-[11px] font-bold text-amber-200/90 shrink-0">
+                <span>{pickLang(lang, 'Preset', 'Пресет', 'Пресет')}</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    regionDrawerOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </div>
+            </button>
+
+            {regionDrawerOpen && (
+              <div
+                data-testid="onboarding-region-drawer"
+                className="mt-2"
+              >
+                <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5">
+                  {COUNTRY_PRESETS.map((preset) => {
+                    const isSelected = preset.id === countryId;
+                    const label = getCountryDisplayName(preset, lang);
+                    const hasMono = hasRegionalFeature(preset.id, 'monobank');
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`onboarding-region-${preset.id}`}
+                        onClick={() => handleSelectRegionPreset(preset.id)}
+                        className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-left text-[11px] font-extrabold border transition-all cursor-pointer truncate ${
+                          isSelected ? 'neuromint-choice-active-mint' : 'neuromint-choice-idle'
+                        }`}
+                      >
+                        <span className="truncate block">
+                          {preset.flag} {label}
+                        </span>
+                        <span className="text-[9.5px] font-semibold opacity-75 block truncate">
+                          {preset.id === 'OTHER'
+                            ? pickLang(lang, 'Any currency', 'Любая валюта', 'Будь-яка валюта')
+                            : `${CURR_META[preset.defCurr].flag} ${preset.defCurr}${hasMono ? ' · Monobank' : ''}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
+            data-testid="onboarding-start-btn"
             onClick={() => onComplete(countryId, lang, currency)}
-            className="neuromint-start-btn w-full py-3 rounded-2xl font-black text-sm shadow-xl transition-transform active:scale-95"
+            className="neuromint-start-btn w-full min-h-[48px] py-3 rounded-2xl font-black text-sm shadow-xl transition-transform active:scale-95 cursor-pointer"
           >
             {pickLang(lang, 'Start NeuroMint', 'Начать работу', 'Почати роботу')} →
           </button>

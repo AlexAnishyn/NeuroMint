@@ -904,6 +904,7 @@ export function buildCombinedUtilityEntries(
     combined.push({
       id: `mine_${tx.id}`,
       title: (tx.title || '').trim() || 'Коммуналка',
+      ...(tx.utilityService ? { service: tx.utilityService } : {}),
       amount: tx.amount,
       currency: tx.currency,
       amountUAH: txAmountUAH(tx, rates),
@@ -1086,6 +1087,7 @@ export function toSyntheticUtilityTransactions(
   return utilities.map((u) => ({
     id: `rel_util_${u.id}`,
     title: u.title,
+    ...(u.service ? { utilityService: u.service } : {}),
     amount: u.amount,
     currency: u.currency,
     amountUAH: utilityAmountUAH(u, rates),

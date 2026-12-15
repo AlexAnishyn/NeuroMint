@@ -20,6 +20,7 @@ import type { ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import {
   loadMonobankNotificationsEnabled,
   saveMonobankNotificationsEnabled,
+  sendTestMonobankNotification,
   syncNativeMonobankBackground,
 } from '../utils/autoBackup';
 import { tryOpenNativeExternalUrl } from '../utils/googleSheetsTemplate';
@@ -394,6 +395,20 @@ export function MonobankCardSection({
       setSessionToken(clean);
       setConfig(nextConfig);
       saveMonobankConfig(nextConfig);
+      // Enable push/system notifications out of the box when connecting Monobank
+      saveMonobankNotificationsEnabled(true);
+      setNotifEnabled(true);
+      try {
+        const w = window as unknown as {
+          NeuroMintMonobankBg?: { postMessage?: (msg: string) => void };
+        };
+        if (typeof w.NeuroMintMonobankBg?.postMessage === 'function') {
+          w.NeuroMintMonobankBg.postMessage(JSON.stringify({ action: 'requestPermission' }));
+        }
+      } catch {
+        // non-fatal
+      }
+      syncNativeMonobankBackground(nextConfig, lang);
       setTokenInput('');
       setErrorMsg(null);
 
@@ -401,9 +416,9 @@ export function MonobankCardSection({
       onToast(
         pickLang(
           lang,
-          `Monobank connected (${info.name}) — live auto-sync is active`,
-          `Monobank подключён (${info.name}) — автосинхронизация новых операций активна`,
-          `Monobank підключено (${info.name}) — автосинхронізація нових операцій активна`
+          `Monobank connected (${info.name}) — live auto-sync & alerts are active`,
+          `Monobank подключён (${info.name}) — автосинхронизация и уведомления активны`,
+          `Monobank підключено (${info.name}) — автосинхронізація та сповіщення активні`
         )
       );
     } catch (err) {
@@ -570,6 +585,7 @@ export function MonobankCardSection({
     setErrorMsg(null);
     setCooldownSecLeft(0);
     saveMonobankConfig(null);
+    syncNativeMonobankBackground(null, lang);
     onToast(
       pickLang(
         lang,
@@ -1090,38 +1106,77 @@ export function MonobankCardSection({
             </div>
 
             {/* Push / System Notifications for new operations (persisted across restarts) */}
-            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[var(--radius-input)] app-surface border">
-              <div className="min-w-0 flex items-center gap-2">
-                <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[11px] font-extrabold leading-tight">
-                    {pickLang(lang, 'New operation alerts', 'Уведомления о новых операциях', 'Сповіщення про нові операції')}
-                  </div>
-                  <div className="text-[10px] text-muted leading-tight">
-                    {notifEnabled
-                      ? pickLang(lang, 'Enabled (foreground & background)', 'Включены (в приложении и в фоне)', 'Увімкнено (у додатку та у фоні)')
-                      : pickLang(lang, 'Get alerted when card spend arrives', 'Оповещать при появлении трат по карте', 'Повідомляти про нові витрати з картки')}
+            <div className="rounded-[var(--radius-input)] app-surface border px-2.5 py-2 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex items-center gap-2">
+                  <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold leading-tight">
+                      {pickLang(lang, 'New operation alerts', 'Уведомления о новых операциях', 'Сповіщення про нові операції')}
+                    </div>
+                    <div className="text-[10px] text-muted leading-tight">
+                      {notifEnabled
+                        ? pickLang(lang, 'Active (app open & background)', 'Активны (в приложении и в фоне)', 'Активні (у додатку та у фоні)')
+                        : pickLang(lang, 'Get alerted when card spend arrives', 'Оповещать при появлении трат по карте', 'Повідомляти про нові витрати з картки')}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={notifEnabled}
-                data-testid="monobank-notif-btn"
-                onClick={() => void handleToggleNotifications()}
-                className={`relative inline-flex h-5.5 w-10 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                  notifEnabled
-                    ? 'bg-emerald-600'
-                    : 'bg-slate-400/45 dark:bg-slate-600/70'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                    notifEnabled ? 'translate-x-5' : 'translate-x-0.75'
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={notifEnabled}
+                  data-testid="monobank-notif-btn"
+                  onClick={() => void handleToggleNotifications()}
+                  className={`relative inline-flex h-5.5 w-10 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    notifEnabled
+                      ? 'bg-emerald-600'
+                      : 'bg-slate-400/45 dark:bg-slate-600/70'
                   }`}
-                />
-              </button>
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                      notifEnabled ? 'translate-x-5' : 'translate-x-0.75'
+                    }`}
+                  />
+                </button>
+              </div>
+              {notifEnabled && (
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-400/15">
+                  <span className="text-[10px] text-muted leading-tight">
+                    {pickLang(
+                      lang,
+                      'NeuroMint branded notification style',
+                      'Фирменное уведомление в стиле NeuroMint',
+                      'Фірмове сповіщення у стилі NeuroMint'
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="monobank-test-notif-btn"
+                    onClick={() => {
+                      const sent = sendTestMonobankNotification(lang);
+                      onToast(
+                        sent
+                          ? pickLang(
+                              lang,
+                              'Test notification sent',
+                              'Тестовое уведомление отправлено',
+                              'Тестове сповіщення надіслано'
+                            )
+                          : pickLang(
+                              lang,
+                              'Allow notifications in system settings to preview',
+                              'Разрешите уведомления в настройках телефона',
+                              'Дозвольте сповіщення в налаштуваннях телефону'
+                            )
+                      );
+                    }}
+                    className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-teal-600/15 text-teal-700 dark:text-teal-300 border border-teal-500/30 hover:bg-teal-600/25 transition-colors cursor-pointer"
+                  >
+                    {pickLang(lang, 'Test alert', 'Проверить', 'Перевірити')}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Optional Historical Pull — compact past-days dropdown + optional button */}

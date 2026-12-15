@@ -13,7 +13,9 @@ export const MONOBANK_PORTAL_URL = 'https://api.monobank.ua/';
 /** Monobank Personal API allows 1 statement request per 60s; use 62s buffer to avoid 429 */
 export const MONOBANK_RATE_LIMIT_MS = 62_000;
 /** Minimum interval before auto-sync re-polls the exact same card */
-export const MONOBANK_AUTOSYNC_CARD_INTERVAL_MS = 3 * 60_000;
+export const MONOBANK_AUTOSYNC_CARD_INTERVAL_MS = 65_000;
+/** Safe lookback overlap (6h) so delayed Monobank authorizations/holds are never skipped; deduped by mono_<id> */
+export const MONOBANK_AUTOSYNC_OVERLAP_SEC = 6 * 3600;
 export const STORAGE_KEY_MONOBANK = 'my_budget_monobank_v1';
 export const MONOBANK_CONFIG_EVENT = 'neuromint:monobank-config-changed';
 export const MONOBANK_SYNCING_EVENT = 'neuromint:monobank-syncing-changed';
@@ -541,22 +543,209 @@ export function pickNextAccountForAutoSync(
 
   const cardMap = config.cardLastSynced || {};
   let candidateId: string | null = null;
-  let oldestTs = Infinity;
+  let oldestDueTs = Infinity;
+  let oldestAnyTs = Infinity;
 
   for (const id of selectedIds) {
     const syncedAt = Number(cardMap[id]) || 0;
+    if (syncedAt < oldestAnyTs) {
+      oldestAnyTs = syncedAt;
+    }
     const isDue = syncedAt === 0 || nowMs - syncedAt >= minCardAgeMs;
-    if (isDue && syncedAt < oldestTs) {
-      oldestTs = syncedAt;
+    if (isDue && syncedAt < oldestDueTs) {
+      oldestDueTs = syncedAt;
       candidateId = id;
     }
   }
 
   if (!candidateId) {
-    return { account: null, waitMs: 0 };
+    const nextWait =
+      Number.isFinite(oldestAnyTs) && minCardAgeMs > 0
+        ? Math.max(0, minCardAgeMs - (nowMs - oldestAnyTs))
+        : 0;
+    return { account: null, waitMs: nextWait };
   }
   const account = config.accounts.find((a) => a.id === candidateId) || null;
   return { account, waitMs: 0 };
+}
+
+/**
+ * Computes a safe `fromSec` timestamp for incremental live auto-sync.
+ * Uses a generous 6-hour overlap behind `cardLastSyncedMs` so delayed Monobank
+ * holds/settlements or minor clock skew are NEVER dropped; existing operations
+ * are deduplicated cleanly by `mono_<id>`.
+ */
+export function computeAutoSyncFromSec(
+  liveSinceSec: number | undefined,
+  cardLastSyncedMs: number | undefined,
+  nowSec = Math.floor(Date.now() / 1000)
+): number {
+  const maxLiveLookbackSec = nowSec - 7 * 86_400;
+  const rawFloor =
+    typeof liveSinceSec === 'number' && Number.isFinite(liveSinceSec) && liveSinceSec > 0
+      ? Math.max(maxLiveLookbackSec, Math.floor(liveSinceSec) - 300)
+      : nowSec - 3600;
+
+  if (typeof cardLastSyncedMs === 'number' && cardLastSyncedMs > 0) {
+    const overlapStart = Math.floor(cardLastSyncedMs / 1000) - MONOBANK_AUTOSYNC_OVERLAP_SEC;
+    return Math.max(rawFloor, Math.min(nowSec - 60, overlapStart));
+  }
+  return Math.min(nowSec - 60, rawFloor);
+}
+
+export interface NativeMonobankPendingItem {
+  id: string;
+  time: number;
+  description: string;
+  comment?: string;
+  mcc?: number;
+  amount: number;
+  operationAmount?: number;
+  currencyCode?: number;
+  accountCurrencyCode?: number;
+  accountId?: string;
+}
+
+/**
+ * Converts raw Monobank items captured by the native Android background poller
+ * into full NeuroMint Transaction objects (localized & categorized identically to live sync).
+ */
+export async function convertNativePendingItemsToTransactions(
+  items: NativeMonobankPendingItem[],
+  rates: ExchangeRates,
+  lang: LangCode
+): Promise<Transaction[]> {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const byCurrency = new Map<number, MonobankStatementItem[]>();
+
+  for (const item of items) {
+    if (!item || typeof item.id !== 'string' || !item.id.trim()) continue;
+    const accCurr = Number(item.accountCurrencyCode) || Number(item.currencyCode) || 980;
+    const list = byCurrency.get(accCurr) || [];
+    list.push({
+      id: item.id,
+      time: Number(item.time) || Math.floor(Date.now() / 1000),
+      description: String(item.description || 'Monobank'),
+      comment: item.comment ? String(item.comment) : undefined,
+      mcc: Number(item.mcc) || 0,
+      amount: Number(item.amount) || 0,
+      operationAmount: typeof item.operationAmount === 'number' ? item.operationAmount : undefined,
+      currencyCode: Number(item.currencyCode) || accCurr,
+    });
+    byCurrency.set(accCurr, list);
+  }
+
+  const all: Transaction[] = [];
+  for (const [accCurr, batch] of byCurrency.entries()) {
+    const converted = await convertMonobankStatementWithLocalization(batch, accCurr, rates, lang);
+    all.push(...converted);
+  }
+  return all;
+}
+
+export interface MonobankNotificationPayload {
+  title: string;
+  body: string;
+  subText: string;
+  amountText: string;
+  merchant: string;
+  category: string;
+  isIncome: boolean;
+  count: number;
+}
+
+function notifCurrencySymbol(code: CurrencyCode): string {
+  switch (code) {
+    case 'UAH':
+      return '₴';
+    case 'USD':
+      return '$';
+    case 'EUR':
+      return '€';
+    case 'RUB':
+      return '₽';
+    default:
+      return code;
+  }
+}
+
+function formatAmountShort(amount: number): string {
+  const absVal = Math.abs(Number(amount) || 0);
+  const rounded = Math.round(absVal * 100) / 100;
+  return Number.isInteger(rounded)
+    ? rounded.toLocaleString('ru-RU')
+    : rounded.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/**
+ * Builds rich NeuroMint-branded notification copy for single or batched Monobank operations.
+ */
+export function buildMonobankNotificationPayload(
+  addedTxs: Transaction[],
+  lang: LangCode
+): MonobankNotificationPayload | null {
+  if (!Array.isArray(addedTxs) || addedTxs.length === 0) return null;
+  const first = addedTxs[0];
+  const sym = notifCurrencySymbol(first.currency);
+  const isIncome = first.type === 'income';
+  const sign = isIncome ? '+' : '−';
+  const amountText = `${sign}${formatAmountShort(first.amount)} ${sym}`;
+  const merchant = (first.title || 'Monobank').trim();
+  const category = (first.category || '').trim();
+  const subText = 'Monobank';
+
+  if (addedTxs.length === 1) {
+    const title = `${amountText} · ${merchant}`;
+    const body = category
+      ? pickLang(
+          lang,
+          `${category} · Recorded in NeuroMint`,
+          `${category} · Добавлено в NeuroMint`,
+          `${category} · Додано до NeuroMint`
+        )
+      : pickLang(
+          lang,
+          'Recorded automatically in NeuroMint',
+          'Автоматически добавлено в NeuroMint',
+          'Автоматично додано до NeuroMint'
+        );
+    return {
+      title,
+      body,
+      subText,
+      amountText,
+      merchant,
+      category,
+      isIncome,
+      count: 1,
+    };
+  }
+
+  const title = pickLang(
+    lang,
+    `+${addedTxs.length} new operations`,
+    `Новые операции: +${addedTxs.length}`,
+    `Нові операції: +${addedTxs.length}`
+  );
+  const preview = addedTxs
+    .slice(0, 3)
+    .map((tx) => {
+      const s = tx.type === 'income' ? '+' : '−';
+      const c = notifCurrencySymbol(tx.currency);
+      return `${s}${formatAmountShort(tx.amount)} ${c} ${tx.title}`;
+    })
+    .join(' · ');
+  const tail = addedTxs.length > 3 ? ` (+${addedTxs.length - 3})` : '';
+  return {
+    title,
+    body: `${preview}${tail}`,
+    subText,
+    amountText,
+    merchant,
+    category,
+    isIncome: addedTxs.every((tx) => tx.type === 'income'),
+    count: addedTxs.length,
+  };
 }
 
 export function loadMonobankConfig(): MonobankSavedConfig | null {

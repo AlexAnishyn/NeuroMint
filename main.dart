@@ -152,7 +152,8 @@ class NeuroMintWebViewScreen extends StatefulWidget {
   State<NeuroMintWebViewScreen> createState() => _NeuroMintWebViewScreenState();
 }
 
-class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
+class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
+    with WidgetsBindingObserver {
   static const MethodChannel _sheetsChannel = MethodChannel('com.neuromint/sheets');
   static const MethodChannel _autoBackupChannel = MethodChannel('com.neuromint/autobackup');
   static const MethodChannel _monobankBgChannel = MethodChannel('com.neuromint/monobank_bg');
@@ -169,7 +170,20 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initApp();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final controller = _controller;
+      if (controller != null) {
+        controller.runJavaScript(
+          'window.__nmOnAppResume && window.__nmOnAppResume();',
+        ).catchError((_) {});
+      }
+    }
   }
 
   void _dismissNativeSplash() {
@@ -434,37 +448,88 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
   }
 
   Future<void> _handleNativeMonobankBg(String rawMessage) async {
+    final controller = _controller;
+    String reqId = '';
     try {
       final dynamic decoded = jsonDecode(rawMessage);
       if (decoded is! Map<String, dynamic>) return;
       final String action = (decoded['action'] as String?) ?? '';
+      reqId = (decoded['reqId'] as String?) ?? '';
       if (action == 'configure') {
+        final Map<String, int> currencies = <String, int>{};
+        if (decoded['accountCurrencies'] is Map) {
+          (decoded['accountCurrencies'] as Map).forEach((dynamic k, dynamic v) {
+            if (k != null && v is num) {
+              currencies[k.toString()] = v.toInt();
+            }
+          });
+        }
+        final Map<String, String> labels = <String, String>{};
+        if (decoded['accountLabels'] is Map) {
+          (decoded['accountLabels'] as Map).forEach((dynamic k, dynamic v) {
+            if (k != null && v != null) {
+              labels[k.toString()] = v.toString();
+            }
+          });
+        }
         await _monobankBgChannel.invokeMethod<bool>(
           'configure',
           <String, dynamic>{
             'enabled': decoded['enabled'] == true,
+            'notificationsEnabled': decoded['notificationsEnabled'] != false,
             'token': (decoded['token'] as String?) ?? '',
             'accountIds': (decoded['accountIds'] as List<dynamic>?)
                     ?.map((dynamic e) => e.toString())
                     .toList() ??
                 <String>[],
+            'accountCurrencies': currencies,
+            'accountLabels': labels,
+            'knownIds': (decoded['knownIds'] as List<dynamic>?)
+                    ?.map((dynamic e) => e.toString())
+                    .toList() ??
+                <String>[],
             'liveSinceSec': (decoded['liveSinceSec'] as num?)?.toInt() ?? 0,
+            'lastApiCallAt': (decoded['lastApiCallAt'] as num?)?.toInt() ?? 0,
             'lang': (decoded['lang'] as String?) ?? 'ru',
           },
         );
+      } else if (action == 'drainPending') {
+        final String? rawJson =
+            await _monobankBgChannel.invokeMethod<String>('drainPending');
+        final String safeJson =
+            (rawJson != null && rawJson.trim().startsWith('{'))
+                ? rawJson
+                : '{"items":[]}';
+        if (controller != null && reqId.isNotEmpty) {
+          await controller.runJavaScript(
+            'window.__nmMonoPendingResolve && window.__nmMonoPendingResolve(${jsonEncode(reqId)}, ${jsonEncode(safeJson)});',
+          );
+        }
       } else if (action == 'notify') {
         await _monobankBgChannel.invokeMethod<bool>(
           'notify',
           <String, dynamic>{
             'title': (decoded['title'] as String?) ?? 'NeuroMint',
             'body': (decoded['body'] as String?) ?? '',
+            'subText': (decoded['subText'] as String?) ?? 'Monobank',
+            'amountText': (decoded['amountText'] as String?) ?? '',
+            'merchant': (decoded['merchant'] as String?) ?? '',
+            'category': (decoded['category'] as String?) ?? '',
+            'isIncome': decoded['isIncome'] == true,
+            'count': (decoded['count'] as num?)?.toInt() ?? 1,
           },
         );
       } else if (action == 'requestPermission') {
         await _monobankBgChannel.invokeMethod<bool>('requestPermission');
       }
     } catch (_) {
-      // Ignore background notification bridge errors on unsupported devices
+      if (controller != null && reqId.isNotEmpty) {
+        try {
+          await controller.runJavaScript(
+            'window.__nmMonoPendingResolve && window.__nmMonoPendingResolve(${jsonEncode(reqId)}, {"items":[]});',
+          );
+        } catch (_) {}
+      }
     }
   }
 
@@ -735,6 +800,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _readyFallbackTimer?.cancel();
     _localServer.stop();
     super.dispose();

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  MONOBANK_AUTOSYNC_CARD_INTERVAL_MS,
   MONOBANK_RATE_LIMIT_MS,
+  buildMonobankNotificationPayload,
+  computeAutoSyncFromSec,
   computeMonobankOwnBalance,
   computeMonobankPeriodFromSec,
   convertMonobankStatementToTransactions,
+  convertNativePendingItemsToTransactions,
   fetchMonobankStatement,
   filterAndSortMonobankAccounts,
   formatMonobankAccountLabel,
@@ -20,7 +24,12 @@ import {
   type MonobankAccount,
   type MonobankSavedConfig,
   type MonobankStatementItem,
+  type NativeMonobankPendingItem,
 } from './monobankSync';
+import {
+  STORAGE_KEY_MONO_NOTIF_ENABLED,
+  syncNativeMonobankBackground,
+} from './autoBackup';
 
 const RATES = { USD: 41.5, EUR: 45.2, RUB: 0.47 };
 
@@ -433,6 +442,196 @@ test('fetchMonobankStatement omits /{to} so Monobank returns all operations up t
     );
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('pickNextAccountForAutoSync supports immediate resume checks (minCardAgeMs=0) and reports exact waitMs until next due card', () => {
+  const baseMs = 1_765_000_000_000;
+  const sorted = filterAndSortMonobankAccounts(SAMPLE_ACCOUNTS);
+  const cfg: MonobankSavedConfig = {
+    connected: true,
+    clientName: 'User',
+    accounts: sorted,
+    selectedAccountIds: ['acc_black_uah'],
+    autoSync: true,
+    syncDays: 7,
+    rememberToken: true,
+    token: 'uX9kL2mN8pQ4rS7tV1wY5zA3bC6dE9fG2hJ4kM8n',
+    lastApiCallAt: baseMs - 100_000,
+    cardLastSynced: { acc_black_uah: baseMs - 20_000 },
+  };
+
+  // Normal cadence: card was synced 20s ago (< 65s interval) -> reports exact waitMs instead of 0
+  const normal = pickNextAccountForAutoSync(cfg, baseMs);
+  assert.equal(normal.account, null);
+  assert.ok(
+    normal.waitMs > 0 && normal.waitMs <= MONOBANK_AUTOSYNC_CARD_INTERVAL_MS,
+    `Expected positive waitMs <= ${MONOBANK_AUTOSYNC_CARD_INTERVAL_MS}, got ${normal.waitMs}`
+  );
+
+  // Resume / launch immediate mode (minCardAgeMs = 0) -> picks card immediately since 62s API cooldown elapsed
+  const immediate = pickNextAccountForAutoSync(cfg, baseMs, 0);
+  assert.equal(immediate.account?.id, 'acc_black_uah');
+  assert.equal(immediate.waitMs, 0);
+});
+
+test('computeAutoSyncFromSec keeps a 6-hour overlap behind last card sync while respecting liveSinceSec floor', () => {
+  const nowSec = 1_765_500_000;
+  const liveSinceSec = nowSec - 12 * 3600; // connected 12 hours ago
+  const cardLastMs = (nowSec - 180) * 1000; // synced 3 minutes ago
+
+  const fromSec = computeAutoSyncFromSec(liveSinceSec, cardLastMs, nowSec);
+  // Must look back ~6 hours before cardLastMs so delayed authorizations/holds are NEVER skipped
+  assert.ok(nowSec - fromSec >= 5.5 * 3600, `Expected >=5.5h lookback, got ${nowSec - fromSec}s`);
+  assert.ok(fromSec >= liveSinceSec - 300, 'Must not look back past liveSinceSec safety floor');
+
+  // When connected only 10 minutes ago, clamp cleanly near liveSinceSec - 300 (never pulls old history)
+  const freshLiveSince = nowSec - 600;
+  const freshFrom = computeAutoSyncFromSec(freshLiveSince, cardLastMs, nowSec);
+  assert.equal(freshFrom, freshLiveSince - 300);
+});
+
+test('convertNativePendingItemsToTransactions converts queued Android background items into localized NeuroMint transactions', async () => {
+  const nowSec = Math.floor(new Date('2026-12-14T15:00:00Z').getTime() / 1000);
+  const pending: NativeMonobankPendingItem[] = [
+    {
+      id: 'bg_tx_uah_1',
+      time: nowSec - 90,
+      description: 'Сільпо',
+      mcc: 5411,
+      amount: -32500,
+      currencyCode: 980,
+      accountCurrencyCode: 980,
+      accountId: 'acc_black_uah',
+    },
+    {
+      id: 'bg_tx_usd_1',
+      time: nowSec - 120,
+      description: 'OpenAI',
+      mcc: 5817,
+      amount: -2000,
+      currencyCode: 840,
+      accountCurrencyCode: 840,
+      accountId: 'acc_usd_1',
+    },
+  ];
+
+  const txs = await convertNativePendingItemsToTransactions(pending, RATES, 'ru');
+  assert.equal(txs.length, 2);
+  const uahTx = txs.find((t) => t.id === 'mono_bg_tx_uah_1');
+  const usdTx = txs.find((t) => t.id === 'mono_bg_tx_usd_1');
+  assert.ok(uahTx);
+  assert.equal(uahTx.amount, 325);
+  assert.equal(uahTx.currency, 'UAH');
+  assert.equal(uahTx.category, '🛒 Продукты');
+  assert.ok(usdTx);
+  assert.equal(usdTx.amount, 20);
+  assert.equal(usdTx.currency, 'USD');
+});
+
+test('buildMonobankNotificationPayload formats NeuroMint-branded single and batched notifications cleanly', () => {
+  const single = buildMonobankNotificationPayload(
+    [
+      {
+        id: 'mono_1',
+        title: 'Aroma Kava',
+        amount: 145,
+        currency: 'UAH',
+        amountUAH: 145,
+        type: 'expense',
+        category: '☕ Кафе',
+        date: '2026-12-14',
+      },
+    ],
+    'ru'
+  );
+  assert.ok(single);
+  assert.equal(single.isIncome, false);
+  assert.equal(single.subText, 'Monobank');
+  assert.ok(single.title.includes('145 ₴') && single.title.includes('Aroma Kava'));
+  assert.ok(single.body.includes('☕ Кафе') && single.body.includes('NeuroMint'));
+
+  const batch = buildMonobankNotificationPayload(
+    [
+      {
+        id: 'mono_2',
+        title: 'Зарплата',
+        amount: 25000,
+        currency: 'UAH',
+        amountUAH: 25000,
+        type: 'income',
+        category: '💰 Зарплата',
+        date: '2026-12-14',
+      },
+      {
+        id: 'mono_3',
+        title: 'Кэшбэк',
+        amount: 320,
+        currency: 'UAH',
+        amountUAH: 320,
+        type: 'income',
+        category: '📈 Инвестиции',
+        date: '2026-12-14',
+      },
+    ],
+    'ru'
+  );
+  assert.ok(batch);
+  assert.equal(batch.isIncome, true);
+  assert.equal(batch.count, 2);
+  assert.ok(batch.title.includes('+2'));
+});
+
+test('syncNativeMonobankBackground preserves true liveSinceSec, decouples background polling from notifications flag, and sends accountCurrencies + knownIds', () => {
+  const posted: string[] = [];
+  const origWindow = (globalThis as unknown as { window?: unknown }).window;
+  const origLocalStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
+
+  const store = new Map<string, string>([[STORAGE_KEY_MONO_NOTIF_ENABLED, '0']]);
+  (globalThis as unknown as { localStorage: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+  (globalThis as unknown as { window: unknown }).window = {
+    NeuroMintMonobankBg: {
+      postMessage: (msg: string) => posted.push(msg),
+    },
+  };
+
+  try {
+    const sorted = filterAndSortMonobankAccounts(SAMPLE_ACCOUNTS);
+    const originalLiveSince = 1_765_000_000;
+    const cfg: MonobankSavedConfig = {
+      connected: true,
+      clientName: 'User',
+      accounts: sorted,
+      selectedAccountIds: ['acc_black_uah', 'acc_usd_1'],
+      autoSync: true,
+      syncDays: 7,
+      liveSinceSec: originalLiveSince,
+      rememberToken: true,
+      token: 'uX9kL2mN8pQ4rS7tV1wY5zA3bC6dE9fG2hJ4kM8n',
+      lastApiCallAt: 1_765_050_000_000,
+      cardLastSynced: { acc_black_uah: 1_765_050_000_000 },
+    };
+
+    syncNativeMonobankBackground(cfg, 'ru', ['mono_abc123', 'manual_999', 'mono_def456']);
+    assert.equal(posted.length, 1);
+    const payload = JSON.parse(posted[0]);
+    assert.equal(payload.action, 'configure');
+    assert.equal(payload.enabled, true, 'Background sync must stay active even when notifications toggle is off');
+    assert.equal(payload.notificationsEnabled, false);
+    assert.equal(
+      payload.liveSinceSec,
+      originalLiveSince,
+      'Must preserve original liveSinceSec instead of overwriting with cardLastSynced'
+    );
+    assert.deepEqual(payload.accountCurrencies, { acc_black_uah: 980, acc_usd_1: 840 });
+    assert.deepEqual(payload.knownIds, ['abc123', 'def456']);
+  } finally {
+    (globalThis as unknown as { window?: unknown }).window = origWindow;
+    (globalThis as unknown as { localStorage?: unknown }).localStorage = origLocalStorage;
   }
 });
 
