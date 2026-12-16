@@ -8,10 +8,22 @@ import {
   describeRegionalFeatures,
   detectInitialLocalization,
   getCountryDisplayName,
+  getDefaultCurrencyForCountry,
   getSettingsRegionChangeHint,
   isMonobankVisibleForRegion,
   isRubVisibleForRegion,
 } from './localization';
+
+test('getDefaultCurrencyForCountry maps every region directly to its default currency', () => {
+  assert.equal(getDefaultCurrencyForCountry('UA'), 'UAH');
+  assert.equal(getDefaultCurrencyForCountry('RU'), 'RUB');
+  assert.equal(getDefaultCurrencyForCountry('EU'), 'EUR');
+  assert.equal(getDefaultCurrencyForCountry('PL'), 'EUR');
+  assert.equal(getDefaultCurrencyForCountry('DE'), 'EUR');
+  assert.equal(getDefaultCurrencyForCountry('US'), 'USD');
+  assert.equal(getDefaultCurrencyForCountry('GB'), 'USD');
+  assert.equal(getDefaultCurrencyForCountry('OTHER'), 'USD');
+});
 
 test('every country preset keeps all languages unlocked and exposes strictly its own logical currencies', () => {
   for (const preset of COUNTRY_PRESETS) {

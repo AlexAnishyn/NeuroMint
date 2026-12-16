@@ -210,6 +210,10 @@ export function getSettingsRegionChangeHint(
   };
 }
 
+export function getDefaultCurrencyForCountry(countryId: string): CurrencyCode {
+  return countryById(countryId).defCurr;
+}
+
 export function getAllCountryPresets(): CountryPreset[] {
   return COUNTRY_PRESETS;
 }

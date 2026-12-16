@@ -56,7 +56,7 @@ import type {
 } from './types';
 import { pad2 } from './utils/analyticsMath';
 import { availableCurrenciesForCountry, convertCurrency, formatMoney, toUAH, txAmountUAH } from './utils/currency';
-import { detectBrowserLocalization } from './utils/localization';
+import { detectBrowserLocalization, getDefaultCurrencyForCountry } from './utils/localization';
 import {
   computeAvailableForGoalUAH,
   computePlanBalanceSummary,
@@ -3618,12 +3618,9 @@ export default function App() {
         uiStyle={uiStyle}
         onChangeCountry={(cId) => {
           setCountryId(cId);
-          const allowed = availableCurrenciesForCountry(cId);
-          if (!allowed.includes(defaultCurrency)) {
-            const nextCurr = allowed[0] || 'USD';
-            setDefaultCurrency(nextCurr);
-            setDisplayCurrency(nextCurr);
-          }
+          const nextCurr = getDefaultCurrencyForCountry(cId);
+          setDefaultCurrency(nextCurr);
+          setDisplayCurrency(nextCurr);
         }}
         onChangeLang={setLang}
         onChangeDefaultCurrency={(curr) => {

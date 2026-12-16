@@ -311,7 +311,7 @@ export function SplashLoader({
                 data-testid="onboarding-region-drawer"
                 className="mt-2"
               >
-                <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5">
+                <div className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto pr-0.5">
                   {COUNTRY_PRESETS.map((preset) => {
                     const isSelected = preset.id === countryId;
                     const label = getCountryDisplayName(preset, lang);
@@ -331,7 +331,7 @@ export function SplashLoader({
                         </span>
                         <span className="text-[9.5px] font-semibold opacity-75 block truncate">
                           {preset.id === 'OTHER'
-                            ? pickLang(lang, 'Any currency', 'Любая валюта', 'Будь-яка валюта')
+                            ? '$ USD · € EUR'
                             : `${CURR_META[preset.defCurr].flag} ${preset.defCurr}${hasMono ? ' · Monobank' : ''}`}
                         </span>
                       </button>

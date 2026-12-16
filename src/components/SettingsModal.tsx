@@ -55,7 +55,6 @@ import {
   ALL_LANGUAGES,
   describeRegionalFeatures,
   getCountryDisplayName,
-  getSettingsRegionChangeHint,
   isMonobankVisibleForRegion,
 } from '../utils/localization';
 
@@ -323,7 +322,6 @@ export const SettingsModal = React.memo(function SettingsModal({
 
   if (!open) return null;
 
-  const regionHint = getSettingsRegionChangeHint(countryId, defaultCurrency);
   const showMonobankSection = isMonobankVisibleForRegion(countryId);
 
   const styles: Array<{ id: UiStyle; label: string }> = [
@@ -491,27 +489,10 @@ export const SettingsModal = React.memo(function SettingsModal({
           </select>
           {(() => {
             const regionalNote = describeRegionalFeatures(countryId, lang);
-            if (!regionalNote && !regionHint.suggestedCurrency) return null;
+            if (!regionalNote) return null;
             return (
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold text-muted leading-tight" data-testid="settings-region-features-note">
-                  {regionalNote}
-                </span>
-                {regionHint.suggestedCurrency && (
-                  <button
-                    type="button"
-                    data-testid="settings-apply-region-curr-btn"
-                    onClick={() => onChangeDefaultCurrency(regionHint.suggestedCurrency!)}
-                    className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-indigo-600 dark:text-indigo-300 bg-indigo-500/12 hover:bg-indigo-500/20 border border-indigo-500/25 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    {pickLang(
-                      lang,
-                      `Use ${CURR_META[regionHint.suggestedCurrency].flag} ${regionHint.suggestedCurrency}`,
-                      `Выбрать ${CURR_META[regionHint.suggestedCurrency].flag} ${regionHint.suggestedCurrency}`,
-                      `Обрати ${CURR_META[regionHint.suggestedCurrency].flag} ${regionHint.suggestedCurrency}`
-                    )}
-                  </button>
-                )}
+              <div className="text-[11px] font-bold text-muted leading-tight" data-testid="settings-region-features-note">
+                {regionalNote}
               </div>
             );
           })()}
