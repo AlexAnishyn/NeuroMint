@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  TOTAL_SERIES_ID,
+  buildTotalSeries,
+  computeActiveChartMax,
   computeChartScrollTarget,
+  computeFullscreenScrollZoom,
   computeVisiblePeriodMax,
   reorderSeriesWithFocus,
+  toggleExcludedSeriesId,
 } from './chartFocus';
 
 test('computeVisiblePeriodMax uses strictly the maximum value of the active visible period', () => {
@@ -74,4 +79,114 @@ test('computeChartScrollTarget leaves viewport alone when active point is visibl
     contentWidth: 760,
   });
   assert.equal(scrollLeft, 0);
+});
+
+test('buildTotalSeries sums non-excluded sub-series and dynamically updates when a large item is excluded', () => {
+  const sub = [
+    { id: 'rent', values: [15000, 15000, 16000] },
+    { id: 'light', values: [800, 950, 900] },
+    { id: 'water', values: [400, 450, 500] },
+  ];
+
+  // Single series needs no Total line
+  assert.equal(buildTotalSeries([sub[0]], 'Всего'), null);
+
+  // Full total across all 3 utilities
+  const totalAll = buildTotalSeries(sub, 'Всего');
+  assert.ok(totalAll);
+  assert.equal(totalAll.id, TOTAL_SERIES_ID);
+  assert.equal(totalAll.isTotal, true);
+  assert.deepEqual(totalAll.values, [16200, 16400, 17400]);
+  assert.equal(totalAll.total, 50000);
+
+  // Excluding huge rent recalculates Total from light + water only
+  const totalWithoutRent = buildTotalSeries(sub, 'Всего', ['rent']);
+  assert.ok(totalWithoutRent);
+  assert.deepEqual(totalWithoutRent.values, [1200, 1400, 1400]);
+  assert.equal(totalWithoutRent.total, 4000);
+});
+
+test('toggleExcludedSeriesId and computeActiveChartMax rescale Y-axis cleanly when huge outlier is excluded', () => {
+  const sub = [
+    { id: 'rent', values: [15000, 16000] },
+    { id: 'light', values: [800, 950] },
+    { id: 'water', values: [400, 500] },
+  ];
+  const total = buildTotalSeries(sub, 'Всего')!;
+  const all = [total, ...sub];
+
+  // Unexcluded max is Total peak (17450)
+  assert.equal(computeActiveChartMax(all, null, []), 17450);
+
+  // Exclude rent + update Total -> Y-axis drops from 17450 to 1450 so light & water fill the chart!
+  const ex1 = toggleExcludedSeriesId([], 'rent');
+  assert.deepEqual(ex1, ['rent']);
+  const updatedAll = [buildTotalSeries(sub, 'Всего', ex1)!, ...sub];
+  assert.equal(computeActiveChartMax(updatedAll, null, ex1), 1450);
+
+  // Also excluding Total scales strictly to the largest remaining individual line (950)
+  const ex2 = toggleExcludedSeriesId(ex1, TOTAL_SERIES_ID);
+  assert.equal(computeActiveChartMax(updatedAll, null, ex2), 950);
+
+  // Toggle rent back on restores it cleanly
+  const ex3 = toggleExcludedSeriesId(ex2, 'rent');
+  assert.deepEqual(ex3, [TOTAL_SERIES_ID]);
+});
+
+test('computeFullscreenScrollZoom anchors pinch midpoint and clamps zoom & scroll offsets', () => {
+  const zoomed = computeFullscreenScrollZoom({
+    startZoom: 1,
+    targetZoom: 2,
+    startScrollLeft: 0,
+    startScrollTop: 0,
+    startMidX: 200,
+    startMidY: 150,
+    currentMidX: 200,
+    currentMidY: 150,
+    baseContentWidth: 600,
+    baseContentHeight: 300,
+    viewportWidth: 400,
+    viewportHeight: 300,
+  });
+
+  assert.equal(zoomed.zoom, 2);
+  // Point (200, 150) at 1x maps to (400, 300) at 2x -> scrollLeft = 400 - 200 = 200, scrollTop = 300 - 150 = 150
+  assert.equal(zoomed.scrollLeft, 200);
+  assert.equal(zoomed.scrollTop, 150);
+
+  // Clamping above maxZoom (4.5) and below minZoom (1)
+  const clampedMax = computeFullscreenScrollZoom({
+    startZoom: 2,
+    targetZoom: 10,
+    startScrollLeft: 200,
+    startScrollTop: 150,
+    startMidX: 200,
+    startMidY: 150,
+    currentMidX: 200,
+    currentMidY: 150,
+    baseContentWidth: 600,
+    baseContentHeight: 300,
+    viewportWidth: 400,
+    viewportHeight: 300,
+  });
+  assert.equal(clampedMax.zoom, 4.5);
+  assert.ok(clampedMax.scrollLeft <= Math.round(600 * 4.5) - 400);
+  assert.ok(clampedMax.scrollTop <= Math.round(300 * 4.5) - 300);
+
+  const clampedMin = computeFullscreenScrollZoom({
+    startZoom: 2,
+    targetZoom: 0.4,
+    startScrollLeft: 120,
+    startScrollTop: 150,
+    startMidX: 200,
+    startMidY: 150,
+    currentMidX: 200,
+    currentMidY: 150,
+    baseContentWidth: 600,
+    baseContentHeight: 300,
+    viewportWidth: 400,
+    viewportHeight: 300,
+  });
+  assert.equal(clampedMin.zoom, 1);
+  assert.equal(clampedMin.scrollTop, 0);
 });

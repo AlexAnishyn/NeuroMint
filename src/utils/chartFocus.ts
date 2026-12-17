@@ -94,3 +94,157 @@ export function computeChartScrollTarget({
   const rawTarget = Math.round(spanCenter - viewportWidth / 2);
   return Math.max(0, Math.min(maxScroll, rawTarget));
 }
+
+export const TOTAL_SERIES_ID = '__total__';
+export const TOTAL_SERIES_COLOR = '#0ea5e9';
+export const FULLSCREEN_MIN_ZOOM = 1;
+export const FULLSCREEN_MAX_ZOOM = 4.5;
+
+export interface SeriesLike {
+  id: string;
+  name: string;
+  color: string;
+  values: number[];
+  isTotal?: boolean;
+}
+
+export interface TotalSeriesItem extends SeriesLike {
+  total: number;
+  isTotal: true;
+}
+
+/**
+ * Builds a synthetic "Total" ("Всего") series summing all non-excluded sub-series
+ * at every bucket. Only created when there are at least 2 sub-series to aggregate.
+ */
+export function buildTotalSeries(
+  subSeries: ReadonlyArray<{ id: string; values: number[] }>,
+  label: string,
+  excludedIds: readonly string[] = []
+): TotalSeriesItem | null {
+  if (subSeries.length <= 1) return null;
+  const bucketCount = subSeries[0]?.values.length ?? 0;
+  const excludedSet = new Set(excludedIds);
+  const values = new Array<number>(bucketCount).fill(0);
+
+  for (const s of subSeries) {
+    if (s.id === TOTAL_SERIES_ID || excludedSet.has(s.id)) continue;
+    for (let i = 0; i < bucketCount; i += 1) {
+      const v = s.values[i] ?? 0;
+      if (Number.isFinite(v) && v > 0) {
+        values[i] += v;
+      }
+    }
+  }
+
+  const total = values.reduce((acc, v) => acc + v, 0);
+  return {
+    id: TOTAL_SERIES_ID,
+    name: label,
+    color: TOTAL_SERIES_COLOR,
+    values,
+    total,
+    isTotal: true,
+  };
+}
+
+/**
+ * Ephemerally toggles an indicator's excluded state without mutating the input array.
+ */
+export function toggleExcludedSeriesId(
+  excludedIds: readonly string[],
+  id: string
+): string[] {
+  if (excludedIds.includes(id)) {
+    return excludedIds.filter((item) => item !== id);
+  }
+  return [...excludedIds, id];
+}
+
+/**
+ * Computes the strict Y-axis maximum from currently visible (non-excluded) series.
+ * If `focusedId` is active and not excluded, scales tightly to that focused series.
+ */
+export function computeActiveChartMax(
+  series: ReadonlyArray<{ id: string; values: number[] }>,
+  focusedId: string | null,
+  excludedIds: readonly string[] = []
+): number {
+  const excludedSet = new Set(excludedIds);
+  const visible = series.filter((s) => !excludedSet.has(s.id));
+  if (visible.length === 0) return 1;
+
+  if (focusedId && !excludedSet.has(focusedId)) {
+    const focused = visible.find((s) => s.id === focusedId);
+    if (focused) {
+      return computeVisiblePeriodMax(focused.values);
+    }
+  }
+
+  return computeVisiblePeriodMax(visible.flatMap((s) => s.values));
+}
+
+export interface FullscreenScrollZoomInput {
+  startZoom: number;
+  targetZoom: number;
+  startScrollLeft: number;
+  startScrollTop: number;
+  startMidX: number; // relative to scroll viewport left
+  startMidY: number; // relative to scroll viewport top
+  currentMidX: number;
+  currentMidY: number;
+  baseContentWidth: number;
+  baseContentHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  minZoom?: number;
+  maxZoom?: number;
+}
+
+export interface FullscreenScrollZoomResult {
+  zoom: number;
+  scrollLeft: number;
+  scrollTop: number;
+}
+
+/**
+ * Anchors the chart content point under the two-finger pinch midpoint while scaling
+ * a scrollable fullscreen SVG plot, returning clamped zoom + scroll offsets.
+ */
+export function computeFullscreenScrollZoom(
+  input: FullscreenScrollZoomInput
+): FullscreenScrollZoomResult {
+  const minZoom = input.minZoom ?? FULLSCREEN_MIN_ZOOM;
+  const maxZoom = input.maxZoom ?? FULLSCREEN_MAX_ZOOM;
+  const safeStartZoom = Math.max(minZoom, Number.isFinite(input.startZoom) ? input.startZoom : minZoom);
+  const rawNextZoom = Number.isFinite(input.targetZoom) ? input.targetZoom : safeStartZoom;
+  const clampedZoom = Math.max(minZoom, Math.min(maxZoom, rawNextZoom));
+  const zoom = Number(clampedZoom.toFixed(3));
+
+  const nextContentWidth = Math.round(input.baseContentWidth * zoom);
+  const nextContentHeight = Math.round(input.baseContentHeight * zoom);
+  const maxScrollLeft = Math.max(0, nextContentWidth - input.viewportWidth);
+  const maxScrollTop = Math.max(0, nextContentHeight - input.viewportHeight);
+
+  if (zoom <= minZoom + 0.005) {
+    return {
+      zoom: minZoom,
+      scrollLeft: Math.max(0, Math.min(maxScrollLeft, Math.round(input.startScrollLeft))),
+      scrollTop: 0,
+    };
+  }
+
+  const ratio = zoom / safeStartZoom;
+  const anchorContentX = input.startScrollLeft + input.startMidX;
+  const anchorContentY = input.startScrollTop + input.startMidY;
+
+  const rawScrollLeft = anchorContentX * ratio - input.currentMidX;
+  const rawScrollTop = anchorContentY * ratio - input.currentMidY;
+
+  return {
+    zoom,
+    scrollLeft: Math.max(0, Math.min(maxScrollLeft, Math.round(rawScrollLeft))),
+    scrollTop: Math.max(0, Math.min(maxScrollTop, Math.round(rawScrollTop))),
+  };
+}
+

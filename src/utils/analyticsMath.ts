@@ -45,7 +45,7 @@ export function txSubInfo(tx: Transaction, lang: LangCode): { id: string; name: 
         return { id: rules[i].id, name: pickLang(lang, rules[i].en, rules[i].ru, rules[i].uk) };
       }
     }
-    const cleanSvc = explicitSvc.slice(0, 42);
+    const cleanSvc = explicitSvc.slice(0, 120);
     return { id: 'svc:' + cleanSvc.toLowerCase(), name: cleanSvc };
   }
   for (let i = 0; i < rules.length; i++) {
@@ -58,7 +58,7 @@ export function txSubInfo(tx: Transaction, lang: LangCode): { id: string; name: 
     .replace(/грн|uah|usd|eur|rub|₴|₽|\$|€/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  const name = (cleaned || pickLang(lang, 'No note', 'Без комментария', 'Без коментаря')).slice(0, 42);
+  const name = (cleaned || pickLang(lang, 'No note', 'Без комментария', 'Без коментаря')).slice(0, 120);
   return { id: 't:' + name.toLowerCase(), name };
 }
 

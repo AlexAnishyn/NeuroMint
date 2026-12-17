@@ -127,6 +127,8 @@ export interface FullscreenChartPayload {
     name: string;
     color: string;
     values: number[]; // in UAH
+    isTotal?: boolean;
   }>;
   focusedId: string | null;
+  initialExcludedIds?: string[];
 }

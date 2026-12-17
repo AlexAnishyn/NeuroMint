@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, Hash, Maximize2 } from 'lucide-react';
+import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, Eye, EyeOff, Hash, Maximize2, RotateCcw } from 'lucide-react';
 import {
   extractCategoryEmojiAndText,
   I18N,
@@ -28,9 +28,13 @@ import {
   MAX_VISIBLE_DRILL_SERIES,
 } from '../utils/analyticsMath';
 import {
+  TOTAL_SERIES_ID,
+  buildTotalSeries,
+  computeActiveChartMax,
   computeChartScrollTarget,
   computeVisiblePeriodMax,
   reorderSeriesWithFocus,
+  toggleExcludedSeriesId,
 } from '../utils/chartFocus';
 import { formatCompactChartNumber, formatMoney, fromUAH, txAmountUAH } from '../utils/currency';
 import { getCategoryColor, type CategoryCustomizationState, type CustomCategoryDef } from '../utils/customCategories';
@@ -74,104 +78,83 @@ export interface AnalyticsTabProps {
 
 interface DrillVisualTheme {
   stageClass: string;
-  orbA: string;
-  orbB: string;
   gridColor: string;
   gridOpacity: number;
-  haloOpacity: number;
   areaTopOpacity: number;
   areaMidOpacity: number;
   strokeWidth: number;
   dotCore: string;
 }
 
-function getDrillVisualTheme(style: UiStyle, isIncome: boolean): DrillVisualTheme {
+function getDrillVisualTheme(style: UiStyle): DrillVisualTheme {
   if (style === 'gothic') {
     return {
       stageClass:
-        'bg-gradient-to-br from-[#1f0a19] via-[#170914] to-[#26111c] border border-amber-400/35 shadow-[inset_0_1px_0_rgba(250,204,21,0.18)]',
-      orbA: '#d4af37',
-      orbB: isIncome ? '#10b981' : '#e11d48',
+        'bg-[#190a15] border border-amber-400/35 shadow-[inset_0_1px_0_rgba(250,204,21,0.14)]',
       gridColor: '#d4af37',
-      gridOpacity: 0.22,
-      haloOpacity: 0.34,
-      areaTopOpacity: 0.44,
-      areaMidOpacity: 0.16,
-      strokeWidth: 3.1,
+      gridOpacity: 0.2,
+      areaTopOpacity: 0.24,
+      areaMidOpacity: 0.07,
+      strokeWidth: 2.8,
       dotCore: '#170914',
     };
   }
   if (style === 'glass') {
     return {
       stageClass:
-        'bg-gradient-to-br from-indigo-500/16 via-cyan-400/12 to-fuchsia-500/16 border border-indigo-400/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]',
-      orbA: '#38bdf8',
-      orbB: isIncome ? '#34d399' : '#c084fc',
+        'bg-slate-900/[0.04] dark:bg-slate-950/60 border border-indigo-400/30',
       gridColor: '#6366f1',
-      gridOpacity: 0.18,
-      haloOpacity: 0.32,
-      areaTopOpacity: 0.42,
-      areaMidOpacity: 0.14,
-      strokeWidth: 3.2,
+      gridOpacity: 0.16,
+      areaTopOpacity: 0.22,
+      areaMidOpacity: 0.06,
+      strokeWidth: 2.8,
       dotCore: '#ffffff',
     };
   }
   if (style === 'organic') {
     return {
       stageClass:
-        'bg-gradient-to-br from-emerald-500/12 via-amber-400/10 to-teal-500/10 border border-emerald-700/25 dark:border-emerald-400/25',
-      orbA: '#22c55e',
-      orbB: '#d97706',
+        'bg-emerald-950/[0.03] dark:bg-emerald-950/35 border border-emerald-700/25 dark:border-emerald-400/25',
       gridColor: '#2e6f40',
-      gridOpacity: 0.18,
-      haloOpacity: 0.26,
-      areaTopOpacity: 0.38,
-      areaMidOpacity: 0.12,
-      strokeWidth: 3.1,
+      gridOpacity: 0.17,
+      areaTopOpacity: 0.22,
+      areaMidOpacity: 0.06,
+      strokeWidth: 2.8,
       dotCore: '#fcfaf4',
     };
   }
   if (style === 'neomorph') {
     return {
       stageClass:
-        'bg-gradient-to-br from-indigo-500/10 via-sky-400/8 to-rose-400/10 border border-indigo-400/30 shadow-[inset_3px_3px_8px_rgba(15,23,42,0.10),inset_-3px_-3px_8px_rgba(255,255,255,0.45)] dark:shadow-[inset_3px_3px_8px_rgba(0,0,0,0.45)]',
-      orbA: '#6366f1',
-      orbB: isIncome ? '#10b981' : '#f43f5e',
+        'bg-slate-900/[0.03] dark:bg-slate-950/45 border border-indigo-400/25',
       gridColor: '#6366f1',
-      gridOpacity: 0.16,
-      haloOpacity: 0.28,
-      areaTopOpacity: 0.38,
-      areaMidOpacity: 0.12,
-      strokeWidth: 3.2,
+      gridOpacity: 0.15,
+      areaTopOpacity: 0.22,
+      areaMidOpacity: 0.06,
+      strokeWidth: 2.8,
       dotCore: '#ffffff',
     };
   }
   if (style === 'minimal') {
     return {
       stageClass:
-        'bg-gradient-to-br from-blue-500/8 via-slate-500/5 to-cyan-500/8 border border-blue-500/25',
-      orbA: '#2563eb',
-      orbB: isIncome ? '#0d9488' : '#6366f1',
+        'bg-slate-900/[0.025] dark:bg-slate-950/45 border border-blue-500/20',
       gridColor: '#2563eb',
-      gridOpacity: 0.16,
-      haloOpacity: 0.22,
-      areaTopOpacity: 0.32,
-      areaMidOpacity: 0.1,
-      strokeWidth: 2.9,
+      gridOpacity: 0.15,
+      areaTopOpacity: 0.2,
+      areaMidOpacity: 0.05,
+      strokeWidth: 2.6,
       dotCore: '#ffffff',
     };
   }
   return {
     stageClass:
-      'bg-gradient-to-br from-indigo-500/12 via-sky-500/8 to-emerald-500/10 border border-indigo-500/25 dark:border-indigo-400/25',
-    orbA: '#6366f1',
-    orbB: isIncome ? '#10b981' : '#ec4899',
+      'bg-slate-900/[0.035] dark:bg-slate-950/50 border border-indigo-500/20 dark:border-indigo-400/25',
     gridColor: '#6366f1',
     gridOpacity: 0.16,
-    haloOpacity: 0.28,
-    areaTopOpacity: 0.4,
-    areaMidOpacity: 0.13,
-    strokeWidth: 3.1,
+    areaTopOpacity: 0.22,
+    areaMidOpacity: 0.06,
+    strokeWidth: 2.8,
     dotCore: '#ffffff',
   };
 }
@@ -211,6 +194,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   const [drillPayerFilter, setDrillPayerFilter] = useState<UtilityPayerFilter>('all');
   const pendingPayerFilterRef = useRef<UtilityPayerFilter | null>(null);
   const [moreDropdownOpen, setMoreDropdownOpen] = useState(false);
+  const [excludedIds, setExcludedIds] = useState<string[]>([]);
   const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 1, ease: 1 });
 
   // Measure actual scroll container widths so charts fill 100% of available card width with zero letterboxing
@@ -320,7 +304,9 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     }
   }, [isAllTime, grouping, typePeriodTx.length]);
 
-  // Reset drill-specific sub-controls whenever drill target changes
+  const isDrillOpen = Boolean(drill);
+
+  // Reset drill-specific sub-controls whenever drill target changes or closes
   useEffect(() => {
     setMoreDropdownOpen(false);
     savedDrillScrollRef.current = null;
@@ -331,7 +317,12 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     } else {
       setDrillPayerFilter('all');
     }
-  }, [drill?.category, drill?.type, periodLabel]);
+  }, [drill?.category, drill?.type, isDrillOpen, periodLabel]);
+
+  // Ephemeral indicator exclusions always reset when exiting drilldown or changing slice/period
+  useEffect(() => {
+    setExcludedIds([]);
+  }, [drill?.category, drill?.type, isDrillOpen, periodLabel, drillPayerFilter]);
 
   const totalTypeUAH = useMemo(
     () => typePeriodTx.reduce((acc, tx) => acc + txAmountUAH(tx, rates), 0),
@@ -492,7 +483,12 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       if (prevFocus === null) {
         savedDrillScrollRef.current = scroller.scrollLeft;
       }
-      const targetSeries = drillData.series.find((s) => s.id === focusId);
+      const totalLabel = pickLang(lang, 'Total', 'Всего', 'Разом');
+      const totalSeriesForScroll = buildTotalSeries(drillData.allSeries, totalLabel, excludedIds);
+      const targetSeries =
+        focusId === TOTAL_SERIES_ID
+          ? totalSeriesForScroll
+          : drillData.series.find((s) => s.id === focusId);
       if (!targetSeries) return;
       const mCount = drillData.monthLabels.length;
       const minColW = 58;
@@ -518,7 +514,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       savedDrillScrollRef.current = null;
       scroller.scrollTo({ left: restoreLeft, behavior: 'smooth' });
     }
-  }, [drill?.focus, drillData, drillContainerW]);
+  }, [drill?.focus, drillData, drillContainerW, excludedIds, lang]);
 
   // Render Drilldown View (Stage 6 + 8 + 9)
   if (drill && drillData) {
@@ -530,15 +526,32 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       drill.category === null ? '💰' : extractCategoryEmojiAndText(drill.category, lang).emoji;
 
     const months = drillData.monthLabels;
-    const series = drillData.series;
-    const focusedSeries =
-      drill.focus && series.some((s) => s.id === drill.focus)
-        ? series.filter((s) => s.id === drill.focus)
-        : series;
-    const maxVal = computeVisiblePeriodMax(focusedSeries.flatMap((s) => s.values));
+    const subSeries = drillData.series;
+    const allSubSeries = drillData.allSeries || subSeries;
+    const totalLabel = pickLang(lang, 'Total', 'Всего', 'Разом');
+    const totalSeries = buildTotalSeries(allSubSeries, totalLabel, excludedIds);
+
+    type DrillDisplaySeries = {
+      id: string;
+      name: string;
+      color: string;
+      values: number[];
+      total: number;
+      isTotal?: boolean;
+    };
+
+    const chartSeries: DrillDisplaySeries[] = totalSeries
+      ? [totalSeries, ...subSeries]
+      : subSeries;
+    const excludedSet = new Set(excludedIds);
+    const visibleChartSeries = chartSeries.filter((s) => !excludedSet.has(s.id));
+    const activeFocusId =
+      drill.focus && !excludedSet.has(drill.focus) ? drill.focus : null;
+
+    const maxVal = computeActiveChartMax(chartSeries, activeFocusId, excludedIds);
 
     const minColW = 58;
-    const padL = 42;
+    const padL = 44;
     const padR = 32;
     const svgW = Math.max(drillContainerW, months.length * minColW + padL + padR);
     const svgH = 216;
@@ -554,17 +567,34 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
 
     // Draw focused line LAST so it is never occluded behind dimmed lines
     const orderedSvgSeries =
-      drill.focus && series.some((s) => s.id === drill.focus)
-        ? [...series.filter((s) => s.id !== drill.focus), ...series.filter((s) => s.id === drill.focus)]
-        : series;
+      activeFocusId && visibleChartSeries.some((s) => s.id === activeFocusId)
+        ? [
+            ...visibleChartSeries.filter((s) => s.id !== activeFocusId),
+            ...visibleChartSeries.filter((s) => s.id === activeFocusId),
+          ]
+        : visibleChartSeries;
+
+    const handleToggleExclude = (id: string) => {
+      setExcludedIds((prev) => toggleExcludedSeriesId(prev, id));
+      if (drill.focus === id) {
+        setDrill((prev) => (prev ? { ...prev, focus: null } : null));
+      }
+    };
 
     const openDrillFullscreen = () => {
-      const fsSeries = drillData.allSeries.slice(0, 12);
+      const fsSubSeries = allSubSeries.slice(0, 12);
       const focusedExtra =
-        drill.focus && !fsSeries.some((s) => s.id === drill.focus)
-          ? drillData.allSeries.find((s) => s.id === drill.focus)
+        activeFocusId &&
+        activeFocusId !== TOTAL_SERIES_ID &&
+        !fsSubSeries.some((s) => s.id === activeFocusId)
+          ? allSubSeries.find((s) => s.id === activeFocusId)
           : null;
-      const finalFsSeries = focusedExtra ? [...fsSeries, focusedExtra] : fsSeries;
+      const finalSubSeries = focusedExtra ? [...fsSubSeries, focusedExtra] : fsSubSeries;
+      const fsTotal = buildTotalSeries(finalSubSeries, totalLabel, excludedIds);
+      const finalFsSeries: DrillDisplaySeries[] = fsTotal
+        ? [fsTotal, ...finalSubSeries]
+        : finalSubSeries;
+
       onOpenFullscreen({
         title: `${drillEmoji} ${drillTitle}`,
         subtitle: periodLabel,
@@ -575,8 +605,10 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
           name: s.name,
           color: s.color,
           values: s.values,
+          isTotal: s.isTotal,
         })),
-        focusedId: drill.focus,
+        focusedId: activeFocusId,
+        initialExcludedIds: excludedIds,
       });
     };
 
@@ -727,15 +759,17 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
             </div>
           )}
 
-          {/* Upgraded Colorful Style-Adaptive Multi-Line SVG Chart (tap to open Fullscreen!) */}
+          {/* Crisp Multi-Line SVG Chart (tap to open Fullscreen!) */}
           {(() => {
-            const dTheme = getDrillVisualTheme(uiStyle, drill.type === 'income');
+            const dTheme = getDrillVisualTheme(uiStyle);
+            const showAreaFill = visibleChartSeries.length === 1 || Boolean(activeFocusId);
             return (
               <div
                 role="button"
                 tabIndex={0}
                 data-testid="analytics-drill-chart"
                 data-drill-style={uiStyle}
+                data-max-val={Math.round(maxVal)}
                 aria-label={pickLang(lang, 'Open fullscreen chart', 'Открыть график на весь экран', 'Відкрити графік на весь екран')}
                 onClick={openDrillFullscreen}
                 onKeyDown={(e) => {
@@ -751,33 +785,34 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                 </span>
 
                 <div ref={drillScrollRef} className="chart-scroll-area w-full">
-                  <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} className="block">
+                  <svg
+                    width={svgW}
+                    height={svgH}
+                    viewBox={`0 0 ${svgW} ${svgH}`}
+                    shapeRendering="geometricPrecision"
+                    className="block"
+                  >
                     <defs>
                       <clipPath id="drill-plot-clip">
                         <rect x={padL - 6} y={0} width={plotW + 12} height={baseY + 8} />
                       </clipPath>
-                      <radialGradient id="dl-ambient-a" cx="18%" cy="18%" r="60%">
-                        <stop offset="0%" stopColor={dTheme.orbA} stopOpacity="0.22" />
-                        <stop offset="100%" stopColor={dTheme.orbA} stopOpacity="0" />
-                      </radialGradient>
-                      <radialGradient id="dl-ambient-b" cx="85%" cy="82%" r="55%">
-                        <stop offset="0%" stopColor={dTheme.orbB} stopOpacity="0.2" />
-                        <stop offset="100%" stopColor={dTheme.orbB} stopOpacity="0" />
-                      </radialGradient>
-                      {series.map((s) => (
-                        <linearGradient key={s.id} id={`dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`} x1="0" y1="0" x2="0" y2="1">
+                      {chartSeries.map((s) => (
+                        <linearGradient
+                          key={s.id}
+                          id={`dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`}
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
                           <stop offset="0%" stopColor={s.color} stopOpacity={dTheme.areaTopOpacity} />
-                          <stop offset="55%" stopColor={s.color} stopOpacity={dTheme.areaMidOpacity} />
-                          <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
+                          <stop offset="58%" stopColor={s.color} stopOpacity={dTheme.areaMidOpacity} />
+                          <stop offset="100%" stopColor={s.color} stopOpacity="0" />
                         </linearGradient>
                       ))}
                     </defs>
 
-                    {/* Ambient style-adaptive color washes */}
-                    <rect x={0} y={0} width={svgW} height={svgH} fill="url(#dl-ambient-a)" rx={12} />
-                    <rect x={0} y={0} width={svgW} height={svgH} fill="url(#dl-ambient-b)" rx={12} />
-
-                    {/* Subtle vertical month columns */}
+                    {/* Crisp vertical month guide lines */}
                     {months.map((lbl, idx) => (
                       <line
                         key={`v-${lbl}-${idx}`}
@@ -802,7 +837,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                             x2={svgW - padR}
                             y2={gy}
                             stroke={dTheme.gridColor}
-                            strokeOpacity={frac === 0 ? dTheme.gridOpacity * 1.45 : dTheme.gridOpacity}
+                            strokeOpacity={frac === 0 ? dTheme.gridOpacity * 1.5 : dTheme.gridOpacity}
                             strokeWidth={frac === 0 ? 1.25 : 1}
                             strokeDasharray={frac === 0 ? undefined : '4 4'}
                           />
@@ -811,8 +846,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                             y={gy + 3}
                             textAnchor="end"
                             fill="currentColor"
-                            fillOpacity="0.65"
-                            fontSize="9"
+                            fillOpacity="0.82"
+                            fontSize="9.5"
                             fontWeight="800"
                           >
                             {frac === 0 ? '0' : formatCompactChartNumber(dispVal, displayCurrency)}
@@ -821,7 +856,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       );
                     })}
 
-                    {/* Nominative month labels (e.g. "август", NEVER "августа") */}
+                    {/* Nominative month labels */}
                     {months.map((lbl, idx) => (
                       <text
                         key={`${lbl}-${idx}`}
@@ -829,7 +864,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                         y={baseY + 20}
                         textAnchor="middle"
                         fill="currentColor"
-                        fillOpacity="0.82"
+                        fillOpacity="0.86"
                         fontSize="10"
                         fontWeight="800"
                       >
@@ -837,207 +872,275 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       </text>
                     ))}
 
-                    <g clipPath="url(#drill-plot-clip)">
-                    {orderedSvgSeries.map((s, sIdx) => {
-                      const isFocused = drill.focus === s.id;
-                      const isDimmed = Boolean(drill.focus && !isFocused);
-                      const singleBucketSpread =
-                        months.length === 1 && series.length > 1
-                          ? (sIdx - (series.length - 1) / 2) * Math.min(34, plotW / Math.max(2, series.length + 1))
-                          : 0;
-                      const pts = s.values.map((v, i) => ({
-                        x: xFor(i) + singleBucketSpread,
-                        y: yFor(v),
-                        valUAH: v,
-                      }));
-                      const pathD = buildSmoothLinePath(pts, baseY);
-                      const areaD =
-                        pts.length >= 2
-                          ? `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
-                          : '';
-                      const gradId = `dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`;
-                      const peakVal = Math.max(...s.values);
+                    {visibleChartSeries.length === 0 ? (
+                      <text
+                        x={padL + plotW / 2}
+                        y={padT + plotH / 2}
+                        textAnchor="middle"
+                        fill="currentColor"
+                        fillOpacity="0.6"
+                        fontSize="12"
+                        fontWeight="700"
+                      >
+                        {pickLang(
+                          lang,
+                          'All indicators are hidden',
+                          'Все показатели скрыты',
+                          'Усі показники приховані'
+                        )}
+                      </text>
+                    ) : (
+                      <g clipPath="url(#drill-plot-clip)">
+                        {orderedSvgSeries.map((s, sIdx) => {
+                          const isFocused = activeFocusId === s.id;
+                          const isDimmed = Boolean(activeFocusId && !isFocused);
+                          const isTotalLine = Boolean(s.isTotal);
+                          const singleBucketSpread =
+                            months.length === 1 && visibleChartSeries.length > 1
+                              ? (sIdx - (visibleChartSeries.length - 1) / 2) *
+                                Math.min(34, plotW / Math.max(2, visibleChartSeries.length + 1))
+                              : 0;
+                          const pts = s.values.map((v, i) => ({
+                            x: xFor(i) + singleBucketSpread,
+                            y: yFor(v),
+                            valUAH: v,
+                          }));
+                          const pathD = buildSmoothLinePath(pts, baseY);
+                          const areaD =
+                            pts.length >= 2
+                              ? `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
+                              : '';
+                          const gradId = `dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`;
+                          const peakVal = Math.max(...s.values);
+                          const isAnimatingStroke = !isTotalLine && anim.ease < 0.99;
 
-                      return (
-                        <g
-                          key={s.id}
-                          style={{ opacity: isDimmed ? 0.16 : 1, transition: 'opacity 0.25s ease' }}
-                        >
-                          {pts.length === 1 && pts[0].valUAH > 0 && (
-                            <>
-                              <line
-                                x1={pts[0].x}
-                                y1={baseY}
-                                x2={pts[0].x}
-                                y2={baseY - (baseY - pts[0].y) * anim.ease}
-                                stroke={s.color}
-                                strokeOpacity={dTheme.haloOpacity}
-                                strokeWidth={11}
-                                strokeLinecap="round"
-                              />
-                              <line
-                                x1={pts[0].x}
-                                y1={baseY}
-                                x2={pts[0].x}
-                                y2={baseY - (baseY - pts[0].y) * anim.ease}
-                                stroke={s.color}
-                                strokeWidth={isFocused ? 5.2 : 4}
-                                strokeLinecap="round"
-                              />
-                            </>
-                          )}
-                          {areaD && (!drill.focus || isFocused) && (
-                            <path
-                              d={areaD}
-                              fill={`url(#${gradId})`}
-                              style={{ opacity: anim.ease * (series.length === 1 || isFocused ? 0.95 : 0.48) }}
-                            />
-                          )}
-                          {/* Soft luminous underlay ribbon */}
-                          {pts.length >= 2 && (
-                            <path
-                              d={pathD}
-                              fill="none"
-                              stroke={s.color}
-                              strokeOpacity={dTheme.haloOpacity}
-                              strokeWidth={isFocused ? 9.5 : 7.2}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              pathLength={1000}
-                              strokeDasharray={1000}
-                              strokeDashoffset={1000 * (1 - anim.ease)}
-                            />
-                          )}
-                          {/* Crisp primary curve */}
-                          {pts.length >= 2 && (
-                            <path
-                              d={pathD}
-                              fill="none"
-                              stroke={s.color}
-                              strokeWidth={isFocused ? dTheme.strokeWidth + 0.7 : dTheme.strokeWidth}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              pathLength={1000}
-                              strokeDasharray={1000}
-                              strokeDashoffset={1000 * (1 - anim.ease)}
-                            />
-                          )}
-                          {pts.map((pt, pIdx) => {
-                            const dispVal = fromUAH(pt.valUAH, displayCurrency, rates);
-                            const dotOpacity =
-                              pts.length <= 1 || anim.raw >= (pIdx / pts.length) * 0.75 ? 1 : 0;
-                            const isPeak = peakVal > 0 && pt.valUAH === peakVal;
-                            const dotY =
-                              pts.length === 1 ? baseY - (baseY - pt.y) * anim.ease : pt.y;
-                            return (
-                              <g key={pIdx} style={{ opacity: dotOpacity, transition: 'opacity 0.18s ease' }}>
-                                {pt.valUAH > 0 && (
-                                  <circle
-                                    cx={pt.x}
-                                    cy={dotY}
-                                    r={isPeak ? 8.5 : 6.2}
-                                    fill={s.color}
-                                    fillOpacity={isPeak ? 0.26 : 0.14}
-                                  />
-                                )}
-                                <circle
-                                  cx={pt.x}
-                                  cy={dotY}
-                                  r={isPeak ? 4.8 : isFocused ? 4.2 : 3.5}
-                                  fill={dTheme.dotCore}
+                          return (
+                            <g
+                              key={s.id}
+                              data-series-line={s.id}
+                              style={{
+                                opacity: isDimmed ? 0.14 : isTotalLine ? anim.ease : 1,
+                                transition: 'opacity 0.22s ease',
+                              }}
+                            >
+                              {pts.length === 1 && pts[0].valUAH > 0 && (
+                                <line
+                                  x1={pts[0].x}
+                                  y1={baseY}
+                                  x2={pts[0].x}
+                                  y2={baseY - (baseY - pts[0].y) * anim.ease}
                                   stroke={s.color}
-                                  strokeWidth={2.4}
+                                  strokeWidth={isFocused ? 5 : 4}
+                                  strokeDasharray={isTotalLine ? '6 4' : undefined}
+                                  strokeLinecap="round"
                                 />
-                                {showChartNumbers && pt.valUAH > 0 && !isDimmed && (
-                                  <text
-                                    x={pt.x}
-                                    y={Math.max(12, dotY - 10)}
-                                    textAnchor="middle"
-                                    fill="currentColor"
-                                    fontSize="9.5"
-                                    fontWeight="800"
+                              )}
+                              {areaD && showAreaFill && (!activeFocusId || isFocused) && (
+                                <path
+                                  d={areaD}
+                                  fill={`url(#${gradId})`}
+                                  style={{ opacity: anim.ease * 0.9 }}
+                                />
+                              )}
+                              {/* Crisp primary curve — zero blurred halo smear */}
+                              {pts.length >= 2 && (
+                                <path
+                                  d={pathD}
+                                  fill="none"
+                                  stroke={s.color}
+                                  strokeWidth={
+                                    isFocused
+                                      ? dTheme.strokeWidth + 0.8
+                                      : isTotalLine
+                                        ? dTheme.strokeWidth + 0.2
+                                        : dTheme.strokeWidth
+                                  }
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeDasharray={
+                                    isTotalLine
+                                      ? '7 4'
+                                      : isAnimatingStroke
+                                        ? 1000
+                                        : undefined
+                                  }
+                                  pathLength={isAnimatingStroke ? 1000 : undefined}
+                                  strokeDashoffset={
+                                    isAnimatingStroke ? 1000 * (1 - anim.ease) : undefined
+                                  }
+                                />
+                              )}
+                              {pts.map((pt, pIdx) => {
+                                const dispVal = fromUAH(pt.valUAH, displayCurrency, rates);
+                                const dotOpacity =
+                                  pts.length <= 1 || anim.raw >= (pIdx / pts.length) * 0.75 ? 1 : 0;
+                                const isPeak = peakVal > 0 && pt.valUAH === peakVal;
+                                const dotY =
+                                  pts.length === 1 ? baseY - (baseY - pt.y) * anim.ease : pt.y;
+                                return (
+                                  <g
+                                    key={pIdx}
+                                    style={{ opacity: dotOpacity, transition: 'opacity 0.18s ease' }}
                                   >
-                                    {formatCompactChartNumber(dispVal, displayCurrency)}
-                                  </text>
-                                )}
-                              </g>
-                            );
-                          })}
-                        </g>
-                      );
-                    })}
-                    </g>
+                                    <circle
+                                      cx={pt.x}
+                                      cy={dotY}
+                                      r={isFocused ? 4.6 : isPeak ? 4.1 : 3.4}
+                                      fill={dTheme.dotCore}
+                                      stroke={s.color}
+                                      strokeWidth={2.3}
+                                    />
+                                    {showChartNumbers && pt.valUAH > 0 && !isDimmed && (
+                                      <text
+                                        x={pt.x}
+                                        y={Math.max(12, dotY - 9)}
+                                        textAnchor="middle"
+                                        fill="currentColor"
+                                        fontSize="9.5"
+                                        fontWeight="800"
+                                      >
+                                        {formatCompactChartNumber(dispVal, displayCurrency)}
+                                      </text>
+                                    )}
+                                  </g>
+                                );
+                              })}
+                            </g>
+                          );
+                        })}
+                      </g>
+                    )}
                   </svg>
                 </div>
               </div>
             );
           })()}
 
-          {/* Interactive Legend Chips (Focused chip temporarily promoted to visible front, restored on deselect) */}
+          {/* Interactive Legend Chips: Total ("Всего") + wrapping labels (no truncation!) + ephemeral hide toggles */}
           {(() => {
-            const allList = drillData.allSeries || series;
-            const topChips = reorderSeriesWithFocus(
-              allList.slice(0, MAX_VISIBLE_DRILL_SERIES),
-              drill.focus
-            );
-            const overflowItems = allList.slice(MAX_VISIBLE_DRILL_SERIES);
-            const focusedOverflow = overflowItems.find((item) => item.id === drill.focus) || null;
+            const topSubChips = allSubSeries.slice(0, MAX_VISIBLE_DRILL_SERIES);
+            const baseTopList: DrillDisplaySeries[] = totalSeries
+              ? [totalSeries, ...topSubChips]
+              : topSubChips;
+            const topChips = reorderSeriesWithFocus(baseTopList, activeFocusId);
+            const overflowItems = allSubSeries.slice(MAX_VISIBLE_DRILL_SERIES);
+            const focusedOverflow =
+              overflowItems.find((item) => item.id === activeFocusId) || null;
+
+            const renderLegendChip = (s: DrillDisplaySeries, isOverflowFocused = false) => {
+              const isExcluded = excludedSet.has(s.id);
+              const active = !isExcluded && activeFocusId === s.id;
+              const dimmed = Boolean(activeFocusId && !active && !isExcluded);
+              const isTotalItem = Boolean(s.isTotal);
+
+              return (
+                <div
+                  key={s.id}
+                  data-testid={isOverflowFocused ? 'drill-focused-overflow-chip' : `drill-chip-${s.id}`}
+                  data-series-id={s.id}
+                  data-excluded={isExcluded ? 'true' : 'false'}
+                  className={`inline-flex items-stretch max-w-full rounded-2xl text-xs font-extrabold border transition-all ${
+                    isExcluded
+                      ? 'app-subsurface opacity-55 border-dashed border-slate-400/50 dark:border-slate-500/50'
+                      : active
+                        ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                        : dimmed
+                          ? 'app-subsurface opacity-50'
+                          : isTotalItem
+                            ? 'app-subsurface border-sky-500/45 hover:opacity-95'
+                            : 'app-subsurface hover:opacity-90'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isExcluded) {
+                        handleToggleExclude(s.id);
+                        return;
+                      }
+                      setDrill((prev) =>
+                        prev ? { ...prev, focus: prev.focus === s.id ? null : s.id } : null
+                      );
+                    }}
+                    className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 min-w-0 text-left cursor-pointer"
+                  >
+                    {isTotalItem ? (
+                      <span
+                        className="w-3.5 h-0 border-t-2 border-dashed shrink-0"
+                        style={{ borderColor: active ? '#ffffff' : s.color }}
+                      />
+                    ) : (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: s.color }}
+                      />
+                    )}
+                    <span
+                      className={`whitespace-normal break-words leading-tight ${
+                        isExcluded ? 'line-through' : ''
+                      }`}
+                    >
+                      {s.name}
+                    </span>
+                    <span className="tabular-nums opacity-85 shrink-0">
+                      {formatMoney(s.total * anim.ease, lang, displayCurrency, rates, false)}
+                    </span>
+                  </button>
+
+                  {chartSeries.length > 1 && (
+                    <button
+                      type="button"
+                      data-testid={`drill-exclude-${s.id}`}
+                      aria-pressed={isExcluded}
+                      aria-label={
+                        isExcluded
+                          ? pickLang(lang, `Show ${s.name}`, `Показать ${s.name}`, `Показати ${s.name}`)
+                          : pickLang(lang, `Hide ${s.name}`, `Скрыть ${s.name}`, `Приховати ${s.name}`)
+                      }
+                      title={
+                        isExcluded
+                          ? pickLang(lang, 'Show on chart', 'Показать на графике', 'Показати на графіку')
+                          : pickLang(lang, 'Temporarily hide from chart', 'Временно убрать с графика', 'Тимчасово прибрати з графіка')
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleExclude(s.id);
+                      }}
+                      className={`px-2 py-1.5 flex items-center justify-center shrink-0 border-l transition-colors cursor-pointer rounded-r-2xl ${
+                        active
+                          ? 'border-white/25 hover:bg-white/15 text-white'
+                          : 'border-slate-400/20 hover:bg-indigo-500/10 text-muted hover:text-current'
+                      }`}
+                    >
+                      {isExcluded ? (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
+              );
+            };
+
             return (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5" data-testid="drill-top-chips">
-                  {focusedOverflow && (
+                  {focusedOverflow && renderLegendChip(focusedOverflow, true)}
+
+                  {topChips.map((s) => renderLegendChip(s))}
+
+                  {excludedIds.length > 0 && (
                     <button
                       type="button"
-                      data-testid="drill-focused-overflow-chip"
-                      data-series-id={focusedOverflow.id}
-                      onClick={() =>
-                        setDrill((prev) => (prev ? { ...prev, focus: null } : null))
-                      }
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-extrabold border bg-indigo-600 text-white border-indigo-500 shadow-sm cursor-pointer"
+                      data-testid="drill-restore-all-btn"
+                      onClick={() => setExcludedIds([])}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-2xl text-xs font-black border border-sky-500/40 bg-sky-500/12 text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 cursor-pointer"
                     >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: focusedOverflow.color }}
-                      />
-                      <span className="truncate max-w-[140px]">{focusedOverflow.name}</span>
-                      <span className="tabular-nums opacity-90">
-                        {formatMoney(focusedOverflow.total * anim.ease, lang, displayCurrency, rates, false)}
-                      </span>
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{pickLang(lang, 'Show all', 'Показать все', 'Показати всі')}</span>
                     </button>
                   )}
-
-                  {topChips.map((s) => {
-                    const active = drill.focus === s.id;
-                    const dimmed = Boolean(drill.focus && !active);
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        data-series-id={s.id}
-                        onClick={() =>
-                          setDrill((prev) =>
-                            prev ? { ...prev, focus: prev.focus === s.id ? null : s.id } : null
-                          )
-                        }
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-extrabold border transition-all cursor-pointer ${
-                          active
-                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
-                            : dimmed
-                              ? 'app-subsurface opacity-50'
-                              : 'app-subsurface hover:opacity-90'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: s.color }}
-                        />
-                        <span className="truncate max-w-[140px]">{s.name}</span>
-                        <span className="tabular-nums opacity-85">
-                          {formatMoney(s.total * anim.ease, lang, displayCurrency, rates, false)}
-                        </span>
-                      </button>
-                    );
-                  })}
 
                   {overflowItems.length > 0 && (
                     <button
@@ -1045,7 +1148,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       data-testid="drill-more-toggle"
                       aria-expanded={moreDropdownOpen}
                       onClick={() => setMoreDropdownOpen((v) => !v)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-black border border-indigo-500/35 app-subsurface text-indigo-600 dark:text-indigo-300 hover:opacity-90 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-2xl text-xs font-black border border-indigo-500/35 app-subsurface text-indigo-600 dark:text-indigo-300 hover:opacity-90 cursor-pointer"
                     >
                       <span>
                         {pickLang(
@@ -1076,7 +1179,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                           'Інші показники — натисніть для фільтра'
                         )}
                       </span>
-                      {drill.focus && (
+                      {activeFocusId && (
                         <button
                           type="button"
                           onClick={() => setDrill((prev) => (prev ? { ...prev, focus: null } : null))}
@@ -1087,35 +1190,70 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       )}
                     </div>
                     {overflowItems.map((s) => {
-                      const active = drill.focus === s.id;
+                      const isExcluded = excludedSet.has(s.id);
+                      const active = !isExcluded && activeFocusId === s.id;
                       return (
-                        <button
+                        <div
                           key={s.id}
-                          type="button"
-                          data-testid={`drill-more-item-${s.id}`}
-                          onClick={() => {
-                            setDrill((prev) =>
-                              prev ? { ...prev, focus: prev.focus === s.id ? null : s.id } : null
-                            );
-                            setMoreDropdownOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-indigo-600 text-white'
-                              : 'hover:bg-indigo-500/10'
+                          className={`w-full flex items-center justify-between gap-1.5 rounded-xl transition-colors ${
+                            isExcluded
+                              ? 'opacity-55'
+                              : active
+                                ? 'bg-indigo-600 text-white'
+                                : 'hover:bg-indigo-500/10'
                           }`}
                         >
-                          <span className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: s.color }}
-                            />
-                            <span className="truncate">{s.name}</span>
-                          </span>
-                          <span className="tabular-nums shrink-0 opacity-90">
-                            {formatMoney(s.total, lang, displayCurrency, rates, false)}
-                          </span>
-                        </button>
+                          <button
+                            type="button"
+                            data-testid={`drill-more-item-${s.id}`}
+                            onClick={() => {
+                              if (isExcluded) {
+                                handleToggleExclude(s.id);
+                                return;
+                              }
+                              setDrill((prev) =>
+                                prev ? { ...prev, focus: prev.focus === s.id ? null : s.id } : null
+                              );
+                              setMoreDropdownOpen(false);
+                            }}
+                            className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-extrabold text-left min-w-0 cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: s.color }}
+                              />
+                              <span
+                                className={`whitespace-normal break-words leading-tight ${
+                                  isExcluded ? 'line-through' : ''
+                                }`}
+                              >
+                                {s.name}
+                              </span>
+                            </span>
+                            <span className="tabular-nums shrink-0 opacity-90">
+                              {formatMoney(s.total, lang, displayCurrency, rates, false)}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`drill-exclude-${s.id}`}
+                            aria-pressed={isExcluded}
+                            onClick={() => handleToggleExclude(s.id)}
+                            className="p-1.5 mr-1 rounded-lg hover:bg-indigo-500/15 shrink-0 cursor-pointer"
+                            aria-label={
+                              isExcluded
+                                ? pickLang(lang, `Show ${s.name}`, `Показать ${s.name}`, `Показати ${s.name}`)
+                                : pickLang(lang, `Hide ${s.name}`, `Скрыть ${s.name}`, `Приховати ${s.name}`)
+                            }
+                          >
+                            {isExcluded ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -1605,7 +1743,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                     key={b.key}
                     className="app-subsurface px-3 py-2 flex items-center justify-between gap-2 text-xs"
                   >
-                    <span className="font-bold text-muted truncate">{b.fullLabel}</span>
+                    <span className="font-bold text-muted whitespace-normal break-words leading-snug">{b.fullLabel}</span>
                     <span className="font-black tabular-nums shrink-0">
                       {formatMoney(b.valueUAH * anim.ease, lang, displayCurrency, rates, false)}
                     </span>
