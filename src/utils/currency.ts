@@ -1,5 +1,6 @@
 import { KNOWN_CURRENCIES, countryById } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction } from '../types';
+import { computeRealAnimatedAmount } from './chartFocus';
 
 export function toUAH(amount: number, currency: CurrencyCode, rates: ExchangeRates): number {
   const val = Number(amount) || 0;
@@ -117,6 +118,34 @@ export function formatMoney(
 ): string {
   const converted = fromUAH(amountUAH, targetCurr, rates);
   return formatDisplayNumber(converted, lang, targetCurr, showPlus);
+}
+
+/**
+ * Formats an animated money counter based strictly on the real converted target value
+ * (so integer amounts like 7 ₴ count 0 → 1 → 2 → ... → 7 without flashing fake kopecks).
+ */
+export function formatAnimatedMoney(
+  targetUAH: number,
+  progress: number,
+  lang: LangCode,
+  targetCurr: CurrencyCode,
+  rates: ExchangeRates,
+  showPlus = false
+): string {
+  const converted = fromUAH(targetUAH, targetCurr, rates);
+  const animated = computeRealAnimatedAmount(converted, progress);
+  return formatDisplayNumber(animated, lang, targetCurr, showPlus);
+}
+
+export function formatAnimatedCompactChartNumber(
+  targetUAH: number,
+  progress: number,
+  targetCurr: CurrencyCode,
+  rates: ExchangeRates
+): string {
+  const converted = fromUAH(targetUAH, targetCurr, rates);
+  const animated = computeRealAnimatedAmount(converted, progress);
+  return formatCompactChartNumber(animated, targetCurr);
 }
 
 export function formatOriginalTxAmount(tx: Transaction, lang: LangCode, defaultCurr: CurrencyCode): string {

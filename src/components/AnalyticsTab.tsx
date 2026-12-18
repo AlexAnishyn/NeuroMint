@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, Eye, EyeOff, Hash, Maximize2, RotateCcw } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, Eye, EyeOff, Hash, Maximize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   extractCategoryEmojiAndText,
   I18N,
@@ -28,16 +28,28 @@ import {
   MAX_VISIBLE_DRILL_SERIES,
 } from '../utils/analyticsMath';
 import {
+  FULLSCREEN_MAX_ZOOM,
+  FULLSCREEN_MIN_ZOOM,
   TOTAL_SERIES_ID,
   buildTotalSeries,
   computeActiveChartMax,
   computeChartScrollTarget,
+  computeFullscreenScrollZoom,
   computeVisiblePeriodMax,
+  easeOutCubic,
   reorderSeriesWithFocus,
   toggleExcludedSeriesId,
 } from '../utils/chartFocus';
-import { formatCompactChartNumber, formatMoney, fromUAH, txAmountUAH } from '../utils/currency';
+import {
+  formatAnimatedCompactChartNumber,
+  formatAnimatedMoney,
+  formatCompactChartNumber,
+  formatMoney,
+  fromUAH,
+  txAmountUAH,
+} from '../utils/currency';
 import { getCategoryColor, type CategoryCustomizationState, type CustomCategoryDef } from '../utils/customCategories';
+import { getTouchDistance, getTouchMidpoint } from '../utils/pinchZoom';
 import {
   isUtilityCategory,
   toSyntheticUtilityTransactions,
@@ -195,14 +207,30 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   const pendingPayerFilterRef = useRef<UtilityPayerFilter | null>(null);
   const [moreDropdownOpen, setMoreDropdownOpen] = useState(false);
   const [excludedIds, setExcludedIds] = useState<string[]>([]);
-  const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 1, ease: 1 });
+  const [drillZoom, setDrillZoom] = useState<number>(FULLSCREEN_MIN_ZOOM);
+  const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 0, ease: 0 });
 
   // Measure actual scroll container widths so charts fill 100% of available card width with zero letterboxing
   const drillScrollRef = useRef<HTMLDivElement | null>(null);
+  const drillYAxisScrollRef = useRef<HTMLDivElement | null>(null);
   const periodScrollRef = useRef<HTMLDivElement | null>(null);
   const savedDrillScrollRef = useRef<number | null>(null);
   const prevDrillFocusRef = useRef<string | null>(null);
-  const [drillContainerW, setDrillContainerW] = useState<number>(332);
+  const drillZoomRef = useRef<number>(FULLSCREEN_MIN_ZOOM);
+  drillZoomRef.current = drillZoom;
+  const drillPinchRef = useRef<{
+    startDistance: number;
+    startZoom: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+    startMidX: number;
+    startMidY: number;
+  } | null>(null);
+  const drillPendingScrollRef = useRef<{ left: number; top: number } | null>(null);
+  const drillSuppressClickUntilRef = useRef<number>(0);
+  const drillPanStartRef = useRef<{ x: number; y: number } | null>(null);
+  const drillDimsRef = useRef({ baseSvgW: 280, baseSvgH: 216, viewportW: 280, viewportH: 216 });
+  const [drillContainerW, setDrillContainerW] = useState<number>(280);
   const [periodContainerW, setPeriodContainerW] = useState<number>(332);
 
   useEffect(() => {
@@ -247,8 +275,6 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   }, [initialDrillRequest?.nonce]);
 
   const hasAnyRelativesUtilities = allUtilities.length > 0;
-  // Always include relatives' utilities in Expenses so totals match the full utilities breakdown shown inline
-  const combineRelativesNow = txType === 'expense' && hasAnyRelativesUtilities;
 
   const syntheticAllUtilities = useMemo(
     () => (hasAnyRelativesUtilities ? toSyntheticUtilityTransactions(allUtilities, rates) : []),
@@ -279,21 +305,11 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     };
   }, [periodTransactions, periodUtilities, rates]);
 
-  const effectiveAllTx = useMemo(
-    () => (combineRelativesNow ? [...allTransactions, ...syntheticAllUtilities] : allTransactions),
-    [combineRelativesNow, allTransactions, syntheticAllUtilities]
-  );
-  const effectivePeriodTx = useMemo(
-    () =>
-      combineRelativesNow
-        ? [...periodTransactions, ...syntheticPeriodUtilities]
-        : periodTransactions,
-    [combineRelativesNow, periodTransactions, syntheticPeriodUtilities]
-  );
-
+  // Main Analytics overview (Expenses / Incomes total, categories & period chart) reflects ONLY MY transactions.
+  // Relatives' utilities remain viewable inside 💡 Коммуналка → Подробнее.
   const typePeriodTx = useMemo(
-    () => effectivePeriodTx.filter((tx) => tx.type === txType),
-    [effectivePeriodTx, txType]
+    () => periodTransactions.filter((tx) => tx.type === txType),
+    [periodTransactions, txType]
   );
 
   // Auto-switch grouping from "day" to "month" when All Time spans many days to prevent massive SVG lag
@@ -319,9 +335,19 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     }
   }, [drill?.category, drill?.type, isDrillOpen, periodLabel]);
 
-  // Ephemeral indicator exclusions always reset when exiting drilldown or changing slice/period
+  // Ephemeral indicator exclusions and inline zoom always reset when exiting drilldown or changing slice/period
   useEffect(() => {
     setExcludedIds([]);
+    setDrillZoom(FULLSCREEN_MIN_ZOOM);
+    drillZoomRef.current = FULLSCREEN_MIN_ZOOM;
+    drillPinchRef.current = null;
+    drillPendingScrollRef.current = null;
+    if (drillScrollRef.current) {
+      drillScrollRef.current.scrollTo({ left: 0, top: 0 });
+    }
+    if (drillYAxisScrollRef.current) {
+      drillYAxisScrollRef.current.scrollTop = 0;
+    }
   }, [drill?.category, drill?.type, isDrillOpen, periodLabel, drillPayerFilter]);
 
   const totalTypeUAH = useMemo(
@@ -329,7 +355,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     [typePeriodTx, rates]
   );
 
-  // Category breakdown (O(N) single pass — merges My + Relatives into 💡 Коммуналка when Full Picture is on!)
+  // Category breakdown (strictly personal expenses/incomes; still shows 💡 Коммуналка entry if relatives have utilities so user can open Подробнее)
   const categoryRows = useMemo(() => {
     const map = new Map<string, number>();
     for (let i = 0; i < typePeriodTx.length; i += 1) {
@@ -338,10 +364,14 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
         txType === 'expense' && isUtilityCategory(tx.category) ? UTILITIES_CATEGORY_ID : tx.category;
       map.set(catKey, (map.get(catKey) || 0) + txAmountUAH(tx, rates));
     }
+    if (txType === 'expense' && utilitiesPeriodSplit.relativesUAH > 0 && !map.has(UTILITIES_CATEGORY_ID)) {
+      map.set(UTILITIES_CATEGORY_ID, 0);
+    }
     return [...map.entries()]
       .sort((a, b) => b[1] - a[1])
       .map(([catId, amountUAH]) => {
         const { emoji, label } = extractCategoryEmojiAndText(catId, lang);
+        const isUtilitiesCat = txType === 'expense' && isUtilityCategory(catId);
         return {
           catId,
           emoji,
@@ -349,11 +379,20 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
           color: getCategoryColor(catId, txType, customCategories, categoryPrefs),
           amountUAH,
           pct: totalTypeUAH > 0 ? (amountUAH / totalTypeUAH) * 100 : 0,
-          canDrill: amountUAH > 0,
-          isUtilitiesCat: txType === 'expense' && isUtilityCategory(catId),
+          canDrill: amountUAH > 0 || (isUtilitiesCat && utilitiesPeriodSplit.relativesUAH > 0),
+          isUtilitiesCat,
         };
       });
-  }, [typePeriodTx, txType, rates, lang, totalTypeUAH, customCategories, categoryPrefs]);
+  }, [
+    typePeriodTx,
+    txType,
+    rates,
+    lang,
+    totalTypeUAH,
+    customCategories,
+    categoryPrefs,
+    utilitiesPeriodSplit.relativesUAH,
+  ]);
 
   // All-incomes breakdown availability strictly for the selected calendar period
   const canDrillAllIncomes = useMemo(() => {
@@ -367,40 +406,32 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     [typePeriodTx, grouping, lang, rates]
   );
 
-  // Instant render on heavy datasets; smooth 420ms animation on compact views
+  // Silky 60fps 0→1 bar/line reveal + real-number counter animation on every tab/mode/period/drill open
   useEffect(() => {
-    if (typePeriodTx.length > 300 || periodBuckets.length > 45 || isAllTime) {
-      setAnim({ raw: 1, ease: 1 });
-      return;
-    }
     let rafId = 0;
-    const duration = 420;
+    const duration = 680;
     const t0 = performance.now();
-    let lastCommit = 0;
-    setAnim({ raw: 0.16, ease: 0.36 });
+    setAnim({ raw: 0, ease: 0 });
 
     const tick = (now: number) => {
       const raw = Math.min(1, Math.max(0, (now - t0) / duration));
-      if (raw >= 1 || now - lastCommit >= 32) {
-        lastCommit = now;
-        const ease = 1 - Math.pow(1 - raw, 3);
-        setAnim({ raw, ease });
-      }
+      const ease = easeOutCubic(raw);
+      setAnim({ raw, ease });
       if (raw < 1) {
         rafId = requestAnimationFrame(tick);
       }
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [txType, mode, grouping, chartStyle, drill?.category, drill?.type, drill?.focus, periodLabel, isAllTime, typePeriodTx.length, periodBuckets.length]);
+  }, [txType, mode, grouping, chartStyle, drill?.category, drill?.type, isDrillOpen, drillPayerFilter, periodLabel]);
 
-  // Drilldown series (Stage 6 + hybrid Utilities All / Mine / Relatives switcher!)
+  // Drilldown series (Stage 6 + hybrid Utilities All / Mine / Relatives switcher inside Подробнее!)
   const isUtilitiesDrill = Boolean(
     drill && drill.type === 'expense' && drill.category && isUtilityCategory(drill.category)
   );
 
   const drillSourceAllTx = useMemo(() => {
-    if (!isUtilitiesDrill) return effectiveAllTx;
+    if (!isUtilitiesDrill) return allTransactions;
     const normalizedMine = allTransactions.map((tx) =>
       tx.type === 'expense' && isUtilityCategory(tx.category)
         ? { ...tx, category: UTILITIES_CATEGORY_ID }
@@ -414,10 +445,10 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       ];
     }
     return [...normalizedMine, ...syntheticAllUtilities];
-  }, [isUtilitiesDrill, effectiveAllTx, allTransactions, syntheticAllUtilities, drillPayerFilter]);
+  }, [isUtilitiesDrill, allTransactions, syntheticAllUtilities, drillPayerFilter]);
 
   const drillSourcePeriodTx = useMemo(() => {
-    if (!isUtilitiesDrill) return effectivePeriodTx;
+    if (!isUtilitiesDrill) return periodTransactions;
     const normalizedMine = periodTransactions.map((tx) =>
       tx.type === 'expense' && isUtilityCategory(tx.category)
         ? { ...tx, category: UTILITIES_CATEGORY_ID }
@@ -433,7 +464,6 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     return [...normalizedMine, ...syntheticPeriodUtilities];
   }, [
     isUtilitiesDrill,
-    effectivePeriodTx,
     periodTransactions,
     syntheticPeriodUtilities,
     drillPayerFilter,
@@ -492,9 +522,10 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       if (!targetSeries) return;
       const mCount = drillData.monthLabels.length;
       const minColW = 58;
-      const padL = 42;
-      const padR = 32;
-      const svgW = Math.max(drillContainerW, mCount * minColW + padL + padR);
+      const padL = 24;
+      const padR = 28;
+      const baseW = Math.max(drillContainerW, mCount * minColW + padL + padR);
+      const svgW = Math.round(baseW * drillZoomRef.current);
       const plotW = Math.max(80, svgW - padL - padR);
       const pointXs = targetSeries.values.map((_, i) =>
         mCount <= 1 ? padL + plotW / 2 : padL + (i / (mCount - 1)) * plotW
@@ -515,6 +546,149 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       scroller.scrollTo({ left: restoreLeft, behavior: 'smooth' });
     }
   }, [drill?.focus, drillData, drillContainerW, excludedIds, lang]);
+
+  // Apply anchored scroll offset right after inline drilldown SVG dimensions scale
+  useLayoutEffect(() => {
+    const pending = drillPendingScrollRef.current;
+    const scroller = drillScrollRef.current;
+    if (!pending || !scroller) return;
+    drillPendingScrollRef.current = null;
+    scroller.scrollLeft = pending.left;
+    scroller.scrollTop = pending.top;
+    if (drillYAxisScrollRef.current) {
+      drillYAxisScrollRef.current.scrollTop = pending.top;
+    }
+  }, [drillZoom, drillData, drillContainerW]);
+
+  const applyDrillZoomAroundPoint = useCallback((targetZoomRaw: number, midX?: number, midY?: number) => {
+    const scroller = drillScrollRef.current;
+    const { baseSvgW: bW, baseSvgH: bH, viewportW, viewportH } = drillDimsRef.current;
+    const vw = scroller?.clientWidth || viewportW;
+    const vh = scroller?.clientHeight || viewportH;
+    const cx = midX ?? vw / 2;
+    const cy = midY ?? vh / 2;
+    const res = computeFullscreenScrollZoom({
+      startZoom: drillZoomRef.current,
+      targetZoom: targetZoomRaw,
+      startScrollLeft: scroller?.scrollLeft ?? 0,
+      startScrollTop: scroller?.scrollTop ?? 0,
+      startMidX: cx,
+      startMidY: cy,
+      currentMidX: cx,
+      currentMidY: cy,
+      baseContentWidth: bW,
+      baseContentHeight: bH,
+      viewportWidth: vw,
+      viewportHeight: vh,
+    });
+    drillPendingScrollRef.current = { left: res.scrollLeft, top: res.scrollTop };
+    drillZoomRef.current = res.zoom;
+    setDrillZoom(res.zoom);
+  }, []);
+
+  // Two-finger pinch-to-zoom + Ctrl+wheel zoom inside inline drilldown chart frame
+  useEffect(() => {
+    if (!isDrillOpen) return;
+    const scroller = drillScrollRef.current;
+    if (!scroller) return;
+
+    const getRelPoint = (clientX: number, clientY: number) => {
+      const rect = scroller.getBoundingClientRect();
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        drillSuppressClickUntilRef.current = Date.now() + 600;
+        const t1 = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        const t2 = { x: e.touches[1].clientX, y: e.touches[1].clientY };
+        const mid = getTouchMidpoint(t1, t2);
+        const relMid = getRelPoint(mid.x, mid.y);
+        drillPinchRef.current = {
+          startDistance: Math.max(10, getTouchDistance(t1, t2)),
+          startZoom: drillZoomRef.current,
+          startScrollLeft: scroller.scrollLeft,
+          startScrollTop: scroller.scrollTop,
+          startMidX: relMid.x,
+          startMidY: relMid.y,
+        };
+      } else if (e.touches.length === 1) {
+        drillPanStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && drillPinchRef.current) {
+        e.preventDefault();
+        drillSuppressClickUntilRef.current = Date.now() + 600;
+        const t1 = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        const t2 = { x: e.touches[1].clientX, y: e.touches[1].clientY };
+        const curDist = Math.max(8, getTouchDistance(t1, t2));
+        const curMid = getTouchMidpoint(t1, t2);
+        const relMid = getRelPoint(curMid.x, curMid.y);
+        const state = drillPinchRef.current;
+        const { baseSvgW: bW, baseSvgH: bH } = drillDimsRef.current;
+        const targetZoom = state.startZoom * (curDist / state.startDistance);
+
+        const res = computeFullscreenScrollZoom({
+          startZoom: state.startZoom,
+          targetZoom,
+          startScrollLeft: state.startScrollLeft,
+          startScrollTop: state.startScrollTop,
+          startMidX: state.startMidX,
+          startMidY: state.startMidY,
+          currentMidX: relMid.x,
+          currentMidY: relMid.y,
+          baseContentWidth: bW,
+          baseContentHeight: bH,
+          viewportWidth: scroller.clientWidth,
+          viewportHeight: scroller.clientHeight,
+        });
+        drillPendingScrollRef.current = { left: res.scrollLeft, top: res.scrollTop };
+        drillZoomRef.current = res.zoom;
+        setDrillZoom(res.zoom);
+      } else if (e.touches.length === 1 && drillPanStartRef.current) {
+        const dx = Math.abs(e.touches[0].clientX - drillPanStartRef.current.x);
+        const dy = Math.abs(e.touches[0].clientY - drillPanStartRef.current.y);
+        if (dx > 8 || dy > 8) {
+          drillSuppressClickUntilRef.current = Date.now() + 350;
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        if (drillPinchRef.current) {
+          drillSuppressClickUntilRef.current = Date.now() + 450;
+        }
+        drillPinchRef.current = null;
+      }
+      if (e.touches.length === 0) {
+        drillPanStartRef.current = null;
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const rel = getRelPoint(e.clientX, e.clientY);
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      applyDrillZoomAroundPoint(drillZoomRef.current * factor, rel.x, rel.y);
+    };
+
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+    scroller.addEventListener('touchmove', onTouchMove, { passive: false });
+    scroller.addEventListener('touchend', onTouchEnd, { passive: true });
+    scroller.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    scroller.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('touchmove', onTouchMove);
+      scroller.removeEventListener('touchend', onTouchEnd);
+      scroller.removeEventListener('touchcancel', onTouchEnd);
+      scroller.removeEventListener('wheel', onWheel);
+    };
+  }, [isDrillOpen, applyDrillZoomAroundPoint]);
 
   // Render Drilldown View (Stage 6 + 8 + 9)
   if (drill && drillData) {
@@ -550,16 +724,33 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
 
     const maxVal = computeActiveChartMax(chartSeries, activeFocusId, excludedIds);
 
+    const yAxisW = 46;
     const minColW = 58;
-    const padL = 44;
-    const padR = 32;
-    const svgW = Math.max(drillContainerW, months.length * minColW + padL + padR);
-    const svgH = 216;
+    const padL = 26;
+    const padR = 28;
+    const baseSvgW = Math.max(drillContainerW, months.length * minColW + padL + padR);
+    const baseSvgH = 216;
+    const svgW = Math.round(baseSvgW * drillZoom);
+    const svgH = Math.round(baseSvgH * drillZoom);
+    drillDimsRef.current = {
+      baseSvgW,
+      baseSvgH,
+      viewportW: drillContainerW,
+      viewportH: baseSvgH,
+    };
+
     const padT = showChartNumbers ? 26 : 16;
     const padB = 34;
     const plotW = Math.max(80, svgW - padL - padR);
-    const plotH = svgH - padT - padB;
+    const plotH = Math.max(96, svgH - padT - padB);
     const baseY = padT + plotH;
+
+    const isDrillZoomed = drillZoom > FULLSCREEN_MIN_ZOOM + 0.02;
+    const drillZoomPct = Math.round(drillZoom * 100);
+    const drillGridSteps =
+      drillZoom >= 1.8
+        ? [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1]
+        : [0, 0.33, 0.66, 1];
 
     const xFor = (i: number) =>
       months.length <= 1 ? padL + plotW / 2 : padL + (i / (months.length - 1)) * plotW;
@@ -657,7 +848,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                 data-testid="drill-period-total"
                 className="font-black text-sm sm:text-base tabular-nums mt-1 break-words leading-tight"
               >
-                {formatMoney(drillData.periodTotalUAH * anim.ease, lang, displayCurrency, rates, false)}
+                {formatAnimatedMoney(drillData.periodTotalUAH, anim.ease, lang, displayCurrency, rates, false)}
               </div>
             </button>
 
@@ -759,258 +950,341 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
             </div>
           )}
 
-          {/* Crisp Multi-Line SVG Chart (tap to open Fullscreen!) */}
+          {/* Crisp Pinch-Zoomable Multi-Line SVG Chart (pinch with 2 fingers inside frame, tap to open Fullscreen!) */}
           {(() => {
             const dTheme = getDrillVisualTheme(uiStyle);
             const showAreaFill = visibleChartSeries.length === 1 || Boolean(activeFocusId);
+            const revealWidth = Math.max(0, (plotW + 24) * anim.ease);
             return (
               <div
                 role="button"
                 tabIndex={0}
                 data-testid="analytics-drill-chart"
                 data-drill-style={uiStyle}
+                data-drill-zoom={drillZoom.toFixed(2)}
                 data-max-val={Math.round(maxVal)}
                 aria-label={pickLang(lang, 'Open fullscreen chart', 'Открыть график на весь экран', 'Відкрити графік на весь екран')}
-                onClick={openDrillFullscreen}
+                onClick={() => {
+                  if (Date.now() < drillSuppressClickUntilRef.current) return;
+                  openDrillFullscreen();
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     openDrillFullscreen();
                   }
                 }}
-                className={`rounded-[var(--radius-sub)] p-2.5 relative cursor-pointer group overflow-hidden ${dTheme.stageClass}`}
+                className={`rounded-[var(--radius-sub)] p-2 relative cursor-pointer group overflow-hidden ${dTheme.stageClass}`}
               >
-                <span className="absolute top-2 right-2 z-10 w-6 h-6 rounded-lg bg-slate-900/15 dark:bg-white/15 text-current flex items-center justify-center opacity-75 group-hover:opacity-100 pointer-events-none">
-                  <Maximize2 className="w-3.5 h-3.5" />
-                </span>
+                {/* Floating top-right inline zoom & fullscreen controls */}
+                <div
+                  className="absolute top-2 right-2 z-10 flex items-center gap-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="inline-flex items-center rounded-lg bg-slate-900/12 dark:bg-white/12 backdrop-blur-xs border border-slate-500/20 overflow-hidden">
+                    <button
+                      type="button"
+                      data-testid="drill-zoom-out"
+                      disabled={!isDrillZoomed}
+                      onClick={() => applyDrillZoomAroundPoint(drillZoomRef.current / 1.35)}
+                      aria-label={pickLang(lang, 'Zoom out', 'Уменьшить масштаб', 'Зменшити масштаб')}
+                      className="w-6 h-6 flex items-center justify-center hover:bg-slate-900/10 dark:hover:bg-white/15 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                    >
+                      <ZoomOut className="w-3 h-3" />
+                    </button>
+                    {isDrillZoomed && (
+                      <button
+                        type="button"
+                        data-testid="drill-zoom-reset"
+                        onClick={() => applyDrillZoomAroundPoint(FULLSCREEN_MIN_ZOOM)}
+                        title={pickLang(lang, 'Reset zoom', 'Сбросить масштаб', 'Скинути масштаб')}
+                        className="px-1.5 h-6 text-[10px] font-black tabular-nums text-sky-600 dark:text-sky-300 border-x border-slate-500/20 hover:bg-slate-900/10 dark:hover:bg-white/15 cursor-pointer"
+                      >
+                        {drillZoomPct}%
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="drill-zoom-in"
+                      disabled={drillZoom >= FULLSCREEN_MAX_ZOOM - 0.05}
+                      onClick={() => applyDrillZoomAroundPoint(drillZoomRef.current * 1.35)}
+                      aria-label={pickLang(lang, 'Zoom in', 'Увеличить масштаб', 'Збільшити масштаб')}
+                      className="w-6 h-6 flex items-center justify-center hover:bg-slate-900/10 dark:hover:bg-white/15 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                    >
+                      <ZoomIn className="w-3 h-3" />
+                    </button>
+                  </div>
 
-                <div ref={drillScrollRef} className="chart-scroll-area w-full">
-                  <svg
-                    width={svgW}
-                    height={svgH}
-                    viewBox={`0 0 ${svgW} ${svgH}`}
-                    shapeRendering="geometricPrecision"
-                    className="block"
+                  <button
+                    type="button"
+                    data-testid="drill-open-fullscreen-btn"
+                    onClick={openDrillFullscreen}
+                    aria-label={pickLang(lang, 'Open fullscreen chart', 'Открыть график на весь экран', 'Відкрити графік на весь екран')}
+                    className="w-6 h-6 rounded-lg bg-slate-900/15 dark:bg-white/15 text-current flex items-center justify-center opacity-80 hover:opacity-100 cursor-pointer"
                   >
-                    <defs>
-                      <clipPath id="drill-plot-clip">
-                        <rect x={padL - 6} y={0} width={plotW + 12} height={baseY + 8} />
-                      </clipPath>
-                      {chartSeries.map((s) => (
-                        <linearGradient
-                          key={s.id}
-                          id={`dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`}
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
-                        >
-                          <stop offset="0%" stopColor={s.color} stopOpacity={dTheme.areaTopOpacity} />
-                          <stop offset="58%" stopColor={s.color} stopOpacity={dTheme.areaMidOpacity} />
-                          <stop offset="100%" stopColor={s.color} stopOpacity="0" />
-                        </linearGradient>
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-stretch h-[220px] w-full">
+                  {/* Pinned vertically-synced left Y-axis column */}
+                  <div
+                    ref={drillYAxisScrollRef}
+                    className="shrink-0 overflow-hidden select-none"
+                    style={{ width: yAxisW }}
+                    aria-hidden="true"
+                  >
+                    <svg
+                      width={yAxisW}
+                      height={svgH}
+                      viewBox={`0 0 ${yAxisW} ${svgH}`}
+                      shapeRendering="geometricPrecision"
+                      className="block"
+                    >
+                      {drillGridSteps.map((frac) => {
+                        const gy = baseY - frac * plotH;
+                        const dispVal = fromUAH(maxVal * frac, displayCurrency, rates);
+                        return (
+                          <g key={frac}>
+                            <line
+                              x1={yAxisW - 4}
+                              y1={gy}
+                              x2={yAxisW}
+                              y2={gy}
+                              stroke={dTheme.gridColor}
+                              strokeOpacity={frac === 0 ? dTheme.gridOpacity * 1.6 : dTheme.gridOpacity * 1.2}
+                              strokeWidth={frac === 0 ? 1.25 : 1}
+                            />
+                            <text
+                              x={yAxisW - 6}
+                              y={gy + 3}
+                              textAnchor="end"
+                              fill="currentColor"
+                              fillOpacity="0.82"
+                              fontSize="9.5"
+                              fontWeight="800"
+                            >
+                              {frac === 0 ? '0' : formatCompactChartNumber(dispVal, displayCurrency)}
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+
+                  <div
+                    ref={drillScrollRef}
+                    data-testid="drill-chart-scroll"
+                    onScroll={(e) => {
+                      if (drillYAxisScrollRef.current) {
+                        drillYAxisScrollRef.current.scrollTop = e.currentTarget.scrollTop;
+                      }
+                    }}
+                    className="flex-1 min-w-0 h-full overflow-auto overscroll-contain touch-pan-x touch-pan-y"
+                  >
+                    <svg
+                      data-testid="drill-chart-svg"
+                      width={svgW}
+                      height={svgH}
+                      viewBox={`0 0 ${svgW} ${svgH}`}
+                      shapeRendering="geometricPrecision"
+                      className="block select-none"
+                    >
+                      <defs>
+                        <clipPath id="drill-plot-reveal">
+                          <rect x={padL - 12} y={0} width={revealWidth} height={baseY + 12} />
+                        </clipPath>
+                        {chartSeries.map((s) => (
+                          <linearGradient
+                            key={s.id}
+                            id={`dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`}
+                            x1="0"
+                            y1="0"
+                            x2="0"
+                            y2="1"
+                          >
+                            <stop offset="0%" stopColor={s.color} stopOpacity={dTheme.areaTopOpacity} />
+                            <stop offset="58%" stopColor={s.color} stopOpacity={dTheme.areaMidOpacity} />
+                            <stop offset="100%" stopColor={s.color} stopOpacity="0" />
+                          </linearGradient>
+                        ))}
+                      </defs>
+
+                      {/* Crisp vertical month guide lines */}
+                      {months.map((lbl, idx) => (
+                        <line
+                          key={`v-${lbl}-${idx}`}
+                          x1={xFor(idx)}
+                          y1={padT}
+                          x2={xFor(idx)}
+                          y2={baseY}
+                          stroke={dTheme.gridColor}
+                          strokeOpacity={dTheme.gridOpacity * 0.45}
+                          strokeWidth={1}
+                        />
                       ))}
-                    </defs>
 
-                    {/* Crisp vertical month guide lines */}
-                    {months.map((lbl, idx) => (
-                      <line
-                        key={`v-${lbl}-${idx}`}
-                        x1={xFor(idx)}
-                        y1={padT}
-                        x2={xFor(idx)}
-                        y2={baseY}
-                        stroke={dTheme.gridColor}
-                        strokeOpacity={dTheme.gridOpacity * 0.45}
-                        strokeWidth={1}
-                      />
-                    ))}
-
-                    {[0, 0.33, 0.66, 1].map((frac) => {
-                      const gy = baseY - frac * plotH;
-                      const dispVal = fromUAH(maxVal * frac, displayCurrency, rates);
-                      return (
-                        <g key={frac}>
+                      {drillGridSteps.map((frac) => {
+                        const gy = baseY - frac * plotH;
+                        return (
                           <line
-                            x1={padL}
+                            key={frac}
+                            x1={0}
                             y1={gy}
-                            x2={svgW - padR}
+                            x2={svgW - 6}
                             y2={gy}
                             stroke={dTheme.gridColor}
                             strokeOpacity={frac === 0 ? dTheme.gridOpacity * 1.5 : dTheme.gridOpacity}
                             strokeWidth={frac === 0 ? 1.25 : 1}
                             strokeDasharray={frac === 0 ? undefined : '4 4'}
                           />
-                          <text
-                            x={padL - 6}
-                            y={gy + 3}
-                            textAnchor="end"
-                            fill="currentColor"
-                            fillOpacity="0.82"
-                            fontSize="9.5"
-                            fontWeight="800"
-                          >
-                            {frac === 0 ? '0' : formatCompactChartNumber(dispVal, displayCurrency)}
-                          </text>
+                        );
+                      })}
+
+                      {/* Nominative month labels */}
+                      {months.map((lbl, idx) => (
+                        <text
+                          key={`${lbl}-${idx}`}
+                          x={xFor(idx)}
+                          y={baseY + 20}
+                          textAnchor="middle"
+                          fill="currentColor"
+                          fillOpacity="0.86"
+                          fontSize="10"
+                          fontWeight="800"
+                        >
+                          {lbl}
+                        </text>
+                      ))}
+
+                      {visibleChartSeries.length === 0 ? (
+                        <text
+                          x={padL + plotW / 2}
+                          y={padT + plotH / 2}
+                          textAnchor="middle"
+                          fill="currentColor"
+                          fillOpacity="0.6"
+                          fontSize="12"
+                          fontWeight="700"
+                        >
+                          {pickLang(
+                            lang,
+                            'All indicators are hidden',
+                            'Все показатели скрыты',
+                            'Усі показники приховані'
+                          )}
+                        </text>
+                      ) : (
+                        <g clipPath="url(#drill-plot-reveal)">
+                          {orderedSvgSeries.map((s, sIdx) => {
+                            const isFocused = activeFocusId === s.id;
+                            const isDimmed = Boolean(activeFocusId && !isFocused);
+                            const isTotalLine = Boolean(s.isTotal);
+                            const singleBucketSpread =
+                              months.length === 1 && visibleChartSeries.length > 1
+                                ? (sIdx - (visibleChartSeries.length - 1) / 2) *
+                                  Math.min(34, plotW / Math.max(2, visibleChartSeries.length + 1))
+                                : 0;
+                            const pts = s.values.map((v, i) => ({
+                              x: xFor(i) + singleBucketSpread,
+                              y: yFor(v),
+                              valUAH: v,
+                            }));
+                            const pathD = buildSmoothLinePath(pts, baseY);
+                            const areaD =
+                              pts.length >= 2
+                                ? `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
+                                : '';
+                            const gradId = `dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`;
+                            const peakVal = Math.max(...s.values);
+
+                            return (
+                              <g
+                                key={s.id}
+                                data-series-line={s.id}
+                                style={{
+                                  opacity: isDimmed ? 0.14 : 1,
+                                  transition: 'opacity 0.22s ease',
+                                }}
+                              >
+                                {pts.length === 1 && pts[0].valUAH > 0 && (
+                                  <line
+                                    x1={pts[0].x}
+                                    y1={baseY}
+                                    x2={pts[0].x}
+                                    y2={baseY - (baseY - pts[0].y) * anim.ease}
+                                    stroke={s.color}
+                                    strokeWidth={isFocused ? 5 : 4}
+                                    strokeDasharray={isTotalLine ? '6 4' : undefined}
+                                    strokeLinecap="round"
+                                  />
+                                )}
+                                {areaD && showAreaFill && (!activeFocusId || isFocused) && (
+                                  <path
+                                    d={areaD}
+                                    fill={`url(#${gradId})`}
+                                    style={{ opacity: anim.ease * 0.9 }}
+                                  />
+                                )}
+                                {/* Crisp primary curve smoothly revealed left-to-right via clipPath */}
+                                {pts.length >= 2 && (
+                                  <path
+                                    d={pathD}
+                                    fill="none"
+                                    stroke={s.color}
+                                    strokeWidth={
+                                      isFocused
+                                        ? dTheme.strokeWidth + 0.8
+                                        : isTotalLine
+                                          ? dTheme.strokeWidth + 0.2
+                                          : dTheme.strokeWidth
+                                    }
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeDasharray={isTotalLine ? '7 4' : undefined}
+                                  />
+                                )}
+                                {pts.map((pt, pIdx) => {
+                                  const isPeak = peakVal > 0 && pt.valUAH === peakVal;
+                                  const dotY =
+                                    pts.length === 1 ? baseY - (baseY - pt.y) * anim.ease : pt.y;
+                                  return (
+                                    <g key={pIdx}>
+                                      <circle
+                                        cx={pt.x}
+                                        cy={dotY}
+                                        r={isFocused ? 4.6 : isPeak ? 4.1 : 3.4}
+                                        fill={dTheme.dotCore}
+                                        stroke={s.color}
+                                        strokeWidth={2.3}
+                                      />
+                                      {showChartNumbers && pt.valUAH > 0 && !isDimmed && (
+                                        <text
+                                          x={pt.x}
+                                          y={Math.max(12, dotY - 9)}
+                                          textAnchor="middle"
+                                          fill="currentColor"
+                                          fontSize="9.5"
+                                          fontWeight="800"
+                                        >
+                                          {formatAnimatedCompactChartNumber(
+                                            pt.valUAH,
+                                            anim.ease,
+                                            displayCurrency,
+                                            rates
+                                          )}
+                                        </text>
+                                      )}
+                                    </g>
+                                  );
+                                })}
+                              </g>
+                            );
+                          })}
                         </g>
-                      );
-                    })}
-
-                    {/* Nominative month labels */}
-                    {months.map((lbl, idx) => (
-                      <text
-                        key={`${lbl}-${idx}`}
-                        x={xFor(idx)}
-                        y={baseY + 20}
-                        textAnchor="middle"
-                        fill="currentColor"
-                        fillOpacity="0.86"
-                        fontSize="10"
-                        fontWeight="800"
-                      >
-                        {lbl}
-                      </text>
-                    ))}
-
-                    {visibleChartSeries.length === 0 ? (
-                      <text
-                        x={padL + plotW / 2}
-                        y={padT + plotH / 2}
-                        textAnchor="middle"
-                        fill="currentColor"
-                        fillOpacity="0.6"
-                        fontSize="12"
-                        fontWeight="700"
-                      >
-                        {pickLang(
-                          lang,
-                          'All indicators are hidden',
-                          'Все показатели скрыты',
-                          'Усі показники приховані'
-                        )}
-                      </text>
-                    ) : (
-                      <g clipPath="url(#drill-plot-clip)">
-                        {orderedSvgSeries.map((s, sIdx) => {
-                          const isFocused = activeFocusId === s.id;
-                          const isDimmed = Boolean(activeFocusId && !isFocused);
-                          const isTotalLine = Boolean(s.isTotal);
-                          const singleBucketSpread =
-                            months.length === 1 && visibleChartSeries.length > 1
-                              ? (sIdx - (visibleChartSeries.length - 1) / 2) *
-                                Math.min(34, plotW / Math.max(2, visibleChartSeries.length + 1))
-                              : 0;
-                          const pts = s.values.map((v, i) => ({
-                            x: xFor(i) + singleBucketSpread,
-                            y: yFor(v),
-                            valUAH: v,
-                          }));
-                          const pathD = buildSmoothLinePath(pts, baseY);
-                          const areaD =
-                            pts.length >= 2
-                              ? `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
-                              : '';
-                          const gradId = `dl-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`;
-                          const peakVal = Math.max(...s.values);
-                          const isAnimatingStroke = !isTotalLine && anim.ease < 0.99;
-
-                          return (
-                            <g
-                              key={s.id}
-                              data-series-line={s.id}
-                              style={{
-                                opacity: isDimmed ? 0.14 : isTotalLine ? anim.ease : 1,
-                                transition: 'opacity 0.22s ease',
-                              }}
-                            >
-                              {pts.length === 1 && pts[0].valUAH > 0 && (
-                                <line
-                                  x1={pts[0].x}
-                                  y1={baseY}
-                                  x2={pts[0].x}
-                                  y2={baseY - (baseY - pts[0].y) * anim.ease}
-                                  stroke={s.color}
-                                  strokeWidth={isFocused ? 5 : 4}
-                                  strokeDasharray={isTotalLine ? '6 4' : undefined}
-                                  strokeLinecap="round"
-                                />
-                              )}
-                              {areaD && showAreaFill && (!activeFocusId || isFocused) && (
-                                <path
-                                  d={areaD}
-                                  fill={`url(#${gradId})`}
-                                  style={{ opacity: anim.ease * 0.9 }}
-                                />
-                              )}
-                              {/* Crisp primary curve — zero blurred halo smear */}
-                              {pts.length >= 2 && (
-                                <path
-                                  d={pathD}
-                                  fill="none"
-                                  stroke={s.color}
-                                  strokeWidth={
-                                    isFocused
-                                      ? dTheme.strokeWidth + 0.8
-                                      : isTotalLine
-                                        ? dTheme.strokeWidth + 0.2
-                                        : dTheme.strokeWidth
-                                  }
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeDasharray={
-                                    isTotalLine
-                                      ? '7 4'
-                                      : isAnimatingStroke
-                                        ? 1000
-                                        : undefined
-                                  }
-                                  pathLength={isAnimatingStroke ? 1000 : undefined}
-                                  strokeDashoffset={
-                                    isAnimatingStroke ? 1000 * (1 - anim.ease) : undefined
-                                  }
-                                />
-                              )}
-                              {pts.map((pt, pIdx) => {
-                                const dispVal = fromUAH(pt.valUAH, displayCurrency, rates);
-                                const dotOpacity =
-                                  pts.length <= 1 || anim.raw >= (pIdx / pts.length) * 0.75 ? 1 : 0;
-                                const isPeak = peakVal > 0 && pt.valUAH === peakVal;
-                                const dotY =
-                                  pts.length === 1 ? baseY - (baseY - pt.y) * anim.ease : pt.y;
-                                return (
-                                  <g
-                                    key={pIdx}
-                                    style={{ opacity: dotOpacity, transition: 'opacity 0.18s ease' }}
-                                  >
-                                    <circle
-                                      cx={pt.x}
-                                      cy={dotY}
-                                      r={isFocused ? 4.6 : isPeak ? 4.1 : 3.4}
-                                      fill={dTheme.dotCore}
-                                      stroke={s.color}
-                                      strokeWidth={2.3}
-                                    />
-                                    {showChartNumbers && pt.valUAH > 0 && !isDimmed && (
-                                      <text
-                                        x={pt.x}
-                                        y={Math.max(12, dotY - 9)}
-                                        textAnchor="middle"
-                                        fill="currentColor"
-                                        fontSize="9.5"
-                                        fontWeight="800"
-                                      >
-                                        {formatCompactChartNumber(dispVal, displayCurrency)}
-                                      </text>
-                                    )}
-                                  </g>
-                                );
-                              })}
-                            </g>
-                          );
-                        })}
-                      </g>
-                    )}
-                  </svg>
+                      )}
+                    </svg>
+                  </div>
                 </div>
               </div>
             );
@@ -1083,7 +1357,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       {s.name}
                     </span>
                     <span className="tabular-nums opacity-85 shrink-0">
-                      {formatMoney(s.total * anim.ease, lang, displayCurrency, rates, false)}
+                      {formatAnimatedMoney(s.total, anim.ease, lang, displayCurrency, rates, false)}
                     </span>
                   </button>
 
@@ -1373,7 +1647,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-muted truncate">{periodLabel}</div>
             <div data-testid="analytics-period-total" className="font-black text-lg tabular-nums leading-tight">
-              {formatMoney(totalTypeUAH * anim.ease, lang, displayCurrency, rates, false)}
+              {formatAnimatedMoney(totalTypeUAH, anim.ease, lang, displayCurrency, rates, false)}
             </div>
           </div>
 
@@ -1413,7 +1687,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                       {Math.round(row.pct * anim.ease)}%
                     </span>
                     <span className="font-black text-xs sm:text-sm tabular-nums">
-                      {formatMoney(row.amountUAH * anim.ease, lang, displayCurrency, rates, false)}
+                      {formatAnimatedMoney(row.amountUAH, anim.ease, lang, displayCurrency, rates, false)}
                     </span>
                   </div>
                 </div>
@@ -1428,21 +1702,19 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                   />
                 </div>
 
-                {/* Inline Mine vs Relatives breakdown on 💡 Коммуналка when relatives' data exists */}
+                {/* Subtle reference to Relatives' utilities (NOT included in personal Expenses total; viewable inside Подробнее) */}
                 {row.isUtilitiesCat &&
-                  combineRelativesNow &&
-                  (utilitiesPeriodSplit.mineUAH > 0 || utilitiesPeriodSplit.relativesUAH > 0) && (
+                  txType === 'expense' &&
+                  utilitiesPeriodSplit.relativesUAH > 0 && (
                     <div
-                      data-testid="analytics-cat-utilities-split"
-                      className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5 text-[11px] font-extrabold tabular-nums"
+                      data-testid="analytics-cat-utilities-relatives-hint"
+                      className="flex items-center justify-between gap-1.5 pt-0.5 text-[11px] font-extrabold tabular-nums text-amber-600 dark:text-amber-300"
                     >
-                      <span className="text-emerald-600 dark:text-emerald-300">
-                        👤 {pickLang(lang, 'Mine', 'Мои', 'Мої')}:{' '}
-                        {formatMoney(utilitiesPeriodSplit.mineUAH, lang, displayCurrency, rates, false)}
+                      <span>
+                        👨‍👩‍👧 {pickLang(lang, 'Relatives (inside Details)', 'Родственники (внутри «Подробнее»)', 'Родичі (всередині «Детальніше»)')}
                       </span>
-                      <span className="text-amber-600 dark:text-amber-300">
-                        👨‍👩‍👧 {pickLang(lang, 'Relatives', 'Родственники', 'Родичі')}:{' '}
-                        {formatMoney(utilitiesPeriodSplit.relativesUAH, lang, displayCurrency, rates, false)}
+                      <span>
+                        {formatAnimatedMoney(utilitiesPeriodSplit.relativesUAH, anim.ease, lang, displayCurrency, rates, false)}
                       </span>
                     </div>
                   )}
@@ -1572,6 +1844,14 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                     className="block"
                   >
                     <defs>
+                      <clipPath id="period-line-reveal">
+                        <rect
+                          x={pPadL - 12}
+                          y={0}
+                          width={Math.max(0, (pPlotW + 24) * anim.ease)}
+                          height={pBaseY + 12}
+                        />
+                      </clipPath>
                       <linearGradient id="period-line-grad" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor={accentColor} stopOpacity="0.30" />
                         <stop offset="100%" stopColor={accentColor} stopOpacity="0.01" />
@@ -1599,7 +1879,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                             y={gy + 3}
                             textAnchor="end"
                             fill="currentColor"
-                            fillOpacity="0.55"
+                            fillOpacity="0.65"
                             fontSize="9"
                             fontWeight="700"
                           >
@@ -1616,7 +1896,6 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                           const targetH = (Math.max(0, b.valueUAH) / maxBucketUAH) * pPlotH;
                           const h = targetH * anim.ease;
                           const y = pBaseY - h;
-                          const dispVal = fromUAH(b.valueUAH * anim.ease, displayCurrency, rates);
                           return (
                             <g key={b.key}>
                               <rect
@@ -1633,11 +1912,16 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                                   y={Math.max(12, y - 6)}
                                   textAnchor="middle"
                                   fill="currentColor"
-                                  fillOpacity={Math.min(1, anim.raw * 1.6)}
+                                  fillOpacity={Math.min(1, anim.raw * 1.8)}
                                   fontSize="9.5"
                                   fontWeight="800"
                                 >
-                                  {formatCompactChartNumber(dispVal, displayCurrency)}
+                                  {formatAnimatedCompactChartNumber(
+                                    b.valueUAH,
+                                    anim.ease,
+                                    displayCurrency,
+                                    rates
+                                  )}
                                 </text>
                               )}
                               <text
@@ -1669,29 +1953,23 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                             : '';
                         return (
                           <g>
-                            {areaD && (
+                            <g clipPath="url(#period-line-reveal)">
+                              {areaD && (
+                                <path
+                                  d={areaD}
+                                  fill="url(#period-line-grad)"
+                                  style={{ opacity: anim.ease }}
+                                />
+                              )}
                               <path
-                                d={areaD}
-                                fill="url(#period-line-grad)"
-                                style={{ opacity: anim.ease }}
+                                d={pathD}
+                                fill="none"
+                                stroke={accentColor}
+                                strokeWidth={2.8}
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
                               />
-                            )}
-                            <path
-                              d={pathD}
-                              fill="none"
-                              stroke={accentColor}
-                              strokeWidth={2.8}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              pathLength={1000}
-                              strokeDasharray={1000}
-                              strokeDashoffset={1000 * (1 - anim.ease)}
-                            />
-                            {pts.map((pt, pIdx) => {
-                              const dispVal = fromUAH(pt.bucket.valueUAH, displayCurrency, rates);
-                              const dotVisible =
-                                pts.length <= 1 || anim.raw >= (pIdx / pts.length) * 0.82;
-                              return (
+                              {pts.map((pt) => (
                                 <g key={pt.bucket.key}>
                                   <circle
                                     cx={pt.x}
@@ -1700,9 +1978,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                                     fill="#ffffff"
                                     stroke={accentColor}
                                     strokeWidth={2.2}
-                                    style={{ opacity: dotVisible ? 1 : 0, transition: 'opacity 0.18s ease' }}
                                   />
-                                  {showChartNumbers && pt.bucket.valueUAH > 0 && dotVisible && (
+                                  {showChartNumbers && pt.bucket.valueUAH > 0 && (
                                     <text
                                       x={pt.x}
                                       y={Math.max(12, pt.y - 8)}
@@ -1711,23 +1988,31 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                                       fontSize="9.5"
                                       fontWeight="800"
                                     >
-                                      {formatCompactChartNumber(dispVal, displayCurrency)}
+                                      {formatAnimatedCompactChartNumber(
+                                        pt.bucket.valueUAH,
+                                        anim.ease,
+                                        displayCurrency,
+                                        rates
+                                      )}
                                     </text>
                                   )}
-                                  <text
-                                    x={pt.x}
-                                    y={pBaseY + 20}
-                                    textAnchor="middle"
-                                    fill="currentColor"
-                                    fillOpacity="0.72"
-                                    fontSize="9.5"
-                                    fontWeight="700"
-                                  >
-                                    {pt.bucket.label}
-                                  </text>
                                 </g>
-                              );
-                            })}
+                              ))}
+                            </g>
+                            {pts.map((pt) => (
+                              <text
+                                key={`lbl-${pt.bucket.key}`}
+                                x={pt.x}
+                                y={pBaseY + 20}
+                                textAnchor="middle"
+                                fill="currentColor"
+                                fillOpacity="0.72"
+                                fontSize="9.5"
+                                fontWeight="700"
+                              >
+                                {pt.bucket.label}
+                              </text>
+                            ))}
                           </g>
                         );
                       })()
@@ -1736,7 +2021,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                 </div>
               </div>
 
-              {/* Period breakdown list with animated counters */}
+              {/* Period breakdown list with real-number smooth counters */}
               <div className="space-y-1.5">
                 {periodBuckets.map((b) => (
                   <div
@@ -1745,7 +2030,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                   >
                     <span className="font-bold text-muted whitespace-normal break-words leading-snug">{b.fullLabel}</span>
                     <span className="font-black tabular-nums shrink-0">
-                      {formatMoney(b.valueUAH * anim.ease, lang, displayCurrency, rates, false)}
+                      {formatAnimatedMoney(b.valueUAH, anim.ease, lang, displayCurrency, rates, false)}
                     </span>
                   </div>
                 ))}

@@ -248,3 +248,39 @@ export function computeFullscreenScrollZoom(
   };
 }
 
+/**
+ * Smooth ease-out cubic curve clamped cleanly to [0, 1].
+ */
+export function easeOutCubic(rawProgress: number): number {
+  const t = Math.max(0, Math.min(1, Number.isFinite(rawProgress) ? rawProgress : 1));
+  return 1 - Math.pow(1 - t, 3);
+}
+
+/**
+ * Computes an intermediate counter value strictly grounded in the real target number:
+ * - Never fabricates fractional decimals for integer targets (e.g. target=7 counts 0→1→2→...→7).
+ * - Preserves 2-decimal steps only when the real target itself has cents/kopecks.
+ * - Always lands on the exact target value at progress >= 1 and 0 at progress <= 0.
+ */
+export function computeRealAnimatedAmount(targetValue: number, progress: number): number {
+  if (!Number.isFinite(targetValue) || targetValue === 0) return 0;
+  const p = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 1));
+  if (p <= 0) return 0;
+  if (p >= 1) return targetValue;
+
+  const sign = targetValue < 0 ? -1 : 1;
+  const absTarget = Math.abs(targetValue);
+  const hasRealDecimals = Math.abs(absTarget - Math.round(absTarget)) >= 0.005;
+
+  if (!hasRealDecimals) {
+    const intTarget = Math.round(absTarget);
+    const stepped = Math.min(intTarget, Math.floor(intTarget * p + 0.5));
+    return sign * stepped;
+  }
+
+  const targetCents = Math.round(absTarget * 100);
+  const steppedCents = Math.min(targetCents, Math.round(targetCents * p));
+  return sign * (steppedCents / 100);
+}
+
+

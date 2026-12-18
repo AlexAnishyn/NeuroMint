@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, Hash, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, EyeOff, Hash, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { I18N, pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, FullscreenChartPayload, LangCode } from '../types';
 import { buildSmoothLinePath } from '../utils/analyticsMath';
@@ -10,10 +10,16 @@ import {
   computeActiveChartMax,
   computeChartScrollTarget,
   computeFullscreenScrollZoom,
+  easeOutCubic,
   reorderSeriesWithFocus,
   toggleExcludedSeriesId,
 } from '../utils/chartFocus';
-import { formatCompactChartNumber, formatMoney, fromUAH } from '../utils/currency';
+import {
+  formatAnimatedCompactChartNumber,
+  formatAnimatedMoney,
+  formatCompactChartNumber,
+  fromUAH,
+} from '../utils/currency';
 import { getTouchDistance, getTouchMidpoint } from '../utils/pinchZoom';
 
 export interface FullscreenChartModalProps {
@@ -57,7 +63,8 @@ export function FullscreenChartModal({
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [excludedIds, setExcludedIds] = useState<string[]>([]);
   const [zoom, setZoom] = useState<number>(FULLSCREEN_MIN_ZOOM);
-  const [drawReady, setDrawReady] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [anim, setAnim] = useState({ raw: 0, ease: 0 });
 
   const zoomRef = useRef<number>(FULLSCREEN_MIN_ZOOM);
   zoomRef.current = zoom;
@@ -67,6 +74,7 @@ export function FullscreenChartModal({
     setFocusedId(payload.focusedId || null);
     setExcludedIds(payload.initialExcludedIds ? [...payload.initialExcludedIds] : []);
     setZoom(FULLSCREEN_MIN_ZOOM);
+    setLegendOpen(false);
     zoomRef.current = FULLSCREEN_MIN_ZOOM;
     pinchRef.current = null;
     pendingScrollRef.current = null;
@@ -78,11 +86,21 @@ export function FullscreenChartModal({
     if (yAxisScrollRef.current) {
       yAxisScrollRef.current.scrollTop = 0;
     }
-    setDrawReady(false);
-    const id = requestAnimationFrame(() => {
-      requestAnimationFrame(() => setDrawReady(true));
-    });
-    return () => cancelAnimationFrame(id);
+
+    let raf = 0;
+    let startTs = 0;
+    const DURATION_MS = 680;
+    setAnim({ raw: 0, ease: 0 });
+    const step = (ts: number) => {
+      if (!startTs) startTs = ts;
+      const raw = Math.min(1, (ts - startTs) / DURATION_MS);
+      setAnim({ raw, ease: easeOutCubic(raw) });
+      if (raw < 1) {
+        raf = requestAnimationFrame(step);
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
   }, [payload]);
 
   useEffect(() => {
@@ -379,6 +397,10 @@ export function FullscreenChartModal({
   const showAreaFill = visibleSeries.length === 1 || Boolean(activeFocusId);
   const isZoomed = zoom > FULLSCREEN_MIN_ZOOM + 0.02;
   const zoomPct = Math.round(zoom * 100);
+  const effectiveEase = isZoomed ? 1 : anim.ease;
+  const activeFocusSeries = activeFocusId
+    ? computedSeries.find((s) => s.id === activeFocusId) || null
+    : null;
 
   const barStepW = plotW / pointCount;
   const barW = Math.min(54, Math.max(16, barStepW * 0.56));
@@ -532,8 +554,17 @@ export function FullscreenChartModal({
             className="block select-none"
           >
             <defs>
-              <clipPath id="fs-plot-clip">
-                <rect x={0} y={0} width={svgW} height={baselineY + 10} />
+              <clipPath id="fs-plot-reveal">
+                <rect
+                  x={0}
+                  y={0}
+                  width={
+                    effectiveEase >= 0.995
+                      ? svgW
+                      : Math.max(0, padL + plotW * effectiveEase + 14)
+                  }
+                  height={baselineY + 12}
+                />
               </clipPath>
               {computedSeries.map((s) => (
                 <linearGradient
@@ -573,9 +604,8 @@ export function FullscreenChartModal({
                 {visibleSeries[0].values.map((valUAH, idx) => {
                   const cx = padL + barStepW * idx + barStepW / 2;
                   const targetH = (Math.max(0, valUAH) / maxUAH) * plotH;
-                  const h = drawReady ? targetH : 0;
+                  const h = targetH * effectiveEase;
                   const y = baselineY - h;
-                  const dispVal = fromUAH(valUAH, displayCurrency, rates);
                   return (
                     <g key={idx}>
                       <rect
@@ -585,26 +615,22 @@ export function FullscreenChartModal({
                         height={Math.max(0, h)}
                         rx={Math.min(10, barW / 3)}
                         fill={visibleSeries[0].color}
-                        style={
-                          isZoomed
-                            ? undefined
-                            : {
-                                transition:
-                                  'height 0.55s cubic-bezier(0.22,1,0.36,1), y 0.55s cubic-bezier(0.22,1,0.36,1)',
-                              }
-                        }
                       />
-                      {showNumbers && valUAH > 0 && (
+                      {showNumbers && valUAH > 0 && effectiveEase > 0.04 && (
                         <text
                           x={cx}
-                          y={Math.max(14, baselineY - targetH - 7)}
+                          y={Math.max(14, y - 7)}
                           textAnchor="middle"
                           fill="#f8fafc"
                           fontSize="10.5"
                           fontWeight="800"
-                          style={{ opacity: drawReady ? 1 : 0, transition: 'opacity 0.45s ease 0.25s' }}
                         >
-                          {formatCompactChartNumber(dispVal, displayCurrency)}
+                          {formatAnimatedCompactChartNumber(
+                            valUAH,
+                            effectiveEase,
+                            displayCurrency,
+                            rates
+                          )}
                         </text>
                       )}
                       <text
@@ -658,7 +684,7 @@ export function FullscreenChartModal({
                     )}
                   </text>
                 ) : (
-                  <g clipPath="url(#fs-plot-clip)">
+                  <g clipPath="url(#fs-plot-reveal)">
                     {orderedSvgSeries.map((s) => {
                       const isFocused = activeFocusId === s.id;
                       const isDimmed = Boolean(activeFocusId && !isFocused);
@@ -670,15 +696,14 @@ export function FullscreenChartModal({
                           ? `${pathD} L ${pts[pts.length - 1].x.toFixed(1)} ${baselineY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${baselineY.toFixed(1)} Z`
                           : '';
                       const gradId = `fs-grad-${s.id.replace(/[^a-z0-9]/gi, '_')}`;
-                      const useInitialDrawDash = !isTotalLine && !isZoomed && !drawReady;
 
                       return (
                         <g
                           key={s.id}
                           data-fs-series-line={s.id}
                           style={{
-                            opacity: isDimmed ? 0.12 : drawReady ? 1 : 0,
-                            transition: isZoomed ? undefined : 'opacity 0.25s ease',
+                            opacity: isDimmed ? 0.12 : 1,
+                            transition: isZoomed ? undefined : 'opacity 0.22s ease',
                             cursor: computedSeries.length > 1 ? 'pointer' : 'default',
                           }}
                           onClick={() => toggleFocus(s.id)}
@@ -687,10 +712,7 @@ export function FullscreenChartModal({
                             <path
                               d={areaD}
                               fill={`url(#${gradId})`}
-                              style={{
-                                opacity: drawReady ? 0.85 : 0,
-                                transition: isZoomed ? undefined : 'opacity 0.5s ease',
-                              }}
+                              style={{ opacity: 0.85 * effectiveEase }}
                             />
                           )}
 
@@ -702,11 +724,7 @@ export function FullscreenChartModal({
                             strokeWidth={isFocused ? 4 : isTotalLine ? 3.2 : 3}
                             strokeLinecap="round"
                             strokeLinejoin="round"
-                            strokeDasharray={
-                              isTotalLine ? '7 4' : useInitialDrawDash ? 1000 : undefined
-                            }
-                            pathLength={useInitialDrawDash ? 1000 : undefined}
-                            strokeDashoffset={useInitialDrawDash ? 1000 : undefined}
+                            strokeDasharray={isTotalLine ? '7 4' : undefined}
                             style={
                               isZoomed
                                 ? undefined
@@ -727,9 +745,8 @@ export function FullscreenChartModal({
                             />
                           )}
 
-                          {/* Data points + optional numeric labels */}
+                          {/* Data points + optional smooth real-number labels */}
                           {pts.map((pt, pIdx) => {
-                            const dispVal = fromUAH(pt.valUAH, displayCurrency, rates);
                             return (
                               <g key={pIdx}>
                                 <circle
@@ -740,7 +757,7 @@ export function FullscreenChartModal({
                                   stroke={s.color}
                                   strokeWidth={2.5}
                                 />
-                                {showNumbers && pt.valUAH > 0 && !isDimmed && (
+                                {showNumbers && pt.valUAH > 0 && !isDimmed && effectiveEase > 0.05 && (
                                   <text
                                     x={pt.x}
                                     y={Math.max(14, pt.y - 10)}
@@ -749,7 +766,12 @@ export function FullscreenChartModal({
                                     fontSize="10.5"
                                     fontWeight="800"
                                   >
-                                    {formatCompactChartNumber(dispVal, displayCurrency)}
+                                    {formatAnimatedCompactChartNumber(
+                                      pt.valUAH,
+                                      effectiveEase,
+                                      displayCurrency,
+                                      rates
+                                    )}
                                   </text>
                                 )}
                               </g>
@@ -766,102 +788,158 @@ export function FullscreenChartModal({
         </div>
       </div>
 
-      {/* Bottom Interactive Series Legend — wrapping multi-line chips (no truncation) + ephemeral hide toggles */}
+      {/* Collapsible Bottom Indicator Legend Drawer — collapsed by default so chart fills the screen */}
       {computedSeries.length > 1 && (
         <div
           data-testid="fullscreen-chart-legend"
-          className="px-3 sm:px-5 pb-3 pt-2 border-t border-white/10 flex flex-wrap items-center gap-1.5 max-h-32 overflow-y-auto overscroll-contain shrink-0"
+          className="relative shrink-0 border-t border-white/10 bg-slate-950/95"
         >
-          {displayLegendSeries.map((s) => {
-            const total = s.values.reduce((a, b) => a + b, 0);
-            const isExcluded = excludedSet.has(s.id);
-            const active = !isExcluded && activeFocusId === s.id;
-            const dimmed = Boolean(activeFocusId && !active && !isExcluded);
-            const isTotalItem = Boolean(s.isTotal);
+          {/* Expandable upward dropdown panel with full wrapped indicator names & Eye hide toggles */}
+          {legendOpen && (
+            <div
+              data-testid="fs-legend-dropdown"
+              className="absolute left-0 right-0 bottom-full z-20 max-h-[46vh] overflow-y-auto overscroll-contain border-t border-white/15 bg-slate-950/96 backdrop-blur-xl shadow-2xl shadow-black/70 px-3 sm:px-5 py-3"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                {displayLegendSeries.map((s) => {
+                  const total = s.values.reduce((a, b) => a + b, 0);
+                  const isExcluded = excludedSet.has(s.id);
+                  const active = !isExcluded && activeFocusId === s.id;
+                  const dimmed = Boolean(activeFocusId && !active && !isExcluded);
+                  const isTotalItem = Boolean(s.isTotal);
 
-            return (
-              <div
-                key={s.id}
-                data-testid={`fs-legend-chip-${s.id}`}
-                data-series-id={s.id}
-                data-excluded={isExcluded ? 'true' : 'false'}
-                className={`inline-flex items-stretch max-w-full rounded-2xl text-xs font-extrabold border transition-all ${
-                  isExcluded
-                    ? 'bg-white/5 border-dashed border-white/20 text-slate-400 opacity-55'
-                    : active
-                      ? 'bg-white/20 border-white/60 text-white'
-                      : dimmed
-                        ? 'bg-white/5 border-white/10 text-slate-400 opacity-60'
-                        : isTotalItem
-                          ? 'bg-sky-500/15 border-sky-400/45 text-sky-100 hover:bg-sky-500/20'
-                          : 'bg-white/10 border-white/20 text-slate-100 hover:bg-white/15'
-                }`}
-              >
-                <button
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => toggleFocus(s.id)}
-                  className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 min-w-0 text-left cursor-pointer"
-                >
-                  {isTotalItem ? (
-                    <span
-                      className="w-3.5 h-0 border-t-2 border-dashed shrink-0"
-                      style={{ borderColor: s.color }}
-                    />
-                  ) : (
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: s.color }}
-                    />
-                  )}
-                  <span
-                    className={`whitespace-normal break-words leading-tight ${
-                      isExcluded ? 'line-through' : ''
-                    }`}
-                  >
-                    {s.name}
-                  </span>
-                  <span className="text-[11px] opacity-85 tabular-nums shrink-0">
-                    {formatMoney(total, lang, displayCurrency, rates, false)}
-                  </span>
-                </button>
+                  return (
+                    <div
+                      key={s.id}
+                      data-testid={`fs-legend-chip-${s.id}`}
+                      data-series-id={s.id}
+                      data-excluded={isExcluded ? 'true' : 'false'}
+                      className={`inline-flex items-stretch max-w-full rounded-2xl text-xs font-extrabold border transition-all ${
+                        isExcluded
+                          ? 'bg-white/5 border-dashed border-white/20 text-slate-400 opacity-55'
+                          : active
+                            ? 'bg-white/20 border-white/60 text-white'
+                            : dimmed
+                              ? 'bg-white/5 border-white/10 text-slate-400 opacity-60'
+                              : isTotalItem
+                                ? 'bg-sky-500/15 border-sky-400/45 text-sky-100 hover:bg-sky-500/20'
+                                : 'bg-white/10 border-white/20 text-slate-100 hover:bg-white/15'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleFocus(s.id)}
+                        className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1.5 min-w-0 text-left cursor-pointer"
+                      >
+                        {isTotalItem ? (
+                          <span
+                            className="w-3.5 h-0 border-t-2 border-dashed shrink-0"
+                            style={{ borderColor: s.color }}
+                          />
+                        ) : (
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: s.color }}
+                          />
+                        )}
+                        <span
+                          className={`whitespace-normal break-words leading-tight ${
+                            isExcluded ? 'line-through' : ''
+                          }`}
+                        >
+                          {s.name}
+                        </span>
+                        <span className="text-[11px] opacity-85 tabular-nums shrink-0">
+                          {formatAnimatedMoney(total, effectiveEase, lang, displayCurrency, rates, false)}
+                        </span>
+                      </button>
 
-                <button
-                  type="button"
-                  data-testid={`fs-exclude-${s.id}`}
-                  aria-pressed={isExcluded}
-                  aria-label={
-                    isExcluded
-                      ? pickLang(lang, `Show ${s.name}`, `Показать ${s.name}`, `Показати ${s.name}`)
-                      : pickLang(lang, `Hide ${s.name}`, `Скрыть ${s.name}`, `Приховати ${s.name}`)
-                  }
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleToggleExclude(s.id);
-                  }}
-                  className="px-2 py-1.5 flex items-center justify-center shrink-0 border-l border-white/15 hover:bg-white/15 text-slate-300 hover:text-white rounded-r-2xl cursor-pointer"
-                >
-                  {isExcluded ? (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  ) : (
-                    <Eye className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                      <button
+                        type="button"
+                        data-testid={`fs-exclude-${s.id}`}
+                        aria-pressed={isExcluded}
+                        aria-label={
+                          isExcluded
+                            ? pickLang(lang, `Show ${s.name}`, `Показать ${s.name}`, `Показати ${s.name}`)
+                            : pickLang(lang, `Hide ${s.name}`, `Скрыть ${s.name}`, `Приховати ${s.name}`)
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleExclude(s.id);
+                        }}
+                        className="px-2 py-1.5 flex items-center justify-center shrink-0 border-l border-white/15 hover:bg-white/15 text-slate-300 hover:text-white rounded-r-2xl cursor-pointer"
+                      >
+                        {isExcluded ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
+            </div>
+          )}
 
-          {excludedIds.length > 0 && (
+          {/* Compact single-row dropdown trigger bar */}
+          <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2">
             <button
               type="button"
-              data-testid="fs-restore-all-btn"
-              onClick={() => setExcludedIds([])}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-2xl text-xs font-black border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+              data-testid="fs-legend-toggle"
+              aria-expanded={legendOpen}
+              onClick={() => setLegendOpen((prev) => !prev)}
+              className="flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/15 text-left transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-3 h-3" />
-              <span>{pickLang(lang, 'Show all', 'Показать все', 'Показати всі')}</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center -space-x-1 shrink-0">
+                  {computedSeries.slice(0, 4).map((s) => (
+                    <span
+                      key={s.id}
+                      className="w-2.5 h-2.5 rounded-full ring-1 ring-slate-950"
+                      style={{ backgroundColor: s.color }}
+                    />
+                  ))}
+                </div>
+                <span className="text-xs font-extrabold text-slate-100 shrink-0">
+                  {pickLang(lang, 'Indicators', 'Показатели', 'Показники')}{' '}
+                  <span className="text-slate-400 tabular-nums">
+                    ({visibleSeries.length}/{computedSeries.length})
+                  </span>
+                </span>
+                {activeFocusSeries && (
+                  <span className="text-[11px] font-bold text-sky-300 truncate">
+                    · {activeFocusSeries.name}
+                  </span>
+                )}
+                {!activeFocusSeries && excludedIds.length > 0 && (
+                  <span className="text-[11px] font-bold text-amber-300 shrink-0">
+                    · {pickLang(lang, 'Hidden', 'Скрыто', 'Приховано')}: {excludedIds.length}
+                  </span>
+                )}
+              </div>
+              <span className="shrink-0 text-slate-300 flex items-center">
+                {legendOpen ? (
+                  <ChevronDown className="w-4 h-4" />
+                ) : (
+                  <ChevronUp className="w-4 h-4" />
+                )}
+              </span>
             </button>
-          )}
+
+            {excludedIds.length > 0 && (
+              <button
+                type="button"
+                data-testid="fs-restore-all-btn"
+                onClick={() => setExcludedIds([])}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-black border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>{pickLang(lang, 'Show all', 'Все', 'Всі')}</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

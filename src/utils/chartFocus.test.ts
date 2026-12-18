@@ -6,7 +6,9 @@ import {
   computeActiveChartMax,
   computeChartScrollTarget,
   computeFullscreenScrollZoom,
+  computeRealAnimatedAmount,
   computeVisiblePeriodMax,
+  easeOutCubic,
   reorderSeriesWithFocus,
   toggleExcludedSeriesId,
 } from './chartFocus';
@@ -189,4 +191,27 @@ test('computeFullscreenScrollZoom anchors pinch midpoint and clamps zoom & scrol
   });
   assert.equal(clampedMin.zoom, 1);
   assert.equal(clampedMin.scrollTop, 0);
+});
+
+test('easeOutCubic and computeRealAnimatedAmount count real integers without inventing fake decimals', () => {
+  assert.equal(easeOutCubic(0), 0);
+  assert.equal(easeOutCubic(1), 1);
+  assert.ok(easeOutCubic(0.5) > 0.5 && easeOutCubic(0.5) < 1);
+
+  // Small integer (7): counts smoothly 0 -> 1 -> ... -> 7 with strictly integer steps (zero fake decimals!)
+  const seen = new Set<number>();
+  for (let i = 0; i <= 20; i += 1) {
+    const val = computeRealAnimatedAmount(7, i / 20);
+    assert.equal(Number.isInteger(val), true, `Expected integer step for target=7, got ${val}`);
+    assert.ok(val >= 0 && val <= 7);
+    seen.add(val);
+  }
+  assert.equal(computeRealAnimatedAmount(7, 0), 0);
+  assert.equal(computeRealAnimatedAmount(7, 1), 7);
+  assert.ok(seen.has(1) && seen.has(3) && seen.has(5) && seen.has(7));
+
+  // Real decimal amount (8.50): preserves real 2-decimal precision cleanly
+  assert.equal(computeRealAnimatedAmount(8.5, 0), 0);
+  assert.equal(computeRealAnimatedAmount(8.5, 0.5), 4.25);
+  assert.equal(computeRealAnimatedAmount(8.5, 1), 8.5);
 });
