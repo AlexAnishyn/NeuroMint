@@ -6,9 +6,14 @@ import {
   ART_DETAIL_INITIAL_VISIBLE,
   ART_DETAIL_PAGE_STEP,
   POLLINATIONS_DEFAULT_TIMEOUT_MS,
+  POLLINATIONS_OUTPUT_HEIGHT,
+  POLLINATIONS_OUTPUT_WIDTH,
+  POLLINATIONS_REQUEST_HEIGHT,
+  POLLINATIONS_REQUEST_WIDTH,
   buildPollinationsArtPrompt,
   buildPollinationsImageUrl,
   clearOpenSourceArtCache,
+  computePollinationsWatermarkCrop,
   computeSaliencyGrid,
   describeSpatialZone,
   generatePollinationsArtWithFallback,
@@ -90,6 +95,11 @@ test('buildPollinationsArtPrompt places each category object into the exact spat
   assert.ok(prompt.includes('Mesoamerican jungle ruins'), 'Prompt should describe world scene');
   assert.ok(prompt.includes('STRICTLY NO TEXT'), 'Prompt must enforce no garbled AI text');
   assert.ok(prompt.includes('NO NUMBERS'), 'Prompt must forbid AI-drawn numbers');
+  assert.ok(prompt.includes('NO WATERMARKS'), 'Prompt must forbid watermarks');
+  assert.ok(
+    prompt.includes('densely packed with vibrant diverse objects'),
+    'Prompt must request rich diverse objects across the scene'
+  );
 
   const categorySpots = aztec.hotspots.filter((h) => h.kind === 'category');
   categorySpots.forEach((spot) => {
@@ -180,13 +190,33 @@ test('snapHotspotsToPixelSaliency binds category sums onto real painted visual l
   }
 });
 
-test('buildPollinationsImageUrl builds 768x1024 nologo flux URL and default timeout is 15 seconds', () => {
+test('buildPollinationsImageUrl requests taller 768x1120 portrait and computePollinationsWatermarkCrop cleanly trims bottom watermark strip to exact 3:4', () => {
   assert.equal(POLLINATIONS_DEFAULT_TIMEOUT_MS, 15_000);
+  assert.equal(POLLINATIONS_REQUEST_WIDTH, 768);
+  assert.equal(POLLINATIONS_REQUEST_HEIGHT, 1120);
   const url = buildPollinationsImageUrl('enchanted forest clearing', 42);
   assert.ok(url.startsWith('https://image.pollinations.ai/prompt/'));
-  assert.ok(url.includes('width=768&height=1024'));
+  assert.ok(url.includes('width=768&height=1120'));
   assert.ok(url.includes('model=flux'));
   assert.ok(url.includes('nologo=true'));
+
+  // Standard 768x1120 response -> crops exact top 768x1024, discarding bottom 96px (8.57%) watermark band
+  const cropTall = computePollinationsWatermarkCrop(768, 1120);
+  assert.deepEqual(cropTall, {
+    sx: 0,
+    sy: 0,
+    sw: 768,
+    sh: 1024,
+    outWidth: POLLINATIONS_OUTPUT_WIDTH,
+    outHeight: POLLINATIONS_OUTPUT_HEIGHT,
+  });
+  assert.ok(1120 - (cropTall.sy + cropTall.sh) >= 90, 'Must discard >= 90px bottom watermark margin');
+
+  // Even if server ignores tall height and returns 768x1024, still trims bottom >= 8.5% while preserving exact 3:4
+  const cropStd = computePollinationsWatermarkCrop(768, 1024);
+  assert.equal(cropStd.sy, 0);
+  assert.ok(1024 - cropStd.sh >= 85, 'Must discard bottom watermark strip on 768x1024 too');
+  assert.ok(Math.abs(cropStd.sw / cropStd.sh - 0.75) < 0.01, 'Cropped region must keep 3:4 aspect ratio');
 });
 
 test('repeated Generate clicks always retry Pollinations fresh (timeout -> offline, next click -> Pollinations, next click -> timeout)', async () => {

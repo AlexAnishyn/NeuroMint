@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar as CalendarIcon,
   Check,
@@ -134,6 +134,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
   const searchQuery =
     controlledSearchQuery !== undefined ? controlledSearchQuery : internalSearchQuery;
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const setSearchQuery = (q: string) => {
     if (onSearchQueryChange) onSearchQueryChange(q);
     else setInternalSearchQuery(q);
@@ -163,8 +164,8 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
           (u) => getUtilityServiceMeta(u.title, services, 0, u.service).key === selectedServiceKey
         )
       : byPayer;
-    return filterCombinedUtilitiesBySearch(byService, searchQuery, displayCurrency, rates);
-  }, [entries, payerFilter, selectedServiceKey, services, searchQuery, displayCurrency, rates]);
+    return filterCombinedUtilitiesBySearch(byService, deferredSearchQuery, displayCurrency, rates);
+  }, [entries, payerFilter, selectedServiceKey, services, deferredSearchQuery, displayCurrency, rates]);
 
   const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
   const remainingCount = Math.max(0, visible.length - pagedVisible.length);
@@ -179,7 +180,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   useEffect(() => {
     setSelectedIds(new Set());
     setVisibleCount(PAGE_SIZE);
-  }, [periodKey, selectedServiceKey, payerFilter, searchQuery]);
+  }, [periodKey, selectedServiceKey, payerFilter, deferredSearchQuery]);
 
   useEffect(() => {
     if (clearSelectionSignal && clearSelectionSignal > 0) {

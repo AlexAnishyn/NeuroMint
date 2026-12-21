@@ -11,6 +11,7 @@ import {
   buildUtilityTrendSeries,
   deleteUtilityService,
   extractUniqueUtilityServices,
+  filterCombinedUtilitiesBySearch,
   filterUtilitiesByPeriod,
   filterUtilitiesBySearch,
   getDefaultUtilityServices,
@@ -315,5 +316,53 @@ describe('utilities autonomous tracker logic', () => {
     assert.equal(synthetic[0].utilityService, 'Домофон');
     assert.deepEqual(txSubInfo(myOps[0], 'ru'), { id: 'intercom', name: 'Домофон' });
     assert.deepEqual(txSubInfo(synthetic[0], 'uk'), { id: 'intercom', name: 'Домофон' });
+  });
+
+  it('supports cross-script Cyrillic-Latin, phonetic, and wrong-layout search in combined utilities', () => {
+    const myOps: Transaction[] = [
+      {
+        id: 'tx_heat',
+        title: 'Прочее (тепловая энергия)',
+        amount: 1850,
+        currency: 'UAH',
+        amountUAH: 1850,
+        type: 'expense',
+        category: UTILITIES_CATEGORY_ID,
+        date: '2026-12-08',
+      },
+      {
+        id: 'tx_arvut_ru',
+        title: 'Арвут сервис',
+        amount: 420,
+        currency: 'UAH',
+        amountUAH: 420,
+        type: 'expense',
+        category: UTILITIES_CATEGORY_ID,
+        date: '2026-12-09',
+      },
+    ];
+    const relUtils: UtilityRecord[] = [
+      {
+        id: 'rel_arvut_en',
+        title: 'Arvut water meter',
+        amount: 310,
+        currency: 'UAH',
+        amountUAH: 310,
+        date: '2026-12-10',
+      },
+    ];
+    const combined = buildCombinedUtilityEntries(myOps, relUtils, RATES);
+
+    const byLatin = filterCombinedUtilitiesBySearch(combined, 'arvut', 'UAH', RATES);
+    assert.deepEqual(byLatin.map((e) => e.id).sort(), ['mine_tx_arvut_ru', 'rel_rel_arvut_en']);
+
+    const byCyr = filterCombinedUtilitiesBySearch(combined, 'Арвут', 'UAH', RATES);
+    assert.deepEqual(byCyr.map((e) => e.id).sort(), ['mine_tx_arvut_ru', 'rel_rel_arvut_en']);
+
+    const byLayout = filterCombinedUtilitiesBySearch(combined, 'fhden', 'UAH', RATES);
+    assert.deepEqual(byLayout.map((e) => e.id).sort(), ['mine_tx_arvut_ru', 'rel_rel_arvut_en']);
+
+    const byTeplo = filterCombinedUtilitiesBySearch(combined, 'teplo', 'UAH', RATES);
+    assert.deepEqual(byTeplo.map((e) => e.id), ['mine_tx_heat']);
   });
 });

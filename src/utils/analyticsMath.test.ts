@@ -7,6 +7,7 @@ import {
   groupTransactionsByPeriod,
   monthTickLabelNominative,
   txDetailItemInfo,
+  txSubInfo,
 } from './analyticsMath';
 
 const RATES = { USD: 41.5, EUR: 45.2, RUB: 0.47 };
@@ -211,4 +212,69 @@ test('buildDrilldownData tracks subItemCount at Level 1 and drills into sub-cate
   assert.equal(gasFocused.periodTotalUAH, 1000);
   assert.equal(Math.round(gasFocused.periodSharePct), 23);
 });
+
+test('txSubInfo and buildDrilldownData group "прочее (тепловая энергия)" under Heating, never Electricity', () => {
+  const base = {
+    amount: 1500,
+    currency: 'UAH' as const,
+    amountUAH: 1500,
+    type: 'expense' as const,
+    category: '💡 Коммуналка',
+    date: '2026-11-15',
+  };
+
+  assert.deepEqual(
+    txSubInfo({ ...base, id: 'h1', title: 'прочее (тепловая энергия)' }, 'ru'),
+    { id: 'heat', name: 'Отопление' }
+  );
+  assert.deepEqual(
+    txSubInfo({ ...base, id: 'h2', title: 'Прочее (тепловая энергия)', utilityService: 'Прочее' }, 'ru'),
+    { id: 'heat', name: 'Отопление' }
+  );
+  assert.deepEqual(
+    txSubInfo({ ...base, id: 'h3', title: 'теплоэнерго' }, 'ru'),
+    { id: 'heat', name: 'Отопление' }
+  );
+  assert.deepEqual(
+    txSubInfo({ ...base, id: 'h4', title: 'теплоенергія' }, 'uk'),
+    { id: 'heat', name: 'Опалення' }
+  );
+  assert.deepEqual(
+    txSubInfo({ ...base, id: 'p1', title: 'Электроэнергия' }, 'ru'),
+    { id: 'power', name: 'Свет' }
+  );
+  assert.deepEqual(
+    txSubInfo({ ...base, id: 'p2', title: 'Облэнерго' }, 'ru'),
+    { id: 'power', name: 'Свет' }
+  );
+
+  const txs: Transaction[] = [
+    { ...base, id: 't1', title: 'прочее (тепловая энергия)', amount: 1850, amountUAH: 1850 },
+    { ...base, id: 't2', title: 'Отопление', amount: 1200, amountUAH: 1200 },
+    { ...base, id: 't3', title: 'Свет электроэнергия', amount: 920, amountUAH: 920 },
+  ];
+
+  const drill = buildDrilldownData(
+    txs,
+    txs,
+    '💡 Коммуналка',
+    'expense',
+    null,
+    'ru',
+    RATES,
+    2026,
+    10,
+    null,
+    null,
+    false
+  );
+  const heatSeries = drill.allSeries.find((s) => s.id === 'heat');
+  const powerSeries = drill.allSeries.find((s) => s.id === 'power');
+  assert.ok(heatSeries, 'Expected Heating series');
+  assert.ok(powerSeries, 'Expected Electricity series');
+  assert.equal(heatSeries.total, 3050, 'Thermal energy must be summed inside Heating');
+  assert.equal(heatSeries.subItemCount, 2, 'Heating should show 2 distinct items for 2nd-level drilldown');
+  assert.equal(powerSeries.total, 920, 'Electricity must NOT include thermal energy');
+});
+
 

@@ -28,6 +28,13 @@ export interface GeneratePollinationsArtOptions {
 }
 
 export const POLLINATIONS_DEFAULT_TIMEOUT_MS = 15_000;
+export const POLLINATIONS_REQUEST_WIDTH = 768;
+/** Request ~9.4% extra bottom height so trimming the bottom watermark strip yields a crisp, unstretched 768x1024 (3:4) image. */
+export const POLLINATIONS_REQUEST_HEIGHT = 1120;
+export const POLLINATIONS_OUTPUT_WIDTH = 768;
+export const POLLINATIONS_OUTPUT_HEIGHT = 1024;
+/** Guaranteed bottom-edge crop fraction (8.5%) that completely eliminates the ~4.5% bottom-right pollinations.ai logo badge. */
+export const POLLINATIONS_WATERMARK_TRIM_RATIO = 0.085;
 const MAX_CACHE_ENTRIES = 24;
 
 const artworkCache = new Map<string, ArtGenerationResult>();
@@ -166,64 +173,64 @@ export function mapCategoryToVisualObject(
   const hay = `${label} ${categoryId || ''}`.toLowerCase();
 
   if (/(фриланс|freelance|подработ|проект|бизнес|business)/i.test(hay)) {
-    return 'an ornate golden coin pouch and glowing artisan desk';
+    return 'a bustling artisan workshop desk with golden coin pouches, glowing brass astrolabe, rolled parchments and flickering candles';
   }
   if (/(инвестиц|invest|акци|дивиденд|крипт)/i.test(hay)) {
-    return 'a gleaming crystal observatory beside a golden sprouting tree';
+    return 'a gleaming crystal-domed observatory beside a golden fruit-bearing tree, brass telescope and sparkling gemstones';
   }
   if (txType === 'income' || /(зарплат|доход|salary|bonus|преми|аванс|стипенд)/i.test(hay)) {
-    return 'an open glowing golden treasure chest overflowing with coins and gems';
+    return 'an open glowing golden treasure chest overflowing with glittering coins, jeweled goblets and a carved honey-gold beehive';
   }
   if (/(коммунал|свет|вода|газ|электр|отоплен|интернет|связ|utilit)/i.test(hay)) {
-    return 'a glowing lantern tower with warm waterwheel and crystal lamps';
+    return 'a glowing ornate lantern tower with a turning wooden waterwheel, warm hearth chimney, crystal lamps and sparkling brook';
   }
   if (/(жиль|аренд|кварт|дом|ипотек|ремонт|rent|housing|home)/i.test(hay)) {
-    return 'a cozy illuminated house with warm glowing windows and tiled roof';
+    return 'a cozy storybook cottage with glowing amber windows, mossy tiled roof, stone steps, wooden porch and overflowing flower boxes';
   }
   if (/(бензин|окко|топлив|заправк|транспорт|авто|такси|метро|проезд|fuel|car|transport)/i.test(hay)) {
-    return 'a charming vintage vehicle or glowing travel carriage beside a fuel lantern';
+    return 'a charming brightly painted vintage car or ornate travel carriage parked beside a glowing roadside lantern pump and stacked luggage';
   }
   if (/(кафе|кофе|ужин|обед|ресторан|бар|пицц|суши|cafe|coffee|dinner|dining)/i.test(hay)) {
-    return 'an inviting outdoor cafe table with steaming coffee cups and warm pastries';
+    return 'an inviting outdoor cafe table draped in a patterned cloth with steaming coffee cups, fresh pastries, ceramic bowls and warm lanterns';
   }
   if (/(продукт|сильпо|атб|маркет|супермаркет|еда|рынок|grocer|market)/i.test(hay)) {
-    return 'a colorful open-air market stall brimming with woven baskets of fresh fruit and bread';
+    return 'a vibrant overflowing open-air market stall packed with woven baskets of glossy red apples, golden bread loaves, pumpkins and terracotta spice jars';
   }
   if (/(здоров|аптек|врач|лекарств|медиц|health|pharmacy|clinic)/i.test(hay)) {
-    return 'a cozy apothecary pavilion with glowing emerald herbal bottles';
+    return 'a lush apothecary garden pavilion with glowing emerald herbal flasks, hanging lavender bundles, honey jars and wooden shelves';
   }
   if (/(развлеч|кино|концерт|игр|театр|отдых|entertain|cinema|fun)/i.test(hay)) {
-    return 'a festive miniature carnival stage illuminated by warm fairy lights';
+    return 'a festive miniature carnival stage draped in warm string fairy lights, colorful pennants, masks and musical instruments';
   }
   if (/(одежд|обув|шопинг|покупк|магазин|cloth|shop|fashion)/i.test(hay)) {
-    return 'a charming craft boutique awning displaying colorful woven fabrics';
+    return 'a charming craft boutique canopy displaying colorful folded fabrics, woven rugs, hats and hanging brass lamps';
   }
   if (/(путешеств|поездк|билет|отель|отпуск|travel|flight|hotel)/i.test(hay)) {
-    return 'a picturesque wooden sailboat or colorful hot-air balloon ready to depart';
+    return 'a picturesque wooden sailboat and colorful hot-air balloon beside leather travel trunks and a brass compass';
   }
   if (/(образован|учёб|учеб|курс|книг|school|educat|book)/i.test(hay)) {
-    return 'a warm storybook library turret stacked with leather-bound books';
+    return 'a warm storybook library turret stacked with colorful leather-bound books, brass globe, inkwells and a perched owl';
   }
   if (/(питомц|кот|собак|животн|pet|vet)/i.test(hay)) {
-    return 'a friendly companion pet sitting beside a cozy woven basket';
+    return 'an adorable expressive companion pet sitting beside a woven basket of treats, colorful toys and blooming wildflowers';
   }
   if (/(подар|цвет|праздник|gift|flower)/i.test(hay)) {
-    return 'an ornate ribbon-wrapped gift chest surrounded by blooming flowers';
+    return 'ornate ribbon-wrapped gift boxes surrounded by lush blooming flower bouquets, ceramic vases and twinkling fireflies';
   }
   if (/(спорт|фитнес|зал|gym|sport)/i.test(hay)) {
-    return 'an energetic sunlit courtyard fountain with athletic banners';
+    return 'an energetic sunlit stone courtyard fountain adorned with fluttering colorful banners, wooden gear racks and garlands';
   }
-  return 'a distinct illuminated storybook merchant pavilion';
+  return 'a lively illuminated storybook merchant cart brimming with colorful ceramic pottery, woven baskets, lanterns and curiosities';
 }
 
 /**
- * Builds a vivid 3:4 portrait text-free Pollinations prompt whose visual landmarks
+ * Builds a vivid, object-rich vertical text-free Pollinations prompt whose visual landmarks
  * are spatially anchored to the exact canvas zones of each category's amount.
  */
 export function buildPollinationsArtPrompt(scene: ArtSceneModel): string {
   const worldDesc =
     WORLD_SCENE_DESCRIPTIONS[scene.plateKey] ||
-    `${scene.resolvedStyleName.en} richly illustrated storybook world with friendly living creatures`;
+    `${scene.resolvedStyleName.en} colorful bustling storybook world with friendly creatures`;
 
   const categoryPlacements = scene.hotspots
     .filter((h) => h.kind === 'category')
@@ -236,14 +243,14 @@ export function buildPollinationsArtPrompt(scene: ArtSceneModel): string {
 
   const placementClause =
     categoryPlacements.length > 0
-      ? `Spatial landmark layout: ${categoryPlacements.join('; ')}.`
-      : 'Distinct storybook landmarks across the middle and foreground.';
+      ? `Key objects: ${categoryPlacements.join('; ')}.`
+      : 'Key objects: glowing treasure chest, cozy timber cottage, bustling fruit market stall with woven baskets, outdoor cafe table with steaming coffee, colorful travel carriage and friendly animals.';
 
   return [
-    `3:4 vertical painterly storybook illustration of ${worldDesc}.`,
-    'Open luminous sky across top 30%; distinct focal landmarks and friendly creatures in lower 70%.',
+    `3:4 vertical richly crowded storybook diorama illustration packed with many vibrant diverse objects, cute animals, cozy buildings, market baskets, lanterns, vehicles, pottery, flowers and bustling details in ${worldDesc}.`,
     placementClause,
-    'Warm cinematic lighting, vibrant illustration, STRICTLY NO TEXT, NO LETTERS, NO NUMBERS, NO SIGNS, NO WATERMARKS.',
+    'Keep top 28% as bright open sky; lower 72% densely packed with vibrant diverse objects, ornate props, cobblestone paths, bridges, sparkling water and charming creatures.',
+    'Vibrant saturated fairytale colors, crisp Studio Ghibli and Pixar storybook detail, warm golden sunlight, STRICTLY NO TEXT, NO LETTERS, NO NUMBERS, NO WORDS, NO SIGNS, NO LOGOS, NO WATERMARKS.',
   ].join(' ');
 }
 
@@ -252,12 +259,110 @@ export function buildPollinationsImageUrl(
   seed: number,
   options?: { width?: number; height?: number; model?: string }
 ): string {
-  const width = options?.width ?? 768;
-  const height = options?.height ?? 1024;
+  const width = options?.width ?? POLLINATIONS_REQUEST_WIDTH;
+  const height = options?.height ?? POLLINATIONS_REQUEST_HEIGHT;
   const model = options?.model ?? 'flux';
   const safeSeed = (Math.abs(Math.floor(seed)) % 9999999) + 1;
   const encoded = encodeURIComponent(prompt);
   return `https://image.pollinations.ai/prompt/${encoded}?width=${width}&height=${height}&seed=${safeSeed}&model=${encodeURIComponent(model)}&nologo=true`;
+}
+
+export interface WatermarkCropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  outWidth: number;
+  outHeight: number;
+}
+
+/**
+ * Computes a top-anchored 3:4 source crop rectangle that ALWAYS excludes at least the bottom
+ * `trimBottomRatio` (8.5%) strip where Pollinations stamps its bottom-right logo watermark.
+ * For our default 768x1120 request, this crops the exact top 768x1024 region with zero distortion.
+ */
+export function computePollinationsWatermarkCrop(
+  srcWidth: number,
+  srcHeight: number,
+  trimBottomRatio = POLLINATIONS_WATERMARK_TRIM_RATIO,
+  targetAspect = POLLINATIONS_OUTPUT_WIDTH / POLLINATIONS_OUTPUT_HEIGHT
+): WatermarkCropRect {
+  const safeSrcW = Math.max(1, Math.floor(srcWidth));
+  const safeSrcH = Math.max(1, Math.floor(srcHeight));
+  const clampedTrim = Math.max(0.06, Math.min(0.25, trimBottomRatio));
+  const usableH = Math.max(1, Math.floor(safeSrcH * (1 - clampedTrim)));
+
+  let sw: number;
+  let sh: number;
+  if (safeSrcW / usableH > targetAspect) {
+    sh = usableH;
+    sw = Math.max(1, Math.min(safeSrcW, Math.round(sh * targetAspect)));
+  } else {
+    sw = safeSrcW;
+    sh = Math.max(1, Math.min(usableH, Math.round(sw / targetAspect)));
+  }
+
+  const sx = Math.max(0, Math.floor((safeSrcW - sw) / 2));
+  const sy = 0;
+
+  return {
+    sx,
+    sy,
+    sw,
+    sh,
+    outWidth: POLLINATIONS_OUTPUT_WIDTH,
+    outHeight: POLLINATIONS_OUTPUT_HEIGHT,
+  };
+}
+
+/**
+ * Browser helper: trims off the bottom Pollinations watermark strip cleanly on an offscreen canvas
+ * and outputs a razor-sharp 768x1024 (3:4) JPEG data URL with zero watermark remnants.
+ */
+export async function stripPollinationsWatermarkDataUrl(rawDataUrl: string): Promise<string> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return rawDataUrl;
+  }
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.crossOrigin = 'anonymous';
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = rawDataUrl;
+    });
+
+    const srcW = img.naturalWidth || img.width;
+    const srcH = img.naturalHeight || img.height;
+    if (srcW < 32 || srcH < 32) return rawDataUrl;
+
+    const crop = computePollinationsWatermarkCrop(srcW, srcH);
+    const canvas = document.createElement('canvas');
+    canvas.width = crop.outWidth;
+    canvas.height = crop.outHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return rawDataUrl;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(
+      img,
+      crop.sx,
+      crop.sy,
+      crop.sw,
+      crop.sh,
+      0,
+      0,
+      crop.outWidth,
+      crop.outHeight
+    );
+
+    const cleaned = canvas.toDataURL('image/jpeg', 0.93);
+    return cleaned && cleaned.length > 256 ? cleaned : rawDataUrl;
+  } catch {
+    return rawDataUrl;
+  }
 }
 
 /**
@@ -614,7 +719,8 @@ export async function fetchPollinationsArtwork(
     if (!blob || blob.size < 256) {
       throw new Error('Pollinations returned empty image');
     }
-    const dataUrl = await blobToDataUrl(blob);
+    const rawDataUrl = await blobToDataUrl(blob);
+    const dataUrl = await stripPollinationsWatermarkDataUrl(rawDataUrl);
     return { dataUrl };
   } catch (err) {
     if (isTimedOut()) {

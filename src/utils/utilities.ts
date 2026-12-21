@@ -17,6 +17,12 @@ import {
   type PeriodBucket,
 } from './analyticsMath';
 import { convertCurrency, fromUAH, toUAH, txAmountUAH } from './currency';
+import {
+  buildCrossScriptIndex,
+  buildQueryTokenVariants,
+  tokenMatchesCrossScriptIndex,
+  type CrossScriptIndex,
+} from './crossScriptSearch';
 import { parseVoiceTransactions } from './voiceParser';
 
 export const STORAGE_KEY_UTILITIES = 'my_budget_utilities_v1';
@@ -448,9 +454,14 @@ export interface UtilityVoiceDraft {
 
 const UTILITY_SYNONYM_GROUPS: Array<{ icon: string; serviceId: string; pattern: RegExp }> = [
   {
+    icon: '🌡️',
+    serviceId: 'svc_heating',
+    pattern: /(отоплен|опален|теплов|тепло|heat|котел|батаре)/i,
+  },
+  {
     icon: '⚡',
     serviceId: 'svc_electricity',
-    pattern: /(свет|света|свету|світл|електр|электр|electric|power|дтек|dtek|yasno|ясно|квт)/i,
+    pattern: /(свет|света|свету|світл|електр|электр|electric|power|обленерго|облэнерго|дтек|dtek|yasno|ясно|квт)/i,
   },
   {
     icon: '🔥',
@@ -461,11 +472,6 @@ const UTILITY_SYNONYM_GROUPS: Array<{ icon: string; serviceId: string; pattern: 
     icon: '💧',
     serviceId: 'svc_water',
     pattern: /(вод[ауыеойі]?|водо[а-яёіїєґ]*|water|водоканал|каналіз|канализ)/i,
-  },
-  {
-    icon: '🌡️',
-    serviceId: 'svc_heating',
-    pattern: /(отоплен|опален|тепло|heat|батаре)/i,
   },
   {
     icon: '🌐',
@@ -956,6 +962,19 @@ export function filterCombinedUtilitiesByPayer(
   return list.filter((item) => item.source === payer);
 }
 
+const combinedUtilSearchCache = new WeakMap<
+  CombinedUtilityEntry,
+  { sig: string; haystack: string; crossScript: CrossScriptIndex }
+>();
+
+let lastUtilSearchCache: {
+  list: CombinedUtilityEntry[];
+  query: string;
+  displayCurrency: CurrencyCode;
+  rates: ExchangeRates;
+  result: CombinedUtilityEntry[];
+} | null = null;
+
 export function filterCombinedUtilitiesBySearch(
   list: CombinedUtilityEntry[],
   query: string,
@@ -964,13 +983,46 @@ export function filterCombinedUtilitiesBySearch(
 ): CombinedUtilityEntry[] {
   const q = query.trim().toLowerCase();
   if (!q) return list;
+
+  if (
+    lastUtilSearchCache &&
+    lastUtilSearchCache.list === list &&
+    lastUtilSearchCache.query === query &&
+    lastUtilSearchCache.displayCurrency === displayCurrency &&
+    lastUtilSearchCache.rates === rates
+  ) {
+    return lastUtilSearchCache.result;
+  }
+
   const tokens = q.split(/\s+/).filter(Boolean);
-  return list.filter((item) => {
-    const converted = Math.round(combinedUtilityAmountInCurrency(item, displayCurrency, rates));
-    const sourceLabel = item.source === 'mine' ? 'мои мой я mine' : 'родственники родители relatives';
-    const haystack = `${item.title} ${item.service || ''} ${item.date} ${item.amount} ${item.currency} ${converted} ${sourceLabel}`.toLowerCase();
-    return tokens.every((tok) => haystack.includes(tok));
+  const tokenPairs = tokens.map((tok) => ({
+    tok,
+    variants: buildQueryTokenVariants(tok),
+  }));
+  const ctxSig = `${displayCurrency}|${rates.USD}|${rates.EUR}|${rates.RUB}`;
+
+  const result = list.filter((item) => {
+    let cached = combinedUtilSearchCache.get(item);
+    if (!cached || cached.sig !== ctxSig) {
+      const converted = Math.round(combinedUtilityAmountInCurrency(item, displayCurrency, rates));
+      const sourceLabel = item.source === 'mine' ? 'мои мой я mine' : 'родственники родители relatives';
+      const rawHaystack = `${item.title} ${item.service || ''} ${item.date} ${item.amount} ${item.currency} ${converted} ${sourceLabel}`;
+      cached = {
+        sig: ctxSig,
+        haystack: rawHaystack.toLowerCase(),
+        crossScript: buildCrossScriptIndex(rawHaystack),
+      };
+      combinedUtilSearchCache.set(item, cached);
+    }
+
+    return tokenPairs.every(
+      ({ tok, variants }) =>
+        cached!.haystack.includes(tok) || tokenMatchesCrossScriptIndex(variants, cached!.crossScript)
+    );
   });
+
+  lastUtilSearchCache = { list, query, displayCurrency, rates, result };
+  return result;
 }
 
 export interface UtilitySplitTotals {

@@ -1,6 +1,14 @@
 import { extractCategoryEmojiAndText, getCategoryDisplayName } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction } from '../types';
 import { convertCurrency, getCurrencySymbol, txAmountUAH } from './currency';
+import {
+  buildCrossScriptIndex,
+  buildQueryTokenVariants,
+  toPhoneticKey,
+  tokenMatchesCrossScriptIndex,
+  type CrossScriptIndex,
+  type QueryTokenVariants,
+} from './crossScriptSearch';
 
 /**
  * Normalizes text for tolerant multilingual search (RU / UK / EN).
@@ -205,6 +213,18 @@ const SEMANTIC_CONCEPTS: ConceptGroup[] = [
     ],
   },
 ];
+
+// Precompute phonetic trigger lists once at module load for O(1) cross-script concept lookups
+const SEMANTIC_CONCEPTS_INDEXED = SEMANTIC_CONCEPTS.map((group) => ({
+  ...group,
+  phoneticTriggers: Array.from(
+    new Set(
+      group.triggers
+        .map((tr) => toPhoneticKey(tr))
+        .filter((k) => k.length >= 3 && !k.includes(' '))
+    )
+  ),
+}));
 
 // Spoken filler / conversational noise words that should NOT block descriptive voice queries
 const CONVERSATIONAL_STOP_WORDS = new Set([
@@ -522,14 +542,20 @@ function parseDescriptiveQuery(rawQuery: string): ParsedDescriptiveIntent {
     }
     if (CONVERSATIONAL_STOP_WORDS.has(tok)) continue;
 
-    // Check semantic concept match
+    // Check semantic concept match (direct or cross-script phonetic, e.g. "kofe" -> cafe_dining)
     let matchedConcept = false;
-    for (const group of SEMANTIC_CONCEPTS) {
-      if (
-        group.triggers.some(
-          (tr) => tok === tr || (tr.length >= 4 && tok.startsWith(tr)) || (tok.length >= 4 && tr.startsWith(tok))
-        )
-      ) {
+    const tokPhonetic = toPhoneticKey(tok);
+    for (const group of SEMANTIC_CONCEPTS_INDEXED) {
+      const directHit = group.triggers.some(
+        (tr) => tok === tr || (tr.length >= 4 && tok.startsWith(tr)) || (tok.length >= 4 && tr.startsWith(tok))
+      );
+      const phoneticHit =
+        !directHit &&
+        tokPhonetic.length >= 4 &&
+        group.phoneticTriggers.some(
+          (tr) => tokPhonetic === tr || (tr.length >= 4 && tokPhonetic.startsWith(tr))
+        );
+      if (directHit || phoneticHit) {
         matchedConceptIds.add(group.id);
         matchedConcept = true;
       }
@@ -555,21 +581,32 @@ function parseDescriptiveQuery(rawQuery: string): ParsedDescriptiveIntent {
   };
 }
 
-function buildSearchFields(
-  tx: Transaction,
-  lang: LangCode,
-  displayCurrency: CurrencyCode,
-  rates: ExchangeRates
-): {
+interface SearchFields {
   fullText: string;
   words: string[];
+  crossScript: CrossScriptIndex;
   origAmount: number;
   displayAmount: number;
   amountUAH: number;
   amountStrings: string[];
   dayOfMonth: number | null;
   dayOfWeek: number | null;
-} {
+}
+
+const txSearchFieldsCache = new WeakMap<Transaction, { sig: string; fields: SearchFields }>();
+
+function getCachedSearchFields(
+  tx: Transaction,
+  lang: LangCode,
+  displayCurrency: CurrencyCode,
+  rates: ExchangeRates,
+  contextSig: string
+): SearchFields {
+  const hit = txSearchFieldsCache.get(tx);
+  if (hit && hit.sig === contextSig) {
+    return hit.fields;
+  }
+
   const catRu = getCategoryDisplayName(tx.category, 'ru');
   const catUk = getCategoryDisplayName(tx.category, 'uk');
   const catEn = getCategoryDisplayName(tx.category, 'en');
@@ -615,6 +652,7 @@ function buildSearchFields(
 
   const rawCombined = [
     tx.title || '',
+    tx.utilityService || '',
     tx.category || '',
     catActive,
     catRu,
@@ -634,10 +672,12 @@ function buildSearchFields(
     .split(/[\s.,/+\-]+/)
     .map((w) => w.trim())
     .filter(Boolean);
+  const crossScript = buildCrossScriptIndex(rawCombined);
 
-  return {
+  const fields: SearchFields = {
     fullText,
     words,
+    crossScript,
     origAmount,
     displayAmount,
     amountUAH,
@@ -645,14 +685,16 @@ function buildSearchFields(
     dayOfMonth,
     dayOfWeek,
   };
+  txSearchFieldsCache.set(tx, { sig: contextSig, fields });
+  return fields;
 }
 
 function txMatchesConcept(
   tx: Transaction,
-  fields: ReturnType<typeof buildSearchFields>,
+  fields: SearchFields,
   conceptId: string
 ): boolean {
-  const group = SEMANTIC_CONCEPTS.find((g) => g.id === conceptId);
+  const group = SEMANTIC_CONCEPTS_INDEXED.find((g) => g.id === conceptId);
   if (!group) return false;
   if (conceptId === 'income_work' && tx.type === 'income') return true;
   return group.targetTerms.some(
@@ -664,7 +706,8 @@ function txMatchesConcept(
 
 function tokenMatchesFields(
   token: string,
-  fields: ReturnType<typeof buildSearchFields>
+  tokenVariants: QueryTokenVariants,
+  fields: SearchFields
 ): boolean {
   const cmp = parseNumericComparison(token);
   if (cmp) {
@@ -685,12 +728,24 @@ function tokenMatchesFields(
   }
 
   if (fields.fullText.includes(token)) return true;
-  return fields.words.some((word) => tokenMatchesWord(token, word));
+  if (fields.words.some((word) => tokenMatchesWord(token, word))) return true;
+  return tokenMatchesCrossScriptIndex(tokenVariants, fields.crossScript);
 }
+
+// 1-slot query result cache so App.tsx (Hero totals) and OperationsTab.tsx (list view)
+// never run the exact same search twice on the same keystroke.
+let lastSearchCache: {
+  transactions: Transaction[];
+  rawQuery: string;
+  lang: LangCode;
+  displayCurrency: CurrencyCode;
+  rates: ExchangeRates;
+  result: Transaction[];
+} | null = null;
 
 /**
  * Filters transactions (already scoped to the active calendar period) using BOTH:
- * 1) Precise multi-token, typo-tolerant & numeric search;
+ * 1) Precise multi-token, cross-script (Cyrillic <-> Latin), phonetic, keyboard-layout, typo-tolerant & numeric search;
  * 2) Descriptive / conversational voice search ("что-то вкусное поесть", "на машину",
  *    "самый большой расход", "примерно две тысячи", "в начале месяца", "на выходных").
  */
@@ -704,10 +759,26 @@ export function filterTransactionsBySearch(
   const normalized = normalizeSearchText(rawQuery);
   if (!normalized) return transactions;
 
+  if (
+    lastSearchCache &&
+    lastSearchCache.transactions === transactions &&
+    lastSearchCache.rawQuery === rawQuery &&
+    lastSearchCache.lang === lang &&
+    lastSearchCache.displayCurrency === displayCurrency &&
+    lastSearchCache.rates === rates
+  ) {
+    return lastSearchCache.result;
+  }
+
+  const contextSig = `${lang}|${displayCurrency}|${rates.USD}|${rates.EUR}|${rates.RUB}`;
   const intent = parseDescriptiveQuery(rawQuery);
+  const residualPairs = intent.residualTokens.map((tok) => ({
+    tok,
+    variants: buildQueryTokenVariants(tok),
+  }));
   const prepared = transactions.map((tx) => ({
     tx,
-    fields: buildSearchFields(tx, lang, displayCurrency, rates),
+    fields: getCachedSearchFields(tx, lang, displayCurrency, rates, contextSig),
   }));
 
   // Step 1: Apply explicit structured intents (type, range, approx amount, monthPart, weekday)
@@ -746,6 +817,41 @@ export function filterTransactionsBySearch(
   const hasConcepts = intent.matchedConceptIds.length > 0;
   const hasResiduals = intent.residualTokens.length > 0;
 
+  // Step 1b: If the user typed specific store/brand/keyword terms (e.g. "silpo", "okko", "спотифай"),
+  // prefer direct/cross-script matches over broad semantic concept expansion so "silpo" returns
+  // ONLY Silpo records instead of every grocery receipt. Conversational queries with no direct
+  // hit (e.g. "на машину", "поесть вкусного") seamlessly fall through to semantic concepts below.
+  const meaningfulTokens = intent.rawTokens.filter(
+    (t) =>
+      !CONVERSATIONAL_STOP_WORDS.has(t) &&
+      !/^\d+(?:[.,]\d+)?$/.test(t) &&
+      !parseNumericComparison(t)
+  );
+  if (
+    hasConcepts &&
+    !hasResiduals &&
+    meaningfulTokens.length > 0 &&
+    intent.minAmount === null &&
+    intent.maxAmount === null &&
+    intent.approxAmount === null &&
+    !intent.sizeIntent &&
+    !intent.monthPart &&
+    !intent.weekdayFilter
+  ) {
+    const directPairs = meaningfulTokens.map((tok) => ({
+      tok,
+      variants: buildQueryTokenVariants(tok),
+    }));
+    const directMatches = pool.filter(({ fields }) =>
+      directPairs.every(({ tok, variants }) => tokenMatchesFields(tok, variants, fields))
+    );
+    if (directMatches.length > 0) {
+      const result = directMatches.map((p) => p.tx);
+      lastSearchCache = { transactions, rawQuery, lang, displayCurrency, rates, result };
+      return result;
+    }
+  }
+
   if (hasConcepts || hasResiduals) {
     // First try strict match: matches at least one detected concept (if any) AND all residual tokens
     const strictMatches = pool.filter(({ tx, fields }) => {
@@ -754,7 +860,7 @@ export function filterTransactionsBySearch(
         intent.matchedConceptIds.some((cid) => txMatchesConcept(tx, fields, cid));
       const residualsOk =
         !hasResiduals ||
-        intent.residualTokens.every((tok) => tokenMatchesFields(tok, fields));
+        residualPairs.every(({ tok, variants }) => tokenMatchesFields(tok, variants, fields));
       return conceptOk && residualsOk;
     });
 
@@ -768,8 +874,8 @@ export function filterTransactionsBySearch(
           intent.matchedConceptIds.some((cid) => txMatchesConcept(tx, fields, cid))
         )
         .map((item) => {
-          const residualHits = intent.residualTokens.reduce(
-            (acc, tok) => acc + (tokenMatchesFields(tok, item.fields) ? 1 : 0),
+          const residualHits = residualPairs.reduce(
+            (acc, { tok, variants }) => acc + (tokenMatchesFields(tok, variants, item.fields) ? 1 : 0),
             0
           );
           return { item, score: 10 + residualHits };
@@ -781,12 +887,12 @@ export function filterTransactionsBySearch(
       } else {
         pool = [];
       }
-    } else if (intent.residualTokens.length >= 2) {
+    } else if (residualPairs.length >= 2) {
       // Multi-word descriptive fallback without explicit concept: score partial word matches
       const scored = pool
         .map((item) => {
-          const hits = intent.residualTokens.reduce(
-            (acc, tok) => acc + (tokenMatchesFields(tok, item.fields) ? 1 : 0),
+          const hits = residualPairs.reduce(
+            (acc, { tok, variants }) => acc + (tokenMatchesFields(tok, variants, item.fields) ? 1 : 0),
             0
           );
           return { item, hits };
@@ -794,7 +900,7 @@ export function filterTransactionsBySearch(
         .filter((x) => x.hits > 0)
         .sort((a, b) => b.hits - a.hits);
 
-      const minRequired = Math.ceil(intent.residualTokens.length * 0.5);
+      const minRequired = Math.ceil(residualPairs.length * 0.5);
       pool = scored.filter((x) => x.hits >= minRequired).map((x) => x.item);
     } else {
       pool = [];
@@ -812,5 +918,14 @@ export function filterTransactionsBySearch(
     pool = sorted.slice(0, keepCount);
   }
 
-  return pool.map((p) => p.tx);
+  const result = pool.map((p) => p.tx);
+  lastSearchCache = {
+    transactions,
+    rawQuery,
+    lang,
+    displayCurrency,
+    rates,
+    result,
+  };
+  return result;
 }

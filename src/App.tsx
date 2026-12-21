@@ -1,24 +1,57 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, FileSpreadsheet, Mic, Moon, Sun, X } from 'lucide-react';
-import { AnalyticsTab } from './components/AnalyticsTab';
-import { AppLockScreen } from './components/AppLockScreen';
-import { CalendarModal } from './components/CalendarModal';
-import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
-import { FullscreenChartModal } from './components/FullscreenChartModal';
 import { HeroBalanceCard } from './components/HeroBalanceCard';
 import { NeuroMintLogo } from './components/NeuroMintLogo';
 import { OperationsTab, type BulkTransactionPatch } from './components/OperationsTab';
-import { PicturesTab } from './components/PicturesTab';
-import { PlanEditorModal, type PlanEditorTarget } from './components/PlanEditorModal';
-import { PlanTab } from './components/PlanTab';
-import { SettingsModal } from './components/SettingsModal';
+import type { PlanEditorTarget } from './components/PlanEditorModal';
 import { SplashLoader } from './components/SplashLoader';
-import { TransactionModal } from './components/TransactionModal';
-import { UnifiedDatePickerModal } from './components/UnifiedDatePickerModal';
-import { UtilitiesTab, type BulkUtilityPatch } from './components/UtilitiesTab';
-import { UtilityHeroChartCard } from './components/UtilityHeroChartCard';
-import { UtilityModal } from './components/UtilityModal';
-import { VoiceModal } from './components/VoiceModal';
+import type { BulkUtilityPatch } from './components/UtilitiesTab';
+
+const AnalyticsTab = lazy(() =>
+  import('./components/AnalyticsTab').then((m) => ({ default: m.AnalyticsTab }))
+);
+const AppLockScreen = lazy(() =>
+  import('./components/AppLockScreen').then((m) => ({ default: m.AppLockScreen }))
+);
+const CalendarModal = lazy(() =>
+  import('./components/CalendarModal').then((m) => ({ default: m.CalendarModal }))
+);
+const ConfirmDeleteModal = lazy(() =>
+  import('./components/ConfirmDeleteModal').then((m) => ({ default: m.ConfirmDeleteModal }))
+);
+const FullscreenChartModal = lazy(() =>
+  import('./components/FullscreenChartModal').then((m) => ({ default: m.FullscreenChartModal }))
+);
+const PicturesTab = lazy(() =>
+  import('./components/PicturesTab').then((m) => ({ default: m.PicturesTab }))
+);
+const PlanEditorModal = lazy(() =>
+  import('./components/PlanEditorModal').then((m) => ({ default: m.PlanEditorModal }))
+);
+const PlanTab = lazy(() =>
+  import('./components/PlanTab').then((m) => ({ default: m.PlanTab }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const TransactionModal = lazy(() =>
+  import('./components/TransactionModal').then((m) => ({ default: m.TransactionModal }))
+);
+const UnifiedDatePickerModal = lazy(() =>
+  import('./components/UnifiedDatePickerModal').then((m) => ({ default: m.UnifiedDatePickerModal }))
+);
+const UtilitiesTab = lazy(() =>
+  import('./components/UtilitiesTab').then((m) => ({ default: m.UtilitiesTab }))
+);
+const UtilityHeroChartCard = lazy(() =>
+  import('./components/UtilityHeroChartCard').then((m) => ({ default: m.UtilityHeroChartCard }))
+);
+const UtilityModal = lazy(() =>
+  import('./components/UtilityModal').then((m) => ({ default: m.UtilityModal }))
+);
+const VoiceModal = lazy(() =>
+  import('./components/VoiceModal').then((m) => ({ default: m.VoiceModal }))
+);
 import {
   EXPENSE_CATEGORIES,
   I18N,
@@ -64,21 +97,19 @@ import {
   limitsAreHealthy,
   validateGoalSavedAmount,
 } from './utils/forecastMath';
-import {
-  XLSX_MIME,
-  completeGoogleSheetsRedirectSignIn,
-  createGoogleSheetsTemplate,
-  createUtilitiesGoogleSheetsTemplate,
-  getCachedSheetsToken,
-  initGoogleSheetsAuth,
-  isNativeGoogleSheetsOpenAvailable,
-  openExternalUrlInNewTab,
-  signInForGoogleSheets,
-  signOutGoogleSheets,
-  tryOpenNativeExternalUrl,
-  tryOpenNativeGoogleSheets,
-  type CreatedGoogleSheetResult,
-} from './utils/googleSheetsTemplate';
+import type { CreatedGoogleSheetResult } from './utils/googleSheetsTemplate';
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const GOOGLE_DRIVE_PENDING_REDIRECT_KEY = 'neuromint_google_drive_redirect_pending';
+type GoogleSheetsModule = typeof import('./utils/googleSheetsTemplate');
+let cachedGoogleSheetsMod: GoogleSheetsModule | null = null;
+function loadGoogleSheetsModule(): Promise<GoogleSheetsModule> {
+  if (cachedGoogleSheetsMod) return Promise.resolve(cachedGoogleSheetsMod);
+  return import('./utils/googleSheetsTemplate').then((mod) => {
+    cachedGoogleSheetsMod = mod;
+    return mod;
+  });
+}
 import {
   MONOBANK_CONFIG_EVENT,
   MONOBANK_RATE_LIMIT_MS,
@@ -354,20 +385,40 @@ export default function App() {
     loadAutoBackupMeta()
   );
 
+  const customCatMountedRef = useRef(false);
   useEffect(() => {
+    if (!customCatMountedRef.current) {
+      customCatMountedRef.current = true;
+      return;
+    }
     saveCustomCategories(customCategories);
   }, [customCategories]);
 
+  const catPrefsMountedRef = useRef(false);
   useEffect(() => {
-    saveCategoryPrefs(categoryPrefs);
     setActiveCategoryOverrides(categoryPrefs.overrides);
+    if (!catPrefsMountedRef.current) {
+      catPrefsMountedRef.current = true;
+      return;
+    }
+    saveCategoryPrefs(categoryPrefs);
   }, [categoryPrefs]);
 
+  const utilitiesMountedRef = useRef(false);
   useEffect(() => {
+    if (!utilitiesMountedRef.current) {
+      utilitiesMountedRef.current = true;
+      return;
+    }
     saveUtilities(utilities);
   }, [utilities]);
 
+  const utilServicesMountedRef = useRef(false);
   useEffect(() => {
+    if (!utilServicesMountedRef.current) {
+      utilServicesMountedRef.current = true;
+      return;
+    }
     saveUtilityServices(utilityServices);
   }, [utilityServices]);
 
@@ -503,11 +554,17 @@ export default function App() {
 
   useEffect(() => {
     if (!settingsOpen && !gdriveHandoffOpen && activeTab !== 'utilities') return;
-    const unsubscribe = initGoogleSheetsAuth((state) => {
-      setGoogleAuth(state);
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    void loadGoogleSheetsModule().then((mod) => {
+      if (cancelled) return;
+      unsubscribe = mod.initGoogleSheetsAuth((state) => {
+        setGoogleAuth(state);
+      });
     });
     return () => {
-      unsubscribe();
+      cancelled = true;
+      unsubscribe?.();
     };
   }, [settingsOpen, gdriveHandoffOpen, activeTab]);
 
@@ -561,13 +618,26 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMsg(''), 2800);
   }, []);
 
-  // Complete Google Account Picker redirect sign-in (used on Android APK WebView or popup-blocked browsers)
+  // Complete Google Account Picker redirect sign-in (only loads Firebase/Sheets bundle if returning from redirect)
   const redirectCheckedRef = useRef(false);
   useEffect(() => {
     if (redirectCheckedRef.current) return;
     redirectCheckedRef.current = true;
+    let hasPendingRedirect = gdriveTemplate;
+    if (!hasPendingRedirect) {
+      try {
+        hasPendingRedirect = Boolean(
+          localStorage.getItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY) ||
+            sessionStorage.getItem(GOOGLE_DRIVE_PENDING_REDIRECT_KEY)
+        );
+      } catch {
+        hasPendingRedirect = false;
+      }
+    }
+    if (!hasPendingRedirect) return;
     void (async () => {
-      const redirectRes = await completeGoogleSheetsRedirectSignIn();
+      const sheetsMod = await loadGoogleSheetsModule();
+      const redirectRes = await sheetsMod.completeGoogleSheetsRedirectSignIn();
       if (!redirectRes) return;
       setGoogleAuth({ signedIn: true, email: redirectRes.email, hasToken: true });
       if (redirectRes.shouldAutoCreateTemplate) {
@@ -578,7 +648,7 @@ export default function App() {
         }
         setGoogleSheetsBusy(true);
         try {
-          const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
+          const created = await sheetsMod.createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
           setCreatedGoogleSheet(created);
           showToast(
             pickLang(
@@ -614,12 +684,22 @@ export default function App() {
     html.classList.toggle('high-zoom-layout', uiScale >= 115);
   }, [darkMode, uiStyle, uiScale]);
 
-  // Persist data
+  // Persist data (skip redundant initial-mount serialization when already loaded from localStorage)
+  const skipInitialTxSaveRef = useRef(!initialTxLoad.isDemoSeed);
   useEffect(() => {
+    if (skipInitialTxSaveRef.current) {
+      skipInitialTxSaveRef.current = false;
+      return;
+    }
     safeStorageSet(STORAGE_KEY_TX, JSON.stringify(transactions));
   }, [transactions]);
 
+  const planMountedRef = useRef(false);
   useEffect(() => {
+    if (!planMountedRef.current) {
+      planMountedRef.current = true;
+      return;
+    }
     safeStorageSet(STORAGE_KEY_PLAN, JSON.stringify({ limits, goals }));
   }, [limits, goals]);
 
@@ -822,9 +902,13 @@ export default function App() {
     return { totalIncomeUAH: inc, totalExpenseUAH: exp };
   }, [periodTransactions, rates]);
 
+  // Deferred search queries keep text input responsive while filtering Hero totals
+  const deferredOpsSearchQuery = useDeferredValue(opsSearchQuery);
+  const deferredUtilSearchQuery = useDeferredValue(utilSearchQuery);
+
   // Dynamic Hero totals during Operations search (live reflection of currently shown rows)
   const { heroIncomeUAH, heroExpenseUAH } = useMemo(() => {
-    if (activeTab !== 'operations' || !opsSearchQuery.trim()) {
+    if (activeTab !== 'operations' || !deferredOpsSearchQuery.trim()) {
       return { heroIncomeUAH: totalIncomeUAH, heroExpenseUAH: totalExpenseUAH };
     }
     const byType = periodTransactions.filter((tx) =>
@@ -832,7 +916,7 @@ export default function App() {
     );
     const matched = filterTransactionsBySearch(
       byType,
-      opsSearchQuery,
+      deferredOpsSearchQuery,
       lang,
       displayCurrency,
       rates
@@ -847,7 +931,7 @@ export default function App() {
     return { heroIncomeUAH: inc, heroExpenseUAH: exp };
   }, [
     activeTab,
-    opsSearchQuery,
+    deferredOpsSearchQuery,
     totalIncomeUAH,
     totalExpenseUAH,
     periodTransactions,
@@ -860,18 +944,84 @@ export default function App() {
   // Dynamic Utilities Hero entries during Utilities search
   const heroUtilitiesAll = useMemo(
     () =>
-      utilSearchQuery.trim()
-        ? filterCombinedUtilitiesBySearch(combinedAllUtilities, utilSearchQuery, displayCurrency, rates)
+      deferredUtilSearchQuery.trim()
+        ? filterCombinedUtilitiesBySearch(
+            combinedAllUtilities,
+            deferredUtilSearchQuery,
+            displayCurrency,
+            rates
+          )
         : combinedAllUtilities,
-    [combinedAllUtilities, utilSearchQuery, displayCurrency, rates]
+    [combinedAllUtilities, deferredUtilSearchQuery, displayCurrency, rates]
   );
   const heroUtilitiesScoped = useMemo(
     () =>
-      utilSearchQuery.trim()
-        ? filterCombinedUtilitiesBySearch(combinedPeriodUtilities, utilSearchQuery, displayCurrency, rates)
+      deferredUtilSearchQuery.trim()
+        ? filterCombinedUtilitiesBySearch(
+            combinedPeriodUtilities,
+            deferredUtilSearchQuery,
+            displayCurrency,
+            rates
+          )
         : combinedPeriodUtilities,
-    [combinedPeriodUtilities, utilSearchQuery, displayCurrency, rates]
+    [combinedPeriodUtilities, deferredUtilSearchQuery, displayCurrency, rates]
   );
+
+  // Stable refs & memoized callbacks for keep-alive tabs so React.memo prevents hidden tabs from re-rendering
+  const tabTransactionsRef = useRef(transactions);
+  tabTransactionsRef.current = transactions;
+  const tabUtilitiesRef = useRef(utilities);
+  tabUtilitiesRef.current = utilities;
+
+  const periodKey = useMemo(
+    () =>
+      isAllTime
+        ? 'all'
+        : activeRangeStart && activeRangeEnd
+          ? `${activeRangeStart}_${activeRangeEnd}`
+          : `${activeYear}-${activeMonth}`,
+    [isAllTime, activeRangeStart, activeRangeEnd, activeYear, activeMonth]
+  );
+
+  const handleEditTransactionFromTab = useCallback((tx: Transaction) => {
+    setTxModalState({ open: true, editing: tx, initialType: tx.type });
+  }, []);
+  const handleOpenCalendar = useCallback(() => setCalendarOpen(true), []);
+  const handleOpenFullscreen = useCallback((payload: FullscreenChartPayload) => {
+    setFullscreenChart(payload);
+  }, []);
+  const handleToggleChartNumbers = useCallback(() => {
+    setShowChartNumbers((v) => !v);
+  }, []);
+  const handleConsumeDrillRequest = useCallback(() => {
+    setAnalyticsDrillRequest(null);
+  }, []);
+  const handleAddLimit = useCallback(() => setPlanEditorTarget({ kind: 'limit' }), []);
+  const handleEditLimit = useCallback((lim: CategoryLimit) => {
+    setPlanEditorTarget({ kind: 'limit', existing: lim });
+  }, []);
+  const handleAddGoal = useCallback(() => setPlanEditorTarget({ kind: 'goal' }), []);
+  const handleEditGoal = useCallback((goal: SavingsGoal) => {
+    setPlanEditorTarget({ kind: 'goal', existing: goal });
+  }, []);
+  const handleClearUtilityServiceFilter = useCallback(() => setUtilityServiceKey(null), []);
+  const handleEditUtilityById = useCallback((utilId: string) => {
+    const found = tabUtilitiesRef.current.find((u) => u.id === utilId);
+    if (found) setUtilityModalState({ open: true, editing: found });
+  }, []);
+  const handleEditLinkedTransaction = useCallback((txId: string) => {
+    const found = tabTransactionsRef.current.find((t) => t.id === txId);
+    if (found) setTxModalState({ open: true, editing: found, initialType: found.type });
+  }, []);
+  const handleOpenAnalyticsFromUtilities = useCallback(() => {
+    setAnalyticsDrillRequest({
+      category: UTILITIES_CATEGORY_ID,
+      type: 'expense',
+      payerFilter: utilityPayerFilter,
+      nonce: Date.now(),
+    });
+    handleSelectTab('analytics');
+  }, [utilityPayerFilter, handleSelectTab]);
 
   const planMonth = useMemo(
     () => getPlanMonth(activeYear, activeMonth, activeRangeStart, activeRangeEnd, isAllTime),
@@ -2040,13 +2190,14 @@ export default function App() {
     setCreatedGoogleSheet(null);
     setGoogleSheetsBusy(true);
     try {
+      const sheetsMod = await loadGoogleSheetsModule();
       // On Android APK: build the styled .xlsx template and open it directly inside
       // Google Sheets (Google Таблицы) via native Android FileProvider Intent —
       // zero browser launch, zero localhost/run.app URLs, zero generic Share sheet.
-      if (isNativeGoogleSheetsOpenAvailable()) {
+      if (sheetsMod.isNativeGoogleSheetsOpenAvailable()) {
         const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
         const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
-        const outcome = await tryOpenNativeGoogleSheets(buffer, fileName);
+        const outcome = await sheetsMod.tryOpenNativeGoogleSheets(buffer, fileName);
         if (outcome === 'sheets') {
           showToast(
             pickLang(
@@ -2096,17 +2247,17 @@ export default function App() {
 
       // On Web browsers: sign in with Google, create the spreadsheet on Google Drive, and open it in Google Sheets
       let email = googleAuth.email;
-      if (!getCachedSheetsToken()) {
-        const signed = await signInForGoogleSheets();
+      if (!sheetsMod.getCachedSheetsToken()) {
+        const signed = await sheetsMod.signInForGoogleSheets();
         if (signed.redirected) {
           return;
         }
         email = signed.email;
         setGoogleAuth({ signedIn: true, email, hasToken: true });
       }
-      const created = await createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
+      const created = await sheetsMod.createGoogleSheetsTemplate(lang, defaultCurrency, new Date());
       setCreatedGoogleSheet(created);
-      openExternalUrlInNewTab(created.spreadsheetUrl);
+      sheetsMod.openExternalUrlInNewTab(created.spreadsheetUrl);
       showToast(
         pickLang(
           lang,
@@ -2173,7 +2324,8 @@ export default function App() {
 
   const handleSignOutGoogleSheets = async () => {
     try {
-      await signOutGoogleSheets();
+      const sheetsMod = await loadGoogleSheetsModule();
+      await sheetsMod.signOutGoogleSheets();
     } catch {
       // ignore
     }
@@ -2384,14 +2536,15 @@ export default function App() {
     setCreatedUtilitiesSheet(null);
     setUtilitiesSheetsBusy(true);
     try {
-      if (isNativeGoogleSheetsOpenAvailable()) {
+      const sheetsMod = await loadGoogleSheetsModule();
+      if (sheetsMod.isNativeGoogleSheetsOpenAvailable()) {
         const { buildUtilitiesTemplateBuffer } = await import('./utils/utilitiesSpreadsheet');
         const { buffer, fileName } = buildUtilitiesTemplateBuffer(
           lang,
           defaultCurrency,
           new Date()
         );
-        const outcome = await tryOpenNativeGoogleSheets(buffer, fileName);
+        const outcome = await sheetsMod.tryOpenNativeGoogleSheets(buffer, fileName);
         if (outcome === 'sheets') {
           showToast(
             pickLang(
@@ -2440,17 +2593,17 @@ export default function App() {
       }
 
       let email = googleAuth.email;
-      if (!getCachedSheetsToken()) {
-        const signed = await signInForGoogleSheets();
+      if (!sheetsMod.getCachedSheetsToken()) {
+        const signed = await sheetsMod.signInForGoogleSheets();
         if (signed.redirected) {
           return;
         }
         email = signed.email;
         setGoogleAuth({ signedIn: true, email, hasToken: true });
       }
-      const created = await createUtilitiesGoogleSheetsTemplate(lang, defaultCurrency, new Date());
+      const created = await sheetsMod.createUtilitiesGoogleSheetsTemplate(lang, defaultCurrency, new Date());
       setCreatedUtilitiesSheet(created);
-      openExternalUrlInNewTab(created.spreadsheetUrl);
+      sheetsMod.openExternalUrlInNewTab(created.spreadsheetUrl);
       showToast(
         pickLang(
           lang,
@@ -3022,12 +3175,14 @@ export default function App() {
 
   if (onboarded && isAppLocked && shouldLockOnStartup(securityConfig)) {
     return (
-      <AppLockScreen
-        lang={lang}
-        config={securityConfig}
-        onUpdateConfig={handleUpdateSecurityConfig}
-        onUnlock={() => setIsAppLocked(false)}
-      />
+      <Suspense fallback={<div className="min-h-screen" />}>
+        <AppLockScreen
+          lang={lang}
+          config={securityConfig}
+          onUpdateConfig={handleUpdateSecurityConfig}
+          onUnlock={() => setIsAppLocked(false)}
+        />
+      </Suspense>
     );
   }
 
@@ -3166,32 +3321,30 @@ export default function App() {
       <div className="max-w-lg mx-auto px-3 pt-1">
         {/* HERO CARD: Utility dynamic chart on Utilities tab; Balance / Plan card everywhere else */}
         {activeTab === 'utilities' ? (
-          <UtilityHeroChartCard
-            lang={lang}
-            uiStyle={uiStyle}
-            uiScale={uiScale}
-            displayCurrency={displayCurrency}
-            rates={rates}
-            allEntries={heroUtilitiesAll}
-            scopedEntries={heroUtilitiesScoped}
-            services={utilityServices}
-            periodLabel={periodLabel}
-            scope={periodScope}
-            payerFilter={utilityPayerFilter}
-            onChangePayerFilter={setUtilityPayerFilter}
-            selectedServiceKey={utilityServiceKey}
-            onSelectServiceKey={setUtilityServiceKey}
-            onCycleCurrency={handleCycleCurrency}
-            onOpenAnalytics={() => {
-              setAnalyticsDrillRequest({
-                category: UTILITIES_CATEGORY_ID,
-                type: 'expense',
-                payerFilter: utilityPayerFilter,
-                nonce: Date.now(),
-              });
-              handleSelectTab('analytics');
-            }}
-          />
+          <Suspense
+            fallback={
+              <div className="app-surface p-4 mb-3 min-h-[11rem] animate-pulse" aria-hidden="true" />
+            }
+          >
+            <UtilityHeroChartCard
+              lang={lang}
+              uiStyle={uiStyle}
+              uiScale={uiScale}
+              displayCurrency={displayCurrency}
+              rates={rates}
+              allEntries={heroUtilitiesAll}
+              scopedEntries={heroUtilitiesScoped}
+              services={utilityServices}
+              periodLabel={periodLabel}
+              scope={periodScope}
+              payerFilter={utilityPayerFilter}
+              onChangePayerFilter={setUtilityPayerFilter}
+              selectedServiceKey={utilityServiceKey}
+              onSelectServiceKey={setUtilityServiceKey}
+              onCycleCurrency={handleCycleCurrency}
+              onOpenAnalytics={handleOpenAnalyticsFromUtilities}
+            />
+          </Suspense>
         ) : (
           <HeroBalanceCard
             lang={lang}
@@ -3247,7 +3400,7 @@ export default function App() {
           })}
         </nav>
 
-        {/* KEEP-ALIVE TAB VIEWS (lazy-mounted on first visit so searches, filters, drilldowns & state never reset) */}
+        {/* KEEP-ALIVE TAB VIEWS (lazy-loaded & lazy-mounted on first visit so searches, filters, drilldowns & state never reset) */}
         <main>
           {mountedTabs.operations && (
             <div className={activeTab === 'operations' ? '' : 'hidden'} aria-hidden={activeTab !== 'operations'}>
@@ -3260,22 +3413,14 @@ export default function App() {
                 transactions={periodTransactions}
                 customCategories={customCategories}
                 categoryPrefs={categoryPrefs}
-                periodKey={
-                  isAllTime
-                    ? 'all'
-                    : activeRangeStart && activeRangeEnd
-                      ? `${activeRangeStart}_${activeRangeEnd}`
-                      : `${activeYear}-${activeMonth}`
-                }
+                periodKey={periodKey}
                 filter={opsFilter}
                 onChangeFilter={setOpsFilter}
                 searchQuery={opsSearchQuery}
                 onSearchQueryChange={setOpsSearchQuery}
                 clearSelectionSignal={opsClearSelSig}
                 onSelectionActiveChange={setOpsSelectionActive}
-                onEditTransaction={(tx) =>
-                  setTxModalState({ open: true, editing: tx, initialType: tx.type })
-                }
+                onEditTransaction={handleEditTransactionFromTab}
                 onDeleteTransaction={requestDeleteTransaction}
                 onDeleteTransactions={requestDeleteTransactions}
                 onBulkUpdateTransactions={handleBulkUpdateTransactions}
@@ -3287,129 +3432,141 @@ export default function App() {
 
           {mountedTabs.analytics && (
             <div className={activeTab === 'analytics' ? '' : 'hidden'} aria-hidden={activeTab !== 'analytics'}>
-              <AnalyticsTab
-                lang={lang}
-                uiStyle={uiStyle}
-                displayCurrency={displayCurrency}
-                rates={rates}
-                allTransactions={transactions}
-                periodTransactions={periodTransactions}
-                allUtilities={utilities}
-                periodUtilities={periodUtilities}
-                customCategories={customCategories}
-                categoryPrefs={categoryPrefs}
-                periodLabel={periodLabel}
-                activeYear={activeYear}
-                activeMonth={activeMonth}
-                activeRangeStart={activeRangeStart}
-                activeRangeEnd={activeRangeEnd}
-                isAllTime={isAllTime}
-                onOpenCalendar={() => setCalendarOpen(true)}
-                onOpenFullscreen={(payload) => setFullscreenChart(payload)}
-                showChartNumbers={showChartNumbers}
-                onToggleChartNumbers={() => setShowChartNumbers((v) => !v)}
-                initialDrillRequest={analyticsDrillRequest}
-                onConsumeDrillRequest={() => setAnalyticsDrillRequest(null)}
-                closeDrillSignal={analyticsCloseDrillSig}
-                onDrillActiveChange={setAnalyticsDrillActive}
-              />
+              <Suspense
+                fallback={
+                  <div className="app-surface p-6 min-h-[16rem] animate-pulse" aria-hidden="true" />
+                }
+              >
+                <AnalyticsTab
+                  lang={lang}
+                  uiStyle={uiStyle}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  allTransactions={transactions}
+                  periodTransactions={periodTransactions}
+                  allUtilities={utilities}
+                  periodUtilities={periodUtilities}
+                  customCategories={customCategories}
+                  categoryPrefs={categoryPrefs}
+                  periodLabel={periodLabel}
+                  activeYear={activeYear}
+                  activeMonth={activeMonth}
+                  activeRangeStart={activeRangeStart}
+                  activeRangeEnd={activeRangeEnd}
+                  isAllTime={isAllTime}
+                  onOpenCalendar={handleOpenCalendar}
+                  onOpenFullscreen={handleOpenFullscreen}
+                  showChartNumbers={showChartNumbers}
+                  onToggleChartNumbers={handleToggleChartNumbers}
+                  initialDrillRequest={analyticsDrillRequest}
+                  onConsumeDrillRequest={handleConsumeDrillRequest}
+                  closeDrillSignal={analyticsCloseDrillSig}
+                  onDrillActiveChange={setAnalyticsDrillActive}
+                />
+              </Suspense>
             </div>
           )}
 
           {mountedTabs.plan && (
             <div className={activeTab === 'plan' ? '' : 'hidden'} aria-hidden={activeTab !== 'plan'}>
-              <PlanTab
-                lang={lang}
-                displayCurrency={displayCurrency}
-                defaultCurrency={defaultCurrency}
-                rates={rates}
-                transactions={transactions}
-                limits={limits}
-                goals={goals}
-                activeYear={activeYear}
-                activeMonth={activeMonth}
-                activeRangeStart={activeRangeStart}
-                activeRangeEnd={activeRangeEnd}
-                isAllTime={isAllTime}
-                periodLabel={periodLabel}
-                onAddLimit={() => setPlanEditorTarget({ kind: 'limit' })}
-                onEditLimit={(lim) => setPlanEditorTarget({ kind: 'limit', existing: lim })}
-                onAddGoal={() => setPlanEditorTarget({ kind: 'goal' })}
-                onEditGoal={(goal) => setPlanEditorTarget({ kind: 'goal', existing: goal })}
-                onTopUpGoal={handleTopUpGoal}
-              />
+              <Suspense
+                fallback={
+                  <div className="app-surface p-6 min-h-[14rem] animate-pulse" aria-hidden="true" />
+                }
+              >
+                <PlanTab
+                  lang={lang}
+                  displayCurrency={displayCurrency}
+                  defaultCurrency={defaultCurrency}
+                  rates={rates}
+                  transactions={transactions}
+                  limits={limits}
+                  goals={goals}
+                  activeYear={activeYear}
+                  activeMonth={activeMonth}
+                  activeRangeStart={activeRangeStart}
+                  activeRangeEnd={activeRangeEnd}
+                  isAllTime={isAllTime}
+                  periodLabel={periodLabel}
+                  onAddLimit={handleAddLimit}
+                  onEditLimit={handleEditLimit}
+                  onAddGoal={handleAddGoal}
+                  onEditGoal={handleEditGoal}
+                  onTopUpGoal={handleTopUpGoal}
+                />
+              </Suspense>
             </div>
           )}
 
           {mountedTabs.pictures && (
             <div className={activeTab === 'pictures' ? '' : 'hidden'} aria-hidden={activeTab !== 'pictures'}>
-              <PicturesTab
-                lang={lang}
-                uiStyle={uiStyle}
-                tabVisitCount={picturesVisitCount}
-                displayCurrency={displayCurrency}
-                rates={rates}
-                periodTransactions={periodTransactions}
-                customCategories={customCategories}
-                periodLabel={periodLabel}
-                onDownloadBinary={handleDownloadBinary}
-                onToast={showToast}
-              />
+              <Suspense
+                fallback={
+                  <div className="app-surface p-6 min-h-[18rem] animate-pulse" aria-hidden="true" />
+                }
+              >
+                <PicturesTab
+                  lang={lang}
+                  uiStyle={uiStyle}
+                  tabVisitCount={picturesVisitCount}
+                  displayCurrency={displayCurrency}
+                  rates={rates}
+                  periodTransactions={periodTransactions}
+                  customCategories={customCategories}
+                  periodLabel={periodLabel}
+                  onDownloadBinary={handleDownloadBinary}
+                  onToast={showToast}
+                />
+              </Suspense>
             </div>
           )}
 
           {mountedTabs.utilities && (
             <div className={activeTab === 'utilities' ? '' : 'hidden'} aria-hidden={activeTab !== 'utilities'}>
-              <UtilitiesTab
-                lang={lang}
-                darkMode={darkMode}
-                displayCurrency={displayCurrency}
-                defaultCurrency={defaultCurrency}
-                availableCurrencies={availableCurrencies}
-                rates={rates}
-                entries={combinedPeriodUtilities}
-                totalRelativesCount={utilities.length}
-                services={utilityServices}
-                payerFilter={utilityPayerFilter}
-                selectedServiceKey={utilityServiceKey}
-                onClearServiceFilter={() => setUtilityServiceKey(null)}
-                onEditUtilityById={(utilId) => {
-                  const found = utilities.find((u) => u.id === utilId);
-                  if (found) setUtilityModalState({ open: true, editing: found });
-                }}
-                onDeleteUtility={requestDeleteUtility}
-                onDeleteUtilities={requestDeleteUtilities}
-                onDeleteMixedUtilities={requestDeleteMixedUtilities}
-                onBulkUpdateUtilities={handleBulkUpdateUtilities}
-                onBulkUpdateMixedUtilities={handleBulkUpdateMixedUtilities}
-                searchQuery={utilSearchQuery}
-                onSearchQueryChange={setUtilSearchQuery}
-                clearSelectionSignal={utilClearSelSig}
-                onSelectionActiveChange={setUtilSelectionActive}
-                onEditLinkedTransaction={(txId) => {
-                  const found = transactions.find((t) => t.id === txId);
-                  if (found) setTxModalState({ open: true, editing: found, initialType: found.type });
-                }}
-                onDeleteLinkedTransaction={requestDeleteTransaction}
-                onPickDate={openUnifiedDatePicker}
-                onToast={showToast}
-                onExportUtilitiesXlsx={() => void handleExportUtilitiesXlsx()}
-                onExportUtilitiesJson={() => void handleExportUtilitiesJson()}
-                onParseUtilitiesFile={handleParseUtilitiesFile}
-                onCommitImportedUtilities={(recs) => void handleCommitImportedUtilities(recs)}
-                onDownloadUtilitiesExcelTemplate={() => void handleDownloadUtilitiesExcelTemplate()}
-                onOpenUtilitiesGoogleSheetsTemplate={() => void handleOpenUtilitiesGoogleSheetsTemplate()}
-                utilitiesSheetsBusy={utilitiesSheetsBusy}
-                createdUtilitiesSheet={createdUtilitiesSheet}
-                googleHasToken={googleAuth.hasToken}
-                periodKey={
-                  isAllTime
-                    ? 'all'
-                    : activeRangeStart && activeRangeEnd
-                      ? `${activeRangeStart}_${activeRangeEnd}`
-                      : `${activeYear}-${activeMonth}`
+              <Suspense
+                fallback={
+                  <div className="app-surface p-6 min-h-[14rem] animate-pulse" aria-hidden="true" />
                 }
-              />
+              >
+                <UtilitiesTab
+                  lang={lang}
+                  darkMode={darkMode}
+                  displayCurrency={displayCurrency}
+                  defaultCurrency={defaultCurrency}
+                  availableCurrencies={availableCurrencies}
+                  rates={rates}
+                  entries={combinedPeriodUtilities}
+                  totalRelativesCount={utilities.length}
+                  services={utilityServices}
+                  payerFilter={utilityPayerFilter}
+                  selectedServiceKey={utilityServiceKey}
+                  onClearServiceFilter={handleClearUtilityServiceFilter}
+                  onEditUtilityById={handleEditUtilityById}
+                  onDeleteUtility={requestDeleteUtility}
+                  onDeleteUtilities={requestDeleteUtilities}
+                  onDeleteMixedUtilities={requestDeleteMixedUtilities}
+                  onBulkUpdateUtilities={handleBulkUpdateUtilities}
+                  onBulkUpdateMixedUtilities={handleBulkUpdateMixedUtilities}
+                  searchQuery={utilSearchQuery}
+                  onSearchQueryChange={setUtilSearchQuery}
+                  clearSelectionSignal={utilClearSelSig}
+                  onSelectionActiveChange={setUtilSelectionActive}
+                  onEditLinkedTransaction={handleEditLinkedTransaction}
+                  onDeleteLinkedTransaction={requestDeleteTransaction}
+                  onPickDate={openUnifiedDatePicker}
+                  onToast={showToast}
+                  onExportUtilitiesXlsx={handleExportUtilitiesXlsx}
+                  onExportUtilitiesJson={handleExportUtilitiesJson}
+                  onParseUtilitiesFile={handleParseUtilitiesFile}
+                  onCommitImportedUtilities={handleCommitImportedUtilities}
+                  onDownloadUtilitiesExcelTemplate={handleDownloadUtilitiesExcelTemplate}
+                  onOpenUtilitiesGoogleSheetsTemplate={handleOpenUtilitiesGoogleSheetsTemplate}
+                  utilitiesSheetsBusy={utilitiesSheetsBusy}
+                  createdUtilitiesSheet={createdUtilitiesSheet}
+                  googleHasToken={googleAuth.hasToken}
+                  periodKey={periodKey}
+                />
+              </Suspense>
             </div>
           )}
         </main>
@@ -3490,204 +3647,224 @@ export default function App() {
         )}
       </div>
 
-      {/* MODALS */}
-      <CalendarModal
-        open={calendarOpen}
-        lang={lang}
-        activeYear={activeYear}
-        activeMonth={activeMonth}
-        activeRangeStart={activeRangeStart}
-        activeRangeEnd={activeRangeEnd}
-        isAllTime={isAllTime}
-        transactions={transactions}
-        onApplyMonth={(y, m) => {
-          setActiveYear(y);
-          setActiveMonth(m);
-          setActiveRangeStart(null);
-          setActiveRangeEnd(null);
-          setIsAllTime(false);
-        }}
-        onApplyRange={(s, e) => {
-          setActiveRangeStart(s);
-          setActiveRangeEnd(e);
-          setIsAllTime(false);
-          const [sy, sm] = s.split('-').map(Number);
-          if (sy && sm) {
-            setActiveYear(sy);
-            setActiveMonth(sm - 1);
-          }
-        }}
-        onApplyAllTime={() => {
-          setIsAllTime(true);
-          setActiveRangeStart(null);
-          setActiveRangeEnd(null);
-        }}
-        onClose={() => setCalendarOpen(false)}
-      />
+      {/* MODALS (code-split & mounted strictly when open to keep idle memory and re-render cost minimal) */}
+      <Suspense fallback={null}>
+        {calendarOpen && (
+          <CalendarModal
+            open={calendarOpen}
+            lang={lang}
+            activeYear={activeYear}
+            activeMonth={activeMonth}
+            activeRangeStart={activeRangeStart}
+            activeRangeEnd={activeRangeEnd}
+            isAllTime={isAllTime}
+            transactions={transactions}
+            onApplyMonth={(y, m) => {
+              setActiveYear(y);
+              setActiveMonth(m);
+              setActiveRangeStart(null);
+              setActiveRangeEnd(null);
+              setIsAllTime(false);
+            }}
+            onApplyRange={(s, e) => {
+              setActiveRangeStart(s);
+              setActiveRangeEnd(e);
+              setIsAllTime(false);
+              const [sy, sm] = s.split('-').map(Number);
+              if (sy && sm) {
+                setActiveYear(sy);
+                setActiveMonth(sm - 1);
+              }
+            }}
+            onApplyAllTime={() => {
+              setIsAllTime(true);
+              setActiveRangeStart(null);
+              setActiveRangeEnd(null);
+            }}
+            onClose={() => setCalendarOpen(false)}
+          />
+        )}
 
-      <TransactionModal
-        open={txModalState.open}
-        editingTx={txModalState.editing}
-        initialType={txModalState.initialType}
-        lang={lang}
-        defaultCurrency={defaultCurrency}
-        availableCurrencies={availableCurrencies}
-        rates={rates}
-        defaultDateIso={defaultTxDateIso}
-        customCategories={customCategories}
-        categoryPrefs={categoryPrefs}
-        onAddCustomCategory={handleAddCustomCategory}
-        onEditCategory={handleEditCategory}
-        onDeleteCategory={handleDeleteCategory}
-        onRestoreHiddenCategories={handleRestoreHiddenCategories}
-        onPickDate={openUnifiedDatePicker}
-        onSave={handleSaveTransaction}
-        onDelete={requestDeleteTransaction}
-        onClose={() => setTxModalState((prev) => ({ ...prev, open: false }))}
-        onToast={showToast}
-      />
+        {txModalState.open && (
+          <TransactionModal
+            open={txModalState.open}
+            editingTx={txModalState.editing}
+            initialType={txModalState.initialType}
+            lang={lang}
+            defaultCurrency={defaultCurrency}
+            availableCurrencies={availableCurrencies}
+            rates={rates}
+            defaultDateIso={defaultTxDateIso}
+            customCategories={customCategories}
+            categoryPrefs={categoryPrefs}
+            onAddCustomCategory={handleAddCustomCategory}
+            onEditCategory={handleEditCategory}
+            onDeleteCategory={handleDeleteCategory}
+            onRestoreHiddenCategories={handleRestoreHiddenCategories}
+            onPickDate={openUnifiedDatePicker}
+            onSave={handleSaveTransaction}
+            onDelete={requestDeleteTransaction}
+            onClose={() => setTxModalState((prev) => ({ ...prev, open: false }))}
+            onToast={showToast}
+          />
+        )}
 
-      <UtilityModal
-        open={utilityModalState.open}
-        editingRecord={utilityModalState.editing}
-        lang={lang}
-        defaultCurrency={defaultCurrency}
-        availableCurrencies={availableCurrencies}
-        rates={rates}
-        services={utilityServices}
-        defaultDateIso={defaultTxDateIso}
-        onAddService={handleAddUtilityService}
-        onUpdateService={handleUpdateUtilityService}
-        onDeleteService={handleDeleteUtilityService}
-        onPickDate={openUnifiedDatePicker}
-        onSave={handleSaveUtility}
-        onDelete={requestDeleteUtility}
-        onClose={() => setUtilityModalState((prev) => ({ ...prev, open: false }))}
-        onToast={showToast}
-      />
+        {utilityModalState.open && (
+          <UtilityModal
+            open={utilityModalState.open}
+            editingRecord={utilityModalState.editing}
+            lang={lang}
+            defaultCurrency={defaultCurrency}
+            availableCurrencies={availableCurrencies}
+            rates={rates}
+            services={utilityServices}
+            defaultDateIso={defaultTxDateIso}
+            onAddService={handleAddUtilityService}
+            onUpdateService={handleUpdateUtilityService}
+            onDeleteService={handleDeleteUtilityService}
+            onPickDate={openUnifiedDatePicker}
+            onSave={handleSaveUtility}
+            onDelete={requestDeleteUtility}
+            onClose={() => setUtilityModalState((prev) => ({ ...prev, open: false }))}
+            onToast={showToast}
+          />
+        )}
 
-      <VoiceModal
-        open={voiceOpen}
-        lang={lang}
-        defaultCurrency={defaultCurrency}
-        availableCurrencies={availableCurrencies}
-        rates={rates}
-        activeYear={activeYear}
-        activeMonth={activeMonth}
-        mode={activeVoiceMode}
-        customCategories={customCategories}
-        categoryPrefs={categoryPrefs}
-        utilityServices={utilityServices}
-        onAddUtilityService={handleAddUtilityService}
-        onUpdateUtilityService={handleUpdateUtilityService}
-        onDeleteUtilityService={handleDeleteUtilityService}
-        onDraftPresenceChange={handleVoiceDraftPresenceChange}
-        onPickDate={openUnifiedDatePicker}
-        onApplyTransactions={handleApplyVoiceTransactions}
-        onApplyUtilities={handleApplyVoiceUtilities}
-        onClose={() => {
-          setVoiceOpen(false);
-          setVoiceDraftTick((t) => t + 1);
-        }}
-        onToast={showToast}
-      />
+        {voiceOpen && (
+          <VoiceModal
+            open={voiceOpen}
+            lang={lang}
+            defaultCurrency={defaultCurrency}
+            availableCurrencies={availableCurrencies}
+            rates={rates}
+            activeYear={activeYear}
+            activeMonth={activeMonth}
+            mode={activeVoiceMode}
+            customCategories={customCategories}
+            categoryPrefs={categoryPrefs}
+            utilityServices={utilityServices}
+            onAddUtilityService={handleAddUtilityService}
+            onUpdateUtilityService={handleUpdateUtilityService}
+            onDeleteUtilityService={handleDeleteUtilityService}
+            onDraftPresenceChange={handleVoiceDraftPresenceChange}
+            onPickDate={openUnifiedDatePicker}
+            onApplyTransactions={handleApplyVoiceTransactions}
+            onApplyUtilities={handleApplyVoiceUtilities}
+            onClose={() => {
+              setVoiceOpen(false);
+              setVoiceDraftTick((t) => t + 1);
+            }}
+            onToast={showToast}
+          />
+        )}
 
-      <PlanEditorModal
-        target={planEditorTarget}
-        lang={lang}
-        defaultCurrency={defaultCurrency}
-        availableCurrencies={availableCurrencies}
-        customCategories={customCategories}
-        categoryPrefs={categoryPrefs}
-        onPickDate={openUnifiedDatePicker}
-        onSaveLimit={handleSaveLimit}
-        onDeleteLimit={handleDeleteLimit}
-        onSaveGoal={handleSaveGoal}
-        onDeleteGoal={handleDeleteGoal}
-        onClose={() => setPlanEditorTarget(null)}
-      />
+        {Boolean(planEditorTarget) && (
+          <PlanEditorModal
+            target={planEditorTarget}
+            lang={lang}
+            defaultCurrency={defaultCurrency}
+            availableCurrencies={availableCurrencies}
+            customCategories={customCategories}
+            categoryPrefs={categoryPrefs}
+            onPickDate={openUnifiedDatePicker}
+            onSaveLimit={handleSaveLimit}
+            onDeleteLimit={handleDeleteLimit}
+            onSaveGoal={handleSaveGoal}
+            onDeleteGoal={handleDeleteGoal}
+            onClose={() => setPlanEditorTarget(null)}
+          />
+        )}
 
-      <SettingsModal
-        open={settingsOpen}
-        lang={lang}
-        countryId={countryId}
-        defaultCurrency={defaultCurrency}
-        availableCurrencies={availableCurrencies}
-        rates={rates}
-        uiScale={uiScale}
-        uiStyle={uiStyle}
-        onChangeCountry={(cId) => {
-          setCountryId(cId);
-          const nextCurr = getDefaultCurrencyForCountry(cId);
-          setDefaultCurrency(nextCurr);
-          setDisplayCurrency(nextCurr);
-        }}
-        onChangeLang={setLang}
-        onChangeDefaultCurrency={(curr) => {
-          setDefaultCurrency(curr);
-          setDisplayCurrency(curr);
-        }}
-        onChangeUiScale={setUiScale}
-        onChangeUiStyle={setUiStyle}
-        onExportJson={handleExportJson}
-        onImportJsonFile={handleImportJsonFile}
-        onDownloadExcelTemplate={handleDownloadExcelTemplate}
-        googleEmail={googleAuth.email}
-        googleHasToken={googleAuth.hasToken}
-        googleSheetsBusy={googleSheetsBusy}
-        createdGoogleSheet={createdGoogleSheet}
-        onOpenGoogleSheetsTemplate={() => void handleOpenGoogleSheetsTemplate()}
-        onSignOutGoogleSheets={() => void handleSignOutGoogleSheets()}
-        onParseSpreadsheetFile={handleParseSpreadsheetFile}
-        onCommitImportedTransactions={handleCommitImportedTransactions}
-        onMergeBankTransactions={handleMergeBankTransactions}
-        securityConfig={securityConfig}
-        onUpdateSecurityConfig={handleUpdateSecurityConfig}
-        onLockAppNow={() => {
-          setSettingsOpen(false);
-          setIsAppLocked(true);
-        }}
-        autoBackupEnabled={autoBackupEnabled}
-        autoBackupMeta={autoBackupMeta}
-        onToggleAutoBackup={handleToggleAutoBackup}
-        onRunAutoBackupNow={handleRunAutoBackupNow}
-        onOpenAutoBackupFolder={handleOpenAutoBackupFolder}
-        onToast={showToast}
-        onClose={() => setSettingsOpen(false)}
-      />
+        {settingsOpen && (
+          <SettingsModal
+            open={settingsOpen}
+            lang={lang}
+            countryId={countryId}
+            defaultCurrency={defaultCurrency}
+            availableCurrencies={availableCurrencies}
+            rates={rates}
+            uiScale={uiScale}
+            uiStyle={uiStyle}
+            onChangeCountry={(cId) => {
+              setCountryId(cId);
+              const nextCurr = getDefaultCurrencyForCountry(cId);
+              setDefaultCurrency(nextCurr);
+              setDisplayCurrency(nextCurr);
+            }}
+            onChangeLang={setLang}
+            onChangeDefaultCurrency={(curr) => {
+              setDefaultCurrency(curr);
+              setDisplayCurrency(curr);
+            }}
+            onChangeUiScale={setUiScale}
+            onChangeUiStyle={setUiStyle}
+            onExportJson={handleExportJson}
+            onImportJsonFile={handleImportJsonFile}
+            onDownloadExcelTemplate={handleDownloadExcelTemplate}
+            googleEmail={googleAuth.email}
+            googleHasToken={googleAuth.hasToken}
+            googleSheetsBusy={googleSheetsBusy}
+            createdGoogleSheet={createdGoogleSheet}
+            onOpenGoogleSheetsTemplate={() => void handleOpenGoogleSheetsTemplate()}
+            onSignOutGoogleSheets={() => void handleSignOutGoogleSheets()}
+            onParseSpreadsheetFile={handleParseSpreadsheetFile}
+            onCommitImportedTransactions={handleCommitImportedTransactions}
+            onMergeBankTransactions={handleMergeBankTransactions}
+            securityConfig={securityConfig}
+            onUpdateSecurityConfig={handleUpdateSecurityConfig}
+            onLockAppNow={() => {
+              setSettingsOpen(false);
+              setIsAppLocked(true);
+            }}
+            autoBackupEnabled={autoBackupEnabled}
+            autoBackupMeta={autoBackupMeta}
+            onToggleAutoBackup={handleToggleAutoBackup}
+            onRunAutoBackupNow={handleRunAutoBackupNow}
+            onOpenAutoBackupFolder={handleOpenAutoBackupFolder}
+            onToast={showToast}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
 
-      <FullscreenChartModal
-        payload={fullscreenChart}
-        lang={lang}
-        displayCurrency={displayCurrency}
-        rates={rates}
-        showNumbers={showChartNumbers}
-        onToggleNumbers={() => setShowChartNumbers((v) => !v)}
-        onClose={() => setFullscreenChart(null)}
-      />
+        {Boolean(fullscreenChart) && (
+          <FullscreenChartModal
+            payload={fullscreenChart}
+            lang={lang}
+            displayCurrency={displayCurrency}
+            rates={rates}
+            showNumbers={showChartNumbers}
+            onToggleNumbers={handleToggleChartNumbers}
+            onClose={() => setFullscreenChart(null)}
+          />
+        )}
 
-      <UnifiedDatePickerModal
-        open={Boolean(datePickerReq)}
-        value={datePickerReq?.value || ''}
-        title={datePickerReq?.title}
-        allowClear={datePickerReq?.allowClear}
-        lang={lang}
-        onSelect={(iso) => {
-          datePickerReq?.onSelect(iso);
-        }}
-        onClose={() => setDatePickerReq(null)}
-      />
+        {Boolean(datePickerReq) && (
+          <UnifiedDatePickerModal
+            open={Boolean(datePickerReq)}
+            value={datePickerReq?.value || ''}
+            title={datePickerReq?.title}
+            allowClear={datePickerReq?.allowClear}
+            lang={lang}
+            onSelect={(iso) => {
+              datePickerReq?.onSelect(iso);
+            }}
+            onClose={() => setDatePickerReq(null)}
+          />
+        )}
 
-      <ConfirmDeleteModal
-        open={Boolean(pendingDelete)}
-        lang={lang}
-        title={pendingDelete?.title}
-        message={pendingDelete?.message}
-        itemLabel={pendingDelete?.itemLabel}
-        itemDetail={pendingDelete?.itemDetail}
-        onConfirm={handleConfirmPendingDelete}
-        onCancel={() => setPendingDelete(null)}
-      />
+        {Boolean(pendingDelete) && (
+          <ConfirmDeleteModal
+            open={Boolean(pendingDelete)}
+            lang={lang}
+            title={pendingDelete?.title}
+            message={pendingDelete?.message}
+            itemLabel={pendingDelete?.itemLabel}
+            itemDetail={pendingDelete?.itemDetail}
+            onConfirm={handleConfirmPendingDelete}
+            onCancel={() => setPendingDelete(null)}
+          />
+        )}
+      </Suspense>
 
       {/* Focused Google Drive Template Handoff Modal (opened via ?gdrive_template=1 from Android APK into Chrome) */}
       {gdriveHandoffOpen && (
@@ -3823,7 +4000,7 @@ export default function App() {
                   rel="noopener noreferrer"
                   data-testid="gdrive-handoff-open-link"
                   onClick={(e) => {
-                    if (tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
+                    if (cachedGoogleSheetsMod?.tryOpenNativeExternalUrl(createdGoogleSheet.spreadsheetUrl)) {
                       e.preventDefault();
                     }
                   }}

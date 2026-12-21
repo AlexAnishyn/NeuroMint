@@ -196,4 +196,75 @@ describe('operationsSearch', () => {
     );
     assert.deepEqual(weekendExpenses.map((t) => t.id), ['2', '3', '6']);
   });
+
+  it('finds matching records across Cyrillic and Latin scripts, phonetics, and wrong keyboard layout', () => {
+    const mixedTxs: Transaction[] = [
+      ...TXS,
+      {
+        id: '7',
+        title: 'Арвут доставка',
+        amount: 650,
+        currency: 'UAH',
+        amountUAH: 650,
+        type: 'expense',
+        category: '🛒 Продукты',
+        date: '2026-12-18',
+      },
+      {
+        id: '8',
+        title: 'Arvut order #42',
+        amount: 820,
+        currency: 'UAH',
+        amountUAH: 820,
+        type: 'expense',
+        category: '🛒 Продукты',
+        date: '2026-12-19',
+      },
+    ];
+
+    // Cyrillic query "Арвут" pulls BOTH "Арвут доставка" AND "Arvut order #42"
+    assert.deepEqual(
+      filterTransactionsBySearch(mixedTxs, 'Арвут', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['7', '8']
+    );
+
+    // Latin query "arvut" pulls BOTH "Арвут доставка" AND "Arvut order #42"
+    assert.deepEqual(
+      filterTransactionsBySearch(mixedTxs, 'arvut', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['7', '8']
+    );
+
+    // Partial prefix across scripts ("арв" / "arv") pulls both
+    assert.deepEqual(
+      filterTransactionsBySearch(mixedTxs, 'арв', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['7', '8']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(mixedTxs, 'arv', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['7', '8']
+    );
+
+    // Wrong keyboard layout ("fhden" = "арвут" on EN keyboard) pulls both
+    assert.deepEqual(
+      filterTransactionsBySearch(mixedTxs, 'fhden', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['7', '8']
+    );
+
+    // Latin transliteration of Cyrillic items ("silpo" -> "Супермаркет Сильпо", "okko" -> "Заправка ОККО")
+    assert.deepEqual(
+      filterTransactionsBySearch(mixedTxs, 'silpo', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['4']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(mixedTxs, 'okko', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['5']
+    );
+
+    // Cyrillic transliteration of Latin items ("спотифай" -> "Подписка Spotify")
+    assert.deepEqual(
+      filterTransactionsBySearch(mixedTxs, 'спотифай', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['6']
+    );
+  });
 });
+

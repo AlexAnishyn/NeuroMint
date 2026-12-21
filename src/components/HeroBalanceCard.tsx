@@ -1,17 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  createCreatureRuntime,
-  drawCreatureFrame,
-  getActiveCreatureSpec,
-  getCreatureHoldSpeech,
-  THEME_CREATURE_POOLS,
-  triggerHoldStart,
-  type CreatureRuntime,
-} from '../creatures/creatureEngine';
+import type { CreatureRuntime } from '../creatures/creatureEngine';
 import { I18N, pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, UiStyle } from '../types';
 import { convertCurrency, formatMoney, getCurrencySymbol } from '../utils/currency';
 import type { PlanBalanceSummary } from '../utils/forecastMath';
+
+type CreatureEngineModule = typeof import('../creatures/creatureEngine');
+
+let cachedCreatureEngine: CreatureEngineModule | null = null;
+let creatureEngineLoader: Promise<CreatureEngineModule> | null = null;
+
+function loadCreatureEngine(): Promise<CreatureEngineModule> {
+  if (cachedCreatureEngine) return Promise.resolve(cachedCreatureEngine);
+  if (!creatureEngineLoader) {
+    creatureEngineLoader = import('../creatures/creatureEngine').then((mod) => {
+      cachedCreatureEngine = mod;
+      return mod;
+    });
+  }
+  return creatureEngineLoader;
+}
 
 export interface HeroBalanceCardProps {
   lang: LangCode;
@@ -48,21 +56,28 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
   const [flipped, setFlipped] = useState(false);
   const [speechText, setSpeechText] = useState<string>('');
   const [creatureTick, setCreatureTick] = useState(0);
+  const [engine, setEngine] = useState<CreatureEngineModule | null>(() => cachedCreatureEngine);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backFaceRef = useRef<HTMLDivElement | null>(null);
   const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
-  const runtimeRef = useRef<CreatureRuntime>(createCreatureRuntime());
+  const runtimeRef = useRef<CreatureRuntime | null>(
+    cachedCreatureEngine ? cachedCreatureEngine.createCreatureRuntime() : null
+  );
   const holdTimerRef = useRef<number | null>(null);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const speechTimerRef = useRef<number | null>(null);
   const didHoldRef = useRef(false);
   const netUAHRef = useRef(netUAH);
   netUAHRef.current = netUAH;
+  const uiStyleRef = useRef(uiStyle);
+  uiStyleRef.current = uiStyle;
 
   // Reset pool index smoothly when theme changes
   useEffect(() => {
-    runtimeRef.current.poolIdx = 0;
+    if (runtimeRef.current) {
+      runtimeRef.current.poolIdx = 0;
+    }
     setCreatureTick((n) => n + 1);
   }, [uiStyle]);
 
@@ -85,18 +100,21 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
 
   // Native-vsync animation loop when flipped (zero frame-pacing throttle for silky 60/120fps)
   useEffect(() => {
-    if (!flipped) return;
+    if (!flipped || !engine) return;
     let rafId = 0;
+    if (!runtimeRef.current) {
+      runtimeRef.current = engine.createCreatureRuntime();
+    }
     const rt = runtimeRef.current;
     rt.lastNow = performance.now();
-    const spec = getActiveCreatureSpec(uiStyle, rt.poolIdx);
+    const spec = engine.getActiveCreatureSpec(uiStyle, rt.poolIdx);
 
     const loop = (now: number) => {
       if (!document.hidden) {
         const canvas = canvasRef.current;
         if (canvas) {
           const cached = sizeRef.current;
-          drawCreatureFrame(
+          engine.drawCreatureFrame(
             canvas,
             rt,
             spec,
@@ -118,7 +136,7 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
       if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
       if (speechTimerRef.current) window.clearTimeout(speechTimerRef.current);
     };
-  }, [flipped, uiStyle, healthyLimits, creatureTick]);
+  }, [flipped, engine, uiStyle, healthyLimits, creatureTick]);
 
   const showSpeech = (msg: string, durationMs = 2800) => {
     setSpeechText(msg);
@@ -128,30 +146,48 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
     }, durationMs);
   };
 
-  const handleFrontFlip = () => {
+  const prepareCreatureForFlip = (mod: CreatureEngineModule) => {
+    if (!runtimeRef.current) {
+      runtimeRef.current = mod.createCreatureRuntime();
+    }
     const rt = runtimeRef.current;
-    const pool = THEME_CREATURE_POOLS[uiStyle] || THEME_CREATURE_POOLS.base;
+    const styleNow = uiStyleRef.current;
+    const pool = mod.THEME_CREATURE_POOLS[styleNow] || mod.THEME_CREATURE_POOLS.base;
     rt.poolIdx = (rt.poolIdx + 1) % pool.length;
     rt.started = performance.now();
     rt.lastNow = performance.now();
     rt.particles = [];
     rt.isHolding = false;
+  };
+
+  const handleFrontFlip = () => {
     if (speechTimerRef.current) {
       window.clearTimeout(speechTimerRef.current);
       speechTimerRef.current = null;
     }
     setSpeechText('');
     setFlipped(true);
-    setCreatureTick((n) => n + 1);
+    if (engine) {
+      prepareCreatureForFlip(engine);
+      setCreatureTick((n) => n + 1);
+    } else {
+      void loadCreatureEngine().then((mod) => {
+        prepareCreatureForFlip(mod);
+        setEngine(mod);
+        setCreatureTick((n) => n + 1);
+      });
+    }
   };
 
   const updatePointerCoords = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rt = runtimeRef.current;
+    if (!rt) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-    runtimeRef.current.pointerX = Math.max(-1, Math.min(1, nx));
-    runtimeRef.current.pointerY = Math.max(-1, Math.min(1, ny));
+    rt.pointerX = Math.max(-1, Math.min(1, nx));
+    rt.pointerY = Math.max(-1, Math.min(1, ny));
   };
 
   const handleBackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -161,11 +197,13 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
     updatePointerCoords(e);
     if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
     holdTimerRef.current = window.setTimeout(() => {
-      didHoldRef.current = true;
+      const mod = engine || cachedCreatureEngine;
       const rt = runtimeRef.current;
-      const spec = getActiveCreatureSpec(uiStyle, rt.poolIdx);
-      const reaction = triggerHoldStart(rt, spec.kind);
-      const line = getCreatureHoldSpeech(spec.kind, reaction, lang, uiStyle, netUAHRef.current);
+      if (!mod || !rt) return;
+      didHoldRef.current = true;
+      const spec = mod.getActiveCreatureSpec(uiStyle, rt.poolIdx);
+      const reaction = mod.triggerHoldStart(rt, spec.kind);
+      const line = mod.getCreatureHoldSpeech(spec.kind, reaction, lang, uiStyle, netUAHRef.current);
       showSpeech(line, 3000);
     }, 150);
   };
@@ -181,7 +219,9 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
       holdTimerRef.current = null;
     }
     const wasHolding = didHoldRef.current;
-    runtimeRef.current.isHolding = false;
+    if (runtimeRef.current) {
+      runtimeRef.current.isHolding = false;
+    }
     pointerDownPosRef.current = null;
     if (!wasHolding) {
       setFlipped(false);
@@ -197,7 +237,10 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
     ? `1 ${getCurrencySymbol(displayCurrency)} = ${unitRateCost >= 0.1 ? unitRateCost.toFixed(2) : unitRateCost.toFixed(4)} ${getCurrencySymbol(defaultCurrency)}`
     : '';
 
-  const activeSpec = getActiveCreatureSpec(uiStyle, runtimeRef.current.poolIdx);
+  const activeSpec =
+    engine && runtimeRef.current
+      ? engine.getActiveCreatureSpec(uiStyle, runtimeRef.current.poolIdx)
+      : null;
   const planGoalDeltaUAH = isPlanMode && planSummary ? planSummary.allocatedGoalsUAH : 0;
 
   return (
@@ -304,7 +347,7 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
           ref={backFaceRef}
           id="hero-balance-back"
           data-testid="creature-card-back"
-          data-creature-kind={activeSpec.kind}
+          data-creature-kind={activeSpec?.kind ?? ''}
           onPointerDown={handleBackPointerDown}
           onPointerMove={handleBackPointerMove}
           onPointerUp={handleBackPointerUp}

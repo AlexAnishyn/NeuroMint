@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, Check, Mic, MicOff, Search, Trash2, X } from 'lucide-react';
 import {
   extractCategoryEmojiAndText,
@@ -76,6 +76,7 @@ export const OperationsTab = React.memo(function OperationsTab({
   const [visibleCount, setVisibleCount] = useState<number>(OPS_PAGE_SIZE);
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
   const searchQuery = controlledSearchQuery !== undefined ? controlledSearchQuery : internalSearchQuery;
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const setSearchQuery = (q: string) => {
     if (onSearchQueryChange) onSearchQueryChange(q);
     else setInternalSearchQuery(q);
@@ -89,13 +90,13 @@ export const OperationsTab = React.memo(function OperationsTab({
 
   const visible = useMemo(() => {
     const byType = transactions.filter((tx) => (filter === 'all' ? true : tx.type === filter));
-    if (searchQuery.trim()) {
-      return filterTransactionsBySearch(byType, searchQuery, lang, displayCurrency, rates);
+    if (deferredSearchQuery.trim()) {
+      return filterTransactionsBySearch(byType, deferredSearchQuery, lang, displayCurrency, rates);
     }
     return [...byType].sort(
       (a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)
     );
-  }, [transactions, filter, searchQuery, lang, displayCurrency, rates]);
+  }, [transactions, filter, deferredSearchQuery, lang, displayCurrency, rates]);
 
   const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
   const remainingCount = Math.max(0, visible.length - pagedVisible.length);
@@ -110,7 +111,7 @@ export const OperationsTab = React.memo(function OperationsTab({
   useEffect(() => {
     setSelectedIds(new Set());
     setVisibleCount(OPS_PAGE_SIZE);
-  }, [filter, periodKey, searchQuery]);
+  }, [filter, periodKey, deferredSearchQuery]);
 
   // Cancel multi-select when triggered externally (e.g. Android Back button)
   useEffect(() => {
