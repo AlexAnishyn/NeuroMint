@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, Eye, EyeOff, Hash, Maximize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, ChevronRight, Eye, EyeOff, Hash, Maximize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   extractCategoryEmojiAndText,
   I18N,
@@ -26,6 +26,7 @@ import {
   buildSmoothLinePath,
   groupTransactionsByPeriod,
   MAX_VISIBLE_DRILL_SERIES,
+  txSubInfo,
 } from '../utils/analyticsMath';
 import {
   FULLSCREEN_MAX_ZOOM,
@@ -51,6 +52,7 @@ import {
 import { getCategoryColor, type CategoryCustomizationState, type CustomCategoryDef } from '../utils/customCategories';
 import { getTouchDistance, getTouchMidpoint } from '../utils/pinchZoom';
 import {
+  getUtilityIcon,
   isUtilityCategory,
   toSyntheticUtilityTransactions,
   utilityAmountUAH,
@@ -235,7 +237,11 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
 
   useEffect(() => {
     if (closeDrillSignal && closeDrillSignal > 0) {
-      setDrill(null);
+      setDrill((prev) =>
+        prev?.subGroupId
+          ? { ...prev, subGroupId: null, subGroupName: null, focus: null }
+          : null
+      );
     }
   }, [closeDrillSignal]);
 
@@ -335,8 +341,11 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     }
   }, [drill?.category, drill?.type, isDrillOpen, periodLabel]);
 
-  // Ephemeral indicator exclusions and inline zoom always reset when exiting drilldown or changing slice/period
+  // Ephemeral indicator exclusions, dropdown, scroll, and inline zoom reset when exiting/switching drill level or period
   useEffect(() => {
+    setMoreDropdownOpen(false);
+    savedDrillScrollRef.current = null;
+    prevDrillFocusRef.current = null;
     setExcludedIds([]);
     setDrillZoom(FULLSCREEN_MIN_ZOOM);
     drillZoomRef.current = FULLSCREEN_MIN_ZOOM;
@@ -348,7 +357,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     if (drillYAxisScrollRef.current) {
       drillYAxisScrollRef.current.scrollTop = 0;
     }
-  }, [drill?.category, drill?.type, isDrillOpen, periodLabel, drillPayerFilter]);
+  }, [drill?.category, drill?.type, drill?.subGroupId, isDrillOpen, periodLabel, drillPayerFilter]);
 
   const totalTypeUAH = useMemo(
     () => typePeriodTx.reduce((acc, tx) => acc + txAmountUAH(tx, rates), 0),
@@ -423,7 +432,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [txType, mode, grouping, chartStyle, drill?.category, drill?.type, isDrillOpen, drillPayerFilter, periodLabel]);
+  }, [txType, mode, grouping, chartStyle, drill?.category, drill?.type, drill?.subGroupId, isDrillOpen, drillPayerFilter, periodLabel]);
 
   // Drilldown series (Stage 6 + hybrid Utilities All / Mine / Relatives switcher inside Подробнее!)
   const isUtilitiesDrill = Boolean(
@@ -469,6 +478,40 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     drillPayerFilter,
   ]);
 
+  const activeSubGroupId = drill?.subGroupId || null;
+
+  // Service-scoped payer split when drilled into a specific utility sub-group (e.g., Gas or Water)
+  const activeUtilitySplit = useMemo(() => {
+    if (!isUtilitiesDrill || !activeSubGroupId) return utilitiesPeriodSplit;
+    let mineUAH = 0;
+    for (let i = 0; i < periodTransactions.length; i += 1) {
+      const tx = periodTransactions[i];
+      if (tx.type === 'expense' && isUtilityCategory(tx.category) && txSubInfo(tx, lang).id === activeSubGroupId) {
+        mineUAH += txAmountUAH(tx, rates);
+      }
+    }
+    let relativesUAH = 0;
+    for (let i = 0; i < syntheticPeriodUtilities.length; i += 1) {
+      const stx = syntheticPeriodUtilities[i];
+      if (txSubInfo(stx, lang).id === activeSubGroupId) {
+        relativesUAH += txAmountUAH(stx, rates);
+      }
+    }
+    return {
+      mineUAH,
+      relativesUAH,
+      totalUAH: mineUAH + relativesUAH,
+    };
+  }, [
+    isUtilitiesDrill,
+    activeSubGroupId,
+    utilitiesPeriodSplit,
+    periodTransactions,
+    syntheticPeriodUtilities,
+    lang,
+    rates,
+  ]);
+
   const drillData = useMemo(() => {
     if (!drill) return null;
     return buildDrilldownData(
@@ -483,7 +526,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       activeMonth,
       activeRangeStart,
       activeRangeEnd,
-      isAllTime
+      isAllTime,
+      drill.subGroupId || null
     );
   }, [
     drill,
@@ -699,6 +743,9 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     const drillEmoji =
       drill.category === null ? '💰' : extractCategoryEmojiAndText(drill.category, lang).emoji;
 
+    const subGroupTitle = drill.subGroupName || drill.subGroupId || '';
+    const subGroupIcon = drill.subGroupId ? getUtilityIcon(subGroupTitle) : '';
+
     const months = drillData.monthLabels;
     const subSeries = drillData.series;
     const allSubSeries = drillData.allSeries || subSeries;
@@ -712,6 +759,29 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       values: number[];
       total: number;
       isTotal?: boolean;
+      subItemCount?: number;
+    };
+
+    const openSubDrill = (subId: string, subName: string) => {
+      setMoreDropdownOpen(false);
+      setDrill((prev) =>
+        prev
+          ? {
+              ...prev,
+              subGroupId: subId,
+              subGroupName: subName,
+              focus: null,
+            }
+          : null
+      );
+    };
+
+    const stepDrillBack = () => {
+      setDrill((prev) =>
+        prev?.subGroupId
+          ? { ...prev, subGroupId: null, subGroupName: null, focus: null }
+          : null
+      );
     };
 
     const chartSeries: DrillDisplaySeries[] = totalSeries
@@ -724,7 +794,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
 
     const maxVal = computeActiveChartMax(chartSeries, activeFocusId, excludedIds);
 
-    const yAxisW = 46;
+    const yAxisW = 50;
     const minColW = 58;
     const padL = 26;
     const padR = 28;
@@ -787,7 +857,9 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
         : finalSubSeries;
 
       onOpenFullscreen({
-        title: `${drillEmoji} ${drillTitle}`,
+        title: drill.subGroupId
+          ? `${subGroupIcon} ${drillTitle} · ${subGroupTitle}`
+          : `${drillEmoji} ${drillTitle}`,
         subtitle: periodLabel,
         mode: 'multi-line',
         labels: months,
@@ -806,20 +878,41 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     return (
       <section id="view-analytics" className="space-y-3">
         <div className="app-surface p-3.5 space-y-3">
-          {/* Header: Back + Title + Numbers toggle (NO explanatory text, NO 6m / All time buttons!) */}
+          {/* Header: Back + Title / Breadcrumb + Numbers toggle */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
-                onClick={() => setDrill(null)}
+                data-testid="drill-back-btn"
+                onClick={stepDrillBack}
                 aria-label={pickLang(lang, 'Back', 'Назад', 'Назад')}
-                className="w-8 h-8 rounded-xl app-subsurface flex items-center justify-center shrink-0 hover:opacity-85"
+                className="w-8 h-8 rounded-xl app-subsurface flex items-center justify-center shrink-0 hover:opacity-85 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
-              <div className="font-black text-sm sm:text-base whitespace-normal break-words leading-snug">
-                {drillEmoji} {drillTitle}
-              </div>
+              {drill.subGroupId ? (
+                <div className="flex items-center flex-wrap gap-1 min-w-0">
+                  <button
+                    type="button"
+                    data-testid="drill-breadcrumb-parent"
+                    onClick={stepDrillBack}
+                    className="text-xs sm:text-sm font-extrabold text-muted hover:text-current transition-colors cursor-pointer"
+                  >
+                    {drillEmoji} {drillTitle}
+                  </button>
+                  <ChevronRight className="w-3.5 h-3.5 text-muted shrink-0" />
+                  <span
+                    data-testid="drill-sub-title"
+                    className="font-black text-sm sm:text-base whitespace-normal break-words leading-snug"
+                  >
+                    {subGroupIcon} {subGroupTitle}
+                  </span>
+                </div>
+              ) : (
+                <div className="font-black text-sm sm:text-base whitespace-normal break-words leading-snug">
+                  {drillEmoji} {drillTitle}
+                </div>
+              )}
             </div>
 
             <button
@@ -908,7 +1001,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                   {pickLang(lang, 'Total', 'Всего', 'Разом')}
                 </div>
                 <div className="text-xs font-black tabular-nums truncate">
-                  {formatMoney(utilitiesPeriodSplit.totalUAH, lang, displayCurrency, rates, false)}
+                  {formatAnimatedMoney(activeUtilitySplit.totalUAH, anim.ease, lang, displayCurrency, rates, false)}
                 </div>
               </button>
               <button
@@ -925,7 +1018,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                   👤 {pickLang(lang, 'Mine', 'Мои', 'Мої')}
                 </div>
                 <div className="text-xs font-black tabular-nums truncate">
-                  {formatMoney(utilitiesPeriodSplit.mineUAH, lang, displayCurrency, rates, false)}
+                  {formatAnimatedMoney(activeUtilitySplit.mineUAH, anim.ease, lang, displayCurrency, rates, false)}
                 </div>
               </button>
               <button
@@ -944,7 +1037,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                   👨‍👩‍👧 {pickLang(lang, 'Relatives', 'Родств.', 'Родичі')}
                 </div>
                 <div className="text-xs font-black tabular-nums truncate">
-                  {formatMoney(utilitiesPeriodSplit.relativesUAH, lang, displayCurrency, rates, false)}
+                  {formatAnimatedMoney(activeUtilitySplit.relativesUAH, anim.ease, lang, displayCurrency, rates, false)}
                 </div>
               </button>
             </div>
@@ -1043,7 +1136,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                     >
                       {drillGridSteps.map((frac) => {
                         const gy = baseY - frac * plotH;
-                        const dispVal = fromUAH(maxVal * frac, displayCurrency, rates);
+                        const rawDispVal = fromUAH(maxVal * frac, displayCurrency, rates);
+                        const tickVal = rawDispVal >= 10 ? Math.round(rawDispVal) : rawDispVal;
                         return (
                           <g key={frac}>
                             <line
@@ -1064,7 +1158,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                               fontSize="9.5"
                               fontWeight="800"
                             >
-                              {frac === 0 ? '0' : formatCompactChartNumber(dispVal, displayCurrency)}
+                              {frac === 0 ? '0' : formatCompactChartNumber(tickVal, displayCurrency)}
                             </text>
                           </g>
                         );
@@ -1290,7 +1384,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
             );
           })()}
 
-          {/* Interactive Legend Chips: Total ("Всего") + wrapping labels (no truncation!) + ephemeral hide toggles */}
+          {/* Interactive Legend Chips: Total ("Всего") + sub-category drill-in + wrapping labels + ephemeral hide toggles */}
           {(() => {
             const topSubChips = allSubSeries.slice(0, MAX_VISIBLE_DRILL_SERIES);
             const baseTopList: DrillDisplaySeries[] = totalSeries
@@ -1300,12 +1394,21 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
             const overflowItems = allSubSeries.slice(MAX_VISIBLE_DRILL_SERIES);
             const focusedOverflow =
               overflowItems.find((item) => item.id === activeFocusId) || null;
+            const allowSubDrill = Boolean(isUtilitiesDrill && !drill.subGroupId);
+            const focusedDrillableSub =
+              allowSubDrill && activeFocusId
+                ? allSubSeries.find(
+                    (item) => item.id === activeFocusId && (item.subItemCount || 0) >= 2
+                  ) || null
+                : null;
 
             const renderLegendChip = (s: DrillDisplaySeries, isOverflowFocused = false) => {
               const isExcluded = excludedSet.has(s.id);
               const active = !isExcluded && activeFocusId === s.id;
               const dimmed = Boolean(activeFocusId && !active && !isExcluded);
               const isTotalItem = Boolean(s.isTotal);
+              const canDrillSub = Boolean(allowSubDrill && !isTotalItem && (s.subItemCount || 0) >= 2);
+              const hasEyeBtn = chartSeries.length > 1;
 
               return (
                 <div
@@ -1361,7 +1464,40 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                     </span>
                   </button>
 
-                  {chartSeries.length > 1 && (
+                  {canDrillSub && (
+                    <button
+                      type="button"
+                      data-testid={`drill-sub-open-${s.id}`}
+                      aria-label={pickLang(
+                        lang,
+                        `Open ${s.name} subcategories (${s.subItemCount})`,
+                        `Открыть подкатегории: ${s.name} (${s.subItemCount})`,
+                        `Відкрити підкатегорії: ${s.name} (${s.subItemCount})`
+                      )}
+                      title={pickLang(
+                        lang,
+                        'Open subcategories breakdown',
+                        'Открыть график по подкатегориям',
+                        'Відкрити графік за підкатегоріями'
+                      )}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openSubDrill(s.id, s.name);
+                      }}
+                      className={`px-2 py-1.5 inline-flex items-center gap-0.5 text-[11px] font-black shrink-0 border-l transition-colors cursor-pointer ${
+                        hasEyeBtn ? '' : 'rounded-r-2xl'
+                      } ${
+                        active
+                          ? 'border-white/25 bg-white/15 hover:bg-white/25 text-white'
+                          : 'border-slate-400/20 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'
+                      }`}
+                    >
+                      <span className="tabular-nums">{s.subItemCount}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {hasEyeBtn && (
                     <button
                       type="button"
                       data-testid={`drill-exclude-${s.id}`}
@@ -1399,6 +1535,28 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
 
             return (
               <div className="space-y-2">
+                {focusedDrillableSub && (
+                  <button
+                    type="button"
+                    data-testid="drill-focused-sub-open"
+                    onClick={() => openSubDrill(focusedDrillableSub.id, focusedDrillableSub.name)}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl text-xs font-black bg-indigo-600/12 dark:bg-indigo-500/20 border border-indigo-500/35 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-600/18 transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="shrink-0">{getUtilityIcon(focusedDrillableSub.name)}</span>
+                      <span className="whitespace-normal break-words text-left leading-snug">
+                        {pickLang(
+                          lang,
+                          `Subcategories of ${focusedDrillableSub.name} (${focusedDrillableSub.subItemCount})`,
+                          `Подробнее: ${focusedDrillableSub.name} (${focusedDrillableSub.subItemCount} подкат.)`,
+                          `Детальніше: ${focusedDrillableSub.name} (${focusedDrillableSub.subItemCount} підкат.)`
+                        )}
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 shrink-0" />
+                  </button>
+                )}
+
                 <div className="flex flex-wrap items-center gap-1.5" data-testid="drill-top-chips">
                   {focusedOverflow && renderLegendChip(focusedOverflow, true)}
 
@@ -1466,6 +1624,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                     {overflowItems.map((s) => {
                       const isExcluded = excludedSet.has(s.id);
                       const active = !isExcluded && activeFocusId === s.id;
+                      const canDrillSub = Boolean(allowSubDrill && (s.subItemCount || 0) >= 2);
                       return (
                         <div
                           key={s.id}
@@ -1509,6 +1668,27 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                               {formatMoney(s.total, lang, displayCurrency, rates, false)}
                             </span>
                           </button>
+                          {canDrillSub && (
+                            <button
+                              type="button"
+                              data-testid={`drill-sub-open-${s.id}`}
+                              aria-label={pickLang(
+                                lang,
+                                `Open ${s.name} subcategories (${s.subItemCount})`,
+                                `Открыть подкатегории: ${s.name} (${s.subItemCount})`,
+                                `Відкрити підкатегорії: ${s.name} (${s.subItemCount})`
+                              )}
+                              onClick={() => openSubDrill(s.id, s.name)}
+                              className={`px-2 py-1 rounded-lg inline-flex items-center gap-0.5 text-[11px] font-black shrink-0 cursor-pointer ${
+                                active
+                                  ? 'bg-white/20 text-white hover:bg-white/30'
+                                  : 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/20'
+                              }`}
+                            >
+                              <span className="tabular-nums">{s.subItemCount}</span>
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             data-testid={`drill-exclude-${s.id}`}

@@ -2215,7 +2215,7 @@ const EXTRA_EXPENSE_SLOTS: SlotKey[] = [
   'transport',
 ];
 
-function resolveAnchorCoord(
+export function resolveAnchorCoord(
   coord: [number, number],
   flipX: boolean
 ): [number, number] {
@@ -2245,7 +2245,6 @@ function resolveCategoryArtInk(
   if (catId === '💳 Взял в долг') return '#7dd3fc';
   const custom = customCategories.find((c) => c.id === catId);
   if (custom && /^#[0-9a-fA-F]{6}$/.test(custom.color)) {
-    // Lift custom hex slightly toward bright luminous ink for crisp dark-stroke readability on artwork
     const n = parseInt(custom.color.slice(1), 16);
     const r = Math.min(255, Math.round(((n >> 16) & 255) * 0.65 + 255 * 0.35));
     const g = Math.min(255, Math.round(((n >> 8) & 255) * 0.65 + 255 * 0.35));
@@ -2572,7 +2571,6 @@ export interface HotspotBoxPct {
 /**
  * Estimates a conservative rendered bounding box (% of 3:4 stage) for a hotspot
  * based on its visual tier and exact label/amount character lengths at compact mobile scale (360x480).
- * Ensuring zero overlap here guarantees clean breathing room on both phones and desktops.
  */
 export function estimateHotspotBoxPct(
   spot: Pick<ArtSceneHotspot, 'kind' | 'label' | 'formattedAmount'>
@@ -2586,7 +2584,6 @@ export function estimateHotspotBoxPct(
   }
   if (spot.kind === 'income' || spot.kind === 'expense') {
     const labelPx = (spot.label.length + 2) * 10.2 + 16;
-    // Long "All Time" totals (>= 11 chars) render in a compact flow font so Income & Expenses always fit side-by-side
     const charW = spot.formattedAmount.length >= 11 ? 11.4 : 14.2;
     const amountPx = spot.formattedAmount.length * charW + 16;
     const wPct = Math.min(44.0, Math.max(24, (Math.max(labelPx, amountPx) / refW) * 100));
@@ -2617,7 +2614,7 @@ function getCornerExclusions(dateCorner: DateCorner): ExclusionRect[] {
         : { minX: 0, maxX: 38, minY: 91.0, maxY: 100 };
 
   const bottomRightControls: ExclusionRect = {
-    minX: 76,
+    minX: 82,
     maxX: 100,
     minY: 90.0,
     maxY: 100,
@@ -2684,7 +2681,6 @@ export function resolveHotspotCollisions(
   const nodes = hotspots.map((spot) => {
     const box = estimateHotspotBoxPct(spot);
     const [cx, cy] = clampToStage(spot.xPct, spot.yPct, box);
-    // Keep top triad (Balance, Income, Expenses) pinned in clean symmetric alignment; categories yield cleanly around them.
     const isTriad = spot.kind === 'balance' || spot.kind === 'income' || spot.kind === 'expense';
     return {
       spot,
@@ -2697,7 +2693,6 @@ export function resolveHotspotCollisions(
     };
   });
 
-  // Pre-align Income (left) and Expenses (right) symmetrically on the exact same row right beneath Balance
   const balNode = nodes.find((n) => n.spot.kind === 'balance');
   const incNode = nodes.find((n) => n.spot.kind === 'income');
   const expNode = nodes.find((n) => n.spot.kind === 'expense');
@@ -2711,7 +2706,6 @@ export function resolveHotspotCollisions(
       : 25.2;
     const rowY = Math.max(24.8, Math.min(28.0, minRowY));
     const maxHalfW = Math.max(incNode.box.wPct / 2, expNode.box.wPct / 2);
-    // Symmetric left/right alignment with comfortable edge margin & guaranteed center separation
     const minFromEdge = maxHalfW + 2.4;
     const symX = Math.max(minFromEdge, Math.min(23.5, 50 - maxHalfW - SAFE_GAP_X_PCT / 2 - 1.2));
     incNode.x = symX;
@@ -2724,11 +2718,9 @@ export function resolveHotspotCollisions(
     expNode.origY = rowY;
   }
 
-  // Phase 1: Iterative minimum-displacement relaxation (category nodes yield cleanly around pinned top triad)
   for (let iter = 0; iter < 65; iter += 1) {
     let maxViolation = 0;
 
-    // 1a. Keep clear of reserved corner zones (date badge & bottom-right controls)
     for (let i = 0; i < nodes.length; i += 1) {
       const n = nodes[i];
       if (n.weight === 0) continue;
@@ -2761,7 +2753,6 @@ export function resolveHotspotCollisions(
       }
     }
 
-    // 1b. Pairwise AABB separation with safety gaps
     for (let i = 0; i < nodes.length; i += 1) {
       for (let j = i + 1; j < nodes.length; j += 1) {
         const a = nodes[i];
@@ -2775,18 +2766,16 @@ export function resolveHotspotCollisions(
 
         if (overlapX > 0 && overlapY > 0) {
           const wSum = a.weight + b.weight;
-          if (wSum === 0) continue; // Triad nodes are already symmetrically aligned
+          if (wSum === 0) continue;
           maxViolation = Math.max(maxViolation, Math.min(overlapX, overlapY));
           const shareA = a.weight / wSum;
           const shareB = b.weight / wSum;
 
-          // Check if both boxes can physically fit side-by-side inside the 96% stage width
           const canFitSideBySide = a.box.wPct + b.box.wPct + SAFE_GAP_X_PCT <= 94.0;
           const pinnedHorizontally =
             (a.x <= a.box.wPct / 2 + 2.6 && dx > 0 && b.x >= 100 - b.box.wPct / 2 - 2.6) ||
             (b.x <= b.box.wPct / 2 + 2.6 && dx < 0 && a.x >= 100 - a.box.wPct / 2 - 2.6);
 
-          // Separate vertically whenever side-by-side won't fit, pinned at walls, or Y-shift is smaller
           if (!canFitSideBySide || pinnedHorizontally || overlapY <= overlapX * 1.25) {
             const dirY = dy === 0 ? (a.origY <= b.origY ? 1 : -1) : Math.sign(dy);
             const push = overlapY + 0.45;
@@ -2821,7 +2810,6 @@ export function resolveHotspotCollisions(
     if (maxViolation <= 0.02) break;
   }
 
-  // Phase 2: Deterministic nearest-clear-slot sweep for any stubborn crowded category labels (triad stays pinned!)
   for (let pass = 0; pass < 2; pass += 1) {
     let movedAny = false;
     for (let i = nodes.length - 1; i >= 0; i -= 1) {
@@ -2876,13 +2864,12 @@ export function resolveHotspotCollisions(
     if (!movedAny) break;
   }
 
-  // Phase 3: Guaranteed zero-overlap shelf fallback for extreme high-density scenes (e.g. All Time with 10 giant 7-digit labels)
   const hasRealOverlap = (): boolean => {
     for (let i = 0; i < nodes.length; i += 1) {
       for (let j = i + 1; j < nodes.length; j += 1) {
         const a = nodes[i];
         const b = nodes[j];
-        if (a.weight === 0 && b.weight === 0) continue; // Top triad is already symmetrically locked
+        if (a.weight === 0 && b.weight === 0) continue;
         if (
           Math.abs(a.x - b.x) < (a.box.wPct + b.box.wPct) / 2 + 0.3 &&
           Math.abs(a.y - b.y) < (a.box.hPct + b.box.hPct) / 2 + 0.3
@@ -2904,7 +2891,6 @@ export function resolveHotspotCollisions(
     const leftCats = catNodes.filter((n) => n.origX < 50);
     const rightCats = catNodes.filter((n) => n.origX >= 50);
 
-    // ALWAYS keep Top Triad pinned: Balance centered-high, Income (left) & Expenses (right) on the EXACT SAME horizontal row directly below Balance
     if (balanceNode) {
       balanceNode.x = 50;
       balanceNode.y = Math.max(balanceNode.box.hPct / 2 + 5.0, Math.min(13.2, balanceNode.origY));
@@ -3005,4 +2991,6 @@ export function resolveHotspotCollisions(
     yPct: Math.round(n.y * 10) / 10,
   }));
 }
+
+
 

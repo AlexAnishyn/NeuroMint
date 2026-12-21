@@ -6,6 +6,7 @@ import {
   buildSmoothLinePath,
   groupTransactionsByPeriod,
   monthTickLabelNominative,
+  txDetailItemInfo,
 } from './analyticsMath';
 
 const RATES = { USD: 41.5, EUR: 45.2, RUB: 0.47 };
@@ -140,3 +141,74 @@ test('buildSmoothLinePath builds valid cubic Bezier SVG path', () => {
   assert.ok(d.startsWith('M 10.0 100.0'));
   assert.ok(d.includes(' C '));
 });
+
+test('txDetailItemInfo normalizes case, numbers, and currencies for 2nd-level utility items', () => {
+  const tx1: Transaction = {
+    id: 'u1',
+    title: 'доставка газа 350 грн',
+    utilityService: 'Газ',
+    amount: 350,
+    currency: 'UAH',
+    amountUAH: 350,
+    type: 'expense',
+    category: '💡 Коммуналка',
+    date: '2026-11-10',
+  };
+  const tx2: Transaction = {
+    ...tx1,
+    id: 'u2',
+    title: 'Доставка газа',
+  };
+  const i1 = txDetailItemInfo(tx1, 'ru');
+  const i2 = txDetailItemInfo(tx2, 'ru');
+  assert.equal(i1.id, i2.id);
+  assert.equal(i1.name, 'Доставка газа');
+});
+
+test('buildDrilldownData tracks subItemCount at Level 1 and drills into sub-categories at Level 2', () => {
+  const utilTxs: Transaction[] = [
+    { id: 'g1', title: 'За сам газ', utilityService: 'Газ', amount: 1500, currency: 'UAH', amountUAH: 1500, type: 'expense', category: '💡 Коммуналка', date: '2026-10-10' },
+    { id: 'g2', title: 'Доставка газа', utilityService: 'Газ', amount: 500, currency: 'UAH', amountUAH: 500, type: 'expense', category: '💡 Коммуналка', date: '2026-10-10' },
+    { id: 'g3', title: 'За сам газ', utilityService: 'Газ', amount: 1800, currency: 'UAH', amountUAH: 1800, type: 'expense', category: '💡 Коммуналка', date: '2026-11-10' },
+    { id: 'g4', title: 'Доставка газа', utilityService: 'Газ', amount: 500, currency: 'UAH', amountUAH: 500, type: 'expense', category: '💡 Коммуналка', date: '2026-11-10' },
+    { id: 'w1', title: 'Холодная вода', utilityService: 'Вода', amount: 400, currency: 'UAH', amountUAH: 400, type: 'expense', category: '💡 Коммуналка', date: '2026-10-10' },
+    { id: 'w2', title: 'Горячая вода', utilityService: 'Вода', amount: 600, currency: 'UAH', amountUAH: 600, type: 'expense', category: '💡 Коммуналка', date: '2026-10-10' },
+    { id: 'w3', title: 'Доставка воды', utilityService: 'Вода', amount: 200, currency: 'UAH', amountUAH: 200, type: 'expense', category: '💡 Коммуналка', date: '2026-11-10' },
+    { id: 'i1', title: 'Домофон', utilityService: 'Домофон', amount: 90, currency: 'UAH', amountUAH: 90, type: 'expense', category: '💡 Коммуналка', date: '2026-10-10' },
+    { id: 'i2', title: 'Домофон', utilityService: 'Домофон', amount: 90, currency: 'UAH', amountUAH: 90, type: 'expense', category: '💡 Коммуналка', date: '2026-11-10' },
+  ];
+
+  // Level 1: Utilities overview
+  const level1 = buildDrilldownData(
+    utilTxs, utilTxs, '💡 Коммуналка', 'expense', null, 'ru', RATES, 2026, 10, null, null, true
+  );
+  const gasRow = level1.allSeries.find((s) => s.id === 'gas');
+  const waterRow = level1.allSeries.find((s) => s.id === 'water');
+  const intercomRow = level1.allSeries.find((s) => s.id === 'intercom');
+  assert.equal(gasRow?.subItemCount, 2);
+  assert.equal(waterRow?.subItemCount, 3);
+  assert.equal(intercomRow?.subItemCount, 1);
+
+  // Level 2: Drill inside "gas"
+  const gasLevel2 = buildDrilldownData(
+    utilTxs, utilTxs, '💡 Коммуналка', 'expense', null, 'ru', RATES, 2026, 10, null, null, true, 'gas'
+  );
+  assert.equal(gasLevel2.allSeries.length, 2);
+  assert.deepEqual(
+    gasLevel2.allSeries.map((s) => s.name),
+    ['За сам газ', 'Доставка газа']
+  );
+  assert.equal(gasLevel2.periodTotalUAH, 4300);
+  assert.equal(gasLevel2.entryCount, 4);
+  assert.deepEqual(gasLevel2.allSeries[0].values, [1500, 1800]);
+  assert.deepEqual(gasLevel2.allSeries[1].values, [500, 500]);
+
+  // Level 2 focused on "Доставка газа": share % is relative to Gas total (1000 / 4300)
+  const deliveryId = gasLevel2.allSeries[1].id;
+  const gasFocused = buildDrilldownData(
+    utilTxs, utilTxs, '💡 Коммуналка', 'expense', deliveryId, 'ru', RATES, 2026, 10, null, null, true, 'gas'
+  );
+  assert.equal(gasFocused.periodTotalUAH, 1000);
+  assert.equal(Math.round(gasFocused.periodSharePct), 23);
+});
+

@@ -508,7 +508,8 @@ export function FullscreenChartModal({
             {gridSteps.map((frac) => {
               const gy = baselineY - frac * plotH;
               const uahVal = maxUAH * frac;
-              const dispVal = fromUAH(uahVal, displayCurrency, rates);
+              const rawDispVal = fromUAH(uahVal, displayCurrency, rates);
+              const tickVal = rawDispVal >= 10 ? Math.round(rawDispVal) : rawDispVal;
               return (
                 <g key={frac}>
                   <line
@@ -527,7 +528,7 @@ export function FullscreenChartModal({
                     fontSize="10"
                     fontWeight="700"
                   >
-                    {frac === 0 ? '0' : formatCompactChartNumber(dispVal, displayCurrency)}
+                    {frac === 0 ? '0' : formatCompactChartNumber(tickVal, displayCurrency)}
                   </text>
                 </g>
               );

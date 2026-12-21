@@ -105,6 +105,8 @@ export interface AnalyticsDrillState {
   category: string | null; // null means all incomes breakdown
   type: TxType;
   focus: string | null;
+  subGroupId?: string | null; // 2nd-level drilldown inside Utilities (e.g., 'gas', 'water')
+  subGroupName?: string | null;
 }
 
 export interface VoiceDraftItem {

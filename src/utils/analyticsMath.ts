@@ -62,6 +62,27 @@ export function txSubInfo(tx: Transaction, lang: LangCode): { id: string; name: 
   return { id: 't:' + name.toLowerCase(), name };
 }
 
+/**
+ * Extracts a normalized sub-category/item descriptor from a transaction's exact title
+ * for 2nd-level Utilities drilldowns (e.g., inside "Газ": "Доставка газа", "За сам газ";
+ * inside "Вода": "Доставка воды", "Холодная вода", "Горячая вода").
+ */
+export function txDetailItemInfo(tx: Transaction, lang: LangCode): { id: string; name: string } {
+  const rawTitle = String(tx.title || '').trim();
+  const cleaned = rawTitle
+    .replace(/\d+([.,]\d+)?/g, ' ')
+    .replace(/(?:^|\s)(?:грн\.?|uah|usd|eur|rub|₴|₽|\$|€)(?=$|\s|[.,;:])/gi, ' ')
+    .replace(/^[-–—:,.;\s]+|[-–—:,.;\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const fallback =
+    String(tx.utilityService || '').trim() ||
+    pickLang(lang, 'No note', 'Без комментария', 'Без коментаря');
+  const rawName = (cleaned || fallback).slice(0, 120);
+  const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
+  return { id: 'd:' + rawName.toLowerCase(), name: displayName };
+}
+
 export function subsInCategory(
   transactions: Transaction[],
   catId: string | null,
@@ -209,6 +230,8 @@ export interface DrillSeriesItem {
   color: string;
   values: number[];
   total: number;
+  /** Number of distinct sub-items inside this group (enables 2nd-level drilldown when >= 2) */
+  subItemCount?: number;
 }
 
 export interface DrillSeriesResult {
@@ -250,9 +273,12 @@ export function buildDrilldownData(
   activeMonth: number,
   activeRangeStart: string | null,
   activeRangeEnd: string | null,
-  isAllTime: boolean
+  isAllTime: boolean,
+  subGroupId: string | null = null
 ): DrillSeriesResult {
   let totalTypePeriodUAH = 0;
+  let totalCategoryPeriodUAH = 0;
+  let totalSubGroupPeriodUAH = 0;
   const scopedPeriodTx: Array<{
     tx: Transaction;
     uah: number;
@@ -261,6 +287,7 @@ export function buildDrilldownData(
     ym: string;
   }> = [];
   const subMap = new Map<string, string>();
+  const subDetailSets = new Map<string, Set<string>>();
   const distinctMonthsSet = new Set<string>();
   const distinctDaysSet = new Set<string>();
 
@@ -271,12 +298,32 @@ export function buildDrilldownData(
     totalTypePeriodUAH += uah;
     if (!tx.date) continue;
     if (catId !== null && tx.category !== catId) continue;
-    const info = txSubInfo(tx, lang);
-    if (!subMap.has(info.id)) subMap.set(info.id, info.name);
-    const ym = tx.date.slice(0, 7);
-    distinctMonthsSet.add(ym);
-    distinctDaysSet.add(tx.date);
-    scopedPeriodTx.push({ tx, uah, subId: info.id, subName: info.name, ym });
+    totalCategoryPeriodUAH += uah;
+
+    const topInfo = txSubInfo(tx, lang);
+    if (subGroupId) {
+      if (topInfo.id !== subGroupId) continue;
+      totalSubGroupPeriodUAH += uah;
+      const detailInfo = txDetailItemInfo(tx, lang);
+      if (!subMap.has(detailInfo.id)) subMap.set(detailInfo.id, detailInfo.name);
+      const ym = tx.date.slice(0, 7);
+      distinctMonthsSet.add(ym);
+      distinctDaysSet.add(tx.date);
+      scopedPeriodTx.push({ tx, uah, subId: detailInfo.id, subName: detailInfo.name, ym });
+    } else {
+      if (!subMap.has(topInfo.id)) subMap.set(topInfo.id, topInfo.name);
+      const detailInfo = txDetailItemInfo(tx, lang);
+      let dSet = subDetailSets.get(topInfo.id);
+      if (!dSet) {
+        dSet = new Set<string>();
+        subDetailSets.set(topInfo.id, dSet);
+      }
+      dSet.add(detailInfo.id);
+      const ym = tx.date.slice(0, 7);
+      distinctMonthsSet.add(ym);
+      distinctDaysSet.add(tx.date);
+      scopedPeriodTx.push({ tx, uah, subId: topInfo.id, subName: topInfo.name, ym });
+    }
   }
 
   const distinctMonths = [...distinctMonthsSet].sort();
@@ -375,6 +422,7 @@ export function buildDrilldownData(
       color: '',
       values: sums.get(id) || new Array<number>(bucketCount).fill(0),
       total: totals.get(id) || 0,
+      subItemCount: subGroupId ? 1 : subDetailSets.get(id)?.size || 1,
     }))
     .sort((a, b) => b.total - a.total)
     .map((item, idx) => ({
@@ -407,12 +455,22 @@ export function buildDrilldownData(
       const tx = allTransactions[i];
       if (tx.type !== type) continue;
       if (catId !== null && tx.category !== catId) continue;
-      if (focusId && txSubInfo(tx, lang).id !== focusId) continue;
+      if (subGroupId) {
+        if (txSubInfo(tx, lang).id !== subGroupId) continue;
+        if (focusId && txDetailItemInfo(tx, lang).id !== focusId) continue;
+      } else if (focusId && txSubInfo(tx, lang).id !== focusId) {
+        continue;
+      }
       allTimeTotalUAH += txAmountUAH(tx, rates);
     }
   }
 
-  const periodSharePct = totalTypePeriodUAH > 0 ? (periodTotalUAH / totalTypePeriodUAH) * 100 : 0;
+  const shareDenominator = subGroupId
+    ? focusId
+      ? totalSubGroupPeriodUAH
+      : totalCategoryPeriodUAH
+    : totalTypePeriodUAH;
+  const periodSharePct = shareDenominator > 0 ? (periodTotalUAH / shareDenominator) * 100 : 0;
 
   return {
     months: bucketKeys,

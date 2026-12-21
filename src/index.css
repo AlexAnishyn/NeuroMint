@@ -1202,7 +1202,7 @@ html.high-zoom-layout .period-group-chip {
   }
 }
 
-/* 100% Frameless Art Tab Organic Typography — zero boxes, borders, or pill frames */
+/* Frameless Art Typography (zero boxes, zero borders — crisp contour contrast over illustration) */
 .art-custom-font,
 .art-custom-font *,
 .art-custom-font button,
@@ -1216,14 +1216,17 @@ html.high-zoom-layout .period-group-chip {
 }
 .art-custom-font .art-balance-standard {
   font-family: 'Rubik', 'Inter', 'Noto Sans', system-ui, sans-serif !important;
+  font-variant-numeric: lining-nums tabular-nums !important;
 }
 .art-frameless-period {
+  -webkit-text-stroke: 0.45px rgba(8, 12, 22, 0.88);
+  paint-order: stroke fill;
   text-shadow:
-    -1.2px -1.2px 0 rgba(4, 6, 14, 0.96),
-     1.2px -1.2px 0 rgba(4, 6, 14, 0.96),
-    -1.2px  1.2px 0 rgba(4, 6, 14, 0.96),
-     1.2px  1.2px 0 rgba(4, 6, 14, 0.96),
-     0 2px 6px rgba(0, 0, 0, 0.9);
+    0 1.5px 4px rgba(0, 0, 0, 0.94),
+    1px 1px 0 rgba(0, 0, 0, 0.86),
+    -1px -1px 0 rgba(0, 0, 0, 0.86),
+    1px -1px 0 rgba(0, 0, 0, 0.86),
+    -1px 1px 0 rgba(0, 0, 0, 0.86);
 }
 button.art-frameless-spot {
   background: transparent !important;
@@ -1232,39 +1235,41 @@ button.art-frameless-spot {
   box-shadow: none !important;
   outline: none !important;
   border-radius: 0 !important;
+  padding: 2px 3px !important;
   -webkit-tap-highlight-color: transparent;
 }
-.art-frameless-spot > span:not([aria-hidden="true"]) {
+button.art-frameless-spot > span {
+  -webkit-text-stroke: 0.65px rgba(7, 10, 18, 0.9);
+  paint-order: stroke fill;
   text-shadow:
-    -1.4px -1.4px 0 rgba(4, 6, 14, 0.98),
-     1.4px -1.4px 0 rgba(4, 6, 14, 0.98),
-    -1.4px  1.4px 0 rgba(4, 6, 14, 0.98),
-     1.4px  1.4px 0 rgba(4, 6, 14, 0.98),
-     0 2px 7px rgba(0, 0, 0, 0.94),
-     0 0 12px rgba(0, 0, 0, 0.72);
+    0 2px 5px rgba(0, 0, 0, 0.95),
+    1.15px 1.15px 0 rgba(0, 0, 0, 0.9),
+    -1.15px -1.15px 0 rgba(0, 0, 0, 0.9),
+    1.15px -1.15px 0 rgba(0, 0, 0, 0.9),
+    -1.15px 1.15px 0 rgba(0, 0, 0, 0.9);
 }
-.art-frameless-balance {
-  font-variant-numeric: lining-nums tabular-nums !important;
+button.art-frameless-spot .art-frameless-balance {
+  -webkit-text-stroke: 1.05px rgba(6, 9, 18, 0.94);
+  paint-order: stroke fill;
   text-shadow:
-    -1.6px -1.6px 0 rgba(4, 6, 14, 0.98),
-     1.6px -1.6px 0 rgba(4, 6, 14, 0.98),
-    -1.6px  1.6px 0 rgba(4, 6, 14, 0.98),
-     1.6px  1.6px 0 rgba(4, 6, 14, 0.98),
-     0 3px 8px rgba(0, 0, 0, 0.92),
-     0 0 14px rgba(0, 0, 0, 0.72) !important;
+    0 3px 9px rgba(0, 0, 0, 0.96),
+    1.5px 1.5px 0 rgba(0, 0, 0, 0.92),
+    -1.5px -1.5px 0 rgba(0, 0, 0, 0.92),
+    1.5px -1.5px 0 rgba(0, 0, 0, 0.92),
+    -1.5px 1.5px 0 rgba(0, 0, 0, 0.92);
 }
-.art-frameless-flow {
-  font-variant-numeric: lining-nums tabular-nums !important;
+button.art-frameless-spot .art-frameless-flow {
+  -webkit-text-stroke: 0.78px rgba(6, 9, 18, 0.92);
+  paint-order: stroke fill;
   text-shadow:
-    -1.4px -1.4px 0 rgba(4, 6, 14, 0.98),
-     1.4px -1.4px 0 rgba(4, 6, 14, 0.98),
-    -1.4px  1.4px 0 rgba(4, 6, 14, 0.98),
-     1.4px  1.4px 0 rgba(4, 6, 14, 0.98),
-     0 2.5px 7px rgba(0, 0, 0, 0.92),
-     0 0 12px rgba(0, 0, 0, 0.72) !important;
+    0 2px 6px rgba(0, 0, 0, 0.95),
+    1.25px 1.25px 0 rgba(0, 0, 0, 0.9),
+    -1.25px -1.25px 0 rgba(0, 0, 0, 0.9),
+    1.25px -1.25px 0 rgba(0, 0, 0, 0.9),
+    -1.25px 1.25px 0 rgba(0, 0, 0, 0.9);
 }
 
-/* Universally legible Regenerate button across ALL 6 UI styles & fonts */
+/* Universally legible Generate button across ALL 6 UI styles & fonts */
 .art-regen-btn {
   background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%) !important;
   color: #0f172a !important;
@@ -1280,16 +1285,16 @@ button.art-frameless-spot {
   color: #0f172a !important;
 }
 
-/* Sleek corner floating icon buttons on the artwork */
+/* Semi-transparent floating corner download icon button */
 .art-corner-btn {
-  background: rgba(8, 12, 24, 0.58) !important;
+  background: rgba(8, 12, 24, 0.52) !important;
   color: #f8fafc !important;
-  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 .art-corner-btn:hover {
-  background: rgba(15, 23, 42, 0.8) !important;
+  background: rgba(15, 23, 42, 0.86) !important;
 }
 
 /* Official Google Sign-In button styling for Google Sheets integration */
