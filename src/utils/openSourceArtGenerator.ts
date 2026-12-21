@@ -853,17 +853,16 @@ export async function generatePollinationsArtWithFallback(
 
 /**
  * Pure pagination helper for the transaction breakdown list below the artwork:
- * starts at 5 visible entries and expands by +10 per click until all items are visible.
+ * matches Operations tab pagination (20 visible entries, +20 per click until all items are shown).
  */
-export const ART_DETAIL_INITIAL_VISIBLE = 5;
-export const ART_DETAIL_PAGE_STEP = 10;
+export const ART_DETAIL_INITIAL_VISIBLE = 20;
+export const ART_DETAIL_PAGE_STEP = 20;
 
 export function getArtDetailPagination(totalCount: number, visibleCount: number): {
   shownCount: number;
   remainingCount: number;
   nextStepCount: number;
   canShowMore: boolean;
-  canCollapse: boolean;
 } {
   const safeTotal = Math.max(0, Math.floor(totalCount));
   const safeVisible = Math.max(ART_DETAIL_INITIAL_VISIBLE, Math.floor(visibleCount));
@@ -875,6 +874,5 @@ export function getArtDetailPagination(totalCount: number, visibleCount: number)
     remainingCount,
     nextStepCount,
     canShowMore: remainingCount > 0,
-    canCollapse: safeTotal > ART_DETAIL_INITIAL_VISIBLE && shownCount > ART_DETAIL_INITIAL_VISIBLE,
   };
 }

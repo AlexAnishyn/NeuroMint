@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Download, Loader2, RefreshCw, X } from 'lucide-react';
+import { Download, Loader2, RefreshCw, X } from 'lucide-react';
 import { pickLang } from '../data/constants';
 import type { CurrencyCode, ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import {
@@ -542,7 +542,7 @@ export const PicturesTab = React.memo(function PicturesTab({
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [savingPng, setSavingPng] = useState(false);
 
-  // Reset pagination back to first 5 transactions whenever selected hotspot changes
+  // Reset pagination back to first 20 transactions whenever selected hotspot changes
   useEffect(() => {
     setSpotVisibleCount(ART_DETAIL_INITIAL_VISIBLE);
   }, [selectedSpotId]);
@@ -1010,7 +1010,7 @@ export const PicturesTab = React.memo(function PicturesTab({
           onSavePng={() => void handleSaveArtwork()}
         />
 
-        {/* Selected Indicator Breakdown Card (5 initial rows, +10 per click, plus Collapse) */}
+        {/* Selected Indicator Breakdown Card (natural page scroll, 20 rows + single Show 20 more button like Operations) */}
         {selectedSpot && (
           <div
             data-testid="art-hotspot-detail"
@@ -1052,10 +1052,7 @@ export const PicturesTab = React.memo(function PicturesTab({
 
             {selectedSpot.transactions.length > 0 ? (
               <div className="space-y-2">
-                <div
-                  data-testid="art-hotspot-tx-list"
-                  className="space-y-1 pr-0.5 max-h-[52vh] overflow-y-auto overscroll-contain"
-                >
+                <div data-testid="art-hotspot-tx-list" className="space-y-1">
                   {selectedSpot.transactions.slice(0, spotPagination.shownCount).map((tx) => (
                     <div
                       key={tx.id}
@@ -1080,38 +1077,31 @@ export const PicturesTab = React.memo(function PicturesTab({
                   ))}
                 </div>
 
-                {(spotPagination.canShowMore || spotPagination.canCollapse) && (
-                  <div className="flex items-center gap-1.5">
-                    {spotPagination.canShowMore && (
-                      <button
-                        type="button"
-                        data-testid="art-hotspot-more-btn"
-                        onClick={() => setSpotVisibleCount((prev) => prev + ART_DETAIL_PAGE_STEP)}
-                        className="flex-1 py-1.5 px-2.5 rounded-xl app-surface border border-indigo-500/25 text-[11px] font-black text-indigo-600 dark:text-indigo-300 flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer transition-colors"
-                      >
-                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {pickLang(
-                            lang,
-                            `Show ${spotPagination.nextStepCount} more (${spotPagination.remainingCount} left)`,
-                            `Показать ещё ${spotPagination.nextStepCount} (осталось ${spotPagination.remainingCount})`,
-                            `Показати ще ${spotPagination.nextStepCount} (залишилось ${spotPagination.remainingCount})`
-                          )}
-                        </span>
-                      </button>
-                    )}
-
-                    {spotPagination.canCollapse && (
-                      <button
-                        type="button"
-                        data-testid="art-hotspot-collapse-btn"
-                        onClick={() => setSpotVisibleCount(ART_DETAIL_INITIAL_VISIBLE)}
-                        className="py-1.5 px-3 rounded-xl app-surface border border-slate-400/25 text-[11px] font-extrabold text-muted hover:text-current flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0"
-                      >
-                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-                        <span>{pickLang(lang, 'Collapse', 'Свернуть', 'Згорнути')}</span>
-                      </button>
-                    )}
+                {spotPagination.canShowMore && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      data-testid="art-hotspot-more-btn"
+                      onClick={() => setSpotVisibleCount((prev) => prev + ART_DETAIL_PAGE_STEP)}
+                      className="w-full app-surface py-2.5 px-4 text-xs sm:text-sm font-black text-indigo-600 dark:text-indigo-300 border border-indigo-500/30 hover:border-indigo-500/60 active:scale-[0.99] transition-all cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <span>
+                        {pickLang(
+                          lang,
+                          `Show ${spotPagination.nextStepCount} more`,
+                          `Показать ещё ${spotPagination.nextStepCount}`,
+                          `Показати ще ${spotPagination.nextStepCount}`
+                        )}
+                      </span>
+                      <span className="text-[11px] font-bold text-muted tabular-nums">
+                        ({pickLang(
+                          lang,
+                          `${spotPagination.remainingCount} left`,
+                          `осталось ${spotPagination.remainingCount}`,
+                          `залишилось ${spotPagination.remainingCount}`
+                        )})
+                      </span>
+                    </button>
                   </div>
                 )}
               </div>

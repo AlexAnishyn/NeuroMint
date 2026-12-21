@@ -265,40 +265,36 @@ test('repeated Generate clicks always retry Pollinations fresh (timeout -> offli
   assert.equal(callIndex, 3, 'Every Generate attempt must invoke Pollinations fresh');
 });
 
-test('getArtDetailPagination starts at 5 items and steps cleanly by +10 until exhausted with collapse support', () => {
-  assert.equal(ART_DETAIL_INITIAL_VISIBLE, 5);
-  assert.equal(ART_DETAIL_PAGE_STEP, 10);
+test('getArtDetailPagination matches Operations tab (20 initial items, +20 per click, no collapse)', () => {
+  assert.equal(ART_DETAIL_INITIAL_VISIBLE, 20);
+  assert.equal(ART_DETAIL_PAGE_STEP, 20);
 
-  assert.deepEqual(getArtDetailPagination(3, 5), {
-    shownCount: 3,
+  assert.deepEqual(getArtDetailPagination(12, 20), {
+    shownCount: 12,
     remainingCount: 0,
     nextStepCount: 0,
     canShowMore: false,
-    canCollapse: false,
   });
 
-  assert.deepEqual(getArtDetailPagination(18, 5), {
-    shownCount: 5,
-    remainingCount: 13,
-    nextStepCount: 10,
+  assert.deepEqual(getArtDetailPagination(45, 20), {
+    shownCount: 20,
+    remainingCount: 25,
+    nextStepCount: 20,
     canShowMore: true,
-    canCollapse: false,
   });
 
-  assert.deepEqual(getArtDetailPagination(18, 15), {
-    shownCount: 15,
-    remainingCount: 3,
-    nextStepCount: 3,
+  assert.deepEqual(getArtDetailPagination(45, 40), {
+    shownCount: 40,
+    remainingCount: 5,
+    nextStepCount: 5,
     canShowMore: true,
-    canCollapse: true,
   });
 
-  assert.deepEqual(getArtDetailPagination(18, 25), {
-    shownCount: 18,
+  assert.deepEqual(getArtDetailPagination(45, 60), {
+    shownCount: 45,
     remainingCount: 0,
     nextStepCount: 0,
     canShowMore: false,
-    canCollapse: true,
   });
 });
 
