@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { I18N, monthHue, pickLang } from '../data/constants';
-import type { LangCode, Transaction } from '../types';
+import type { LangCode, Transaction, UtilityRecord } from '../types';
 import { pad2 } from '../utils/analyticsMath';
 import {
   buildMonthGridCells,
+  buildSelectableYears,
+  getDatedRecordYearBoundsCached,
   getMonthDayStyle,
+  getTransactionYearBoundsCached,
   getTxDayFlagsCached,
   type CalendarGridCell,
   type TxDayFlag,
@@ -21,6 +24,7 @@ export interface CalendarModalProps {
   activeRangeEnd: string | null;
   isAllTime: boolean;
   transactions: Transaction[];
+  utilities?: UtilityRecord[];
   onApplyMonth: (year: number, month: number) => void;
   onApplyRange: (startIso: string, endIso: string) => void;
   onApplyAllTime: () => void;
@@ -136,6 +140,7 @@ export const CalendarModal = React.memo(function CalendarModal({
   activeRangeEnd,
   isAllTime,
   transactions,
+  utilities,
   onApplyMonth,
   onApplyRange,
   onApplyAllTime,
@@ -148,24 +153,47 @@ export const CalendarModal = React.memo(function CalendarModal({
     const m = now.getMonth();
     const d = now.getDate();
     const prevMo = new Date(y, m - 1, 1);
-    const yearsList: number[] = [];
-    for (let yr = y - 6; yr <= y + 6; yr++) yearsList.push(yr);
     return {
       year: y,
       month: m,
       todayIso: `${y}-${pad2(m + 1)}-${pad2(d)}`,
       prevMonthYear: prevMo.getFullYear(),
       prevMonthIdx: prevMo.getMonth(),
-      years: yearsList,
     };
   }, []);
-  const { todayIso, years } = todayMeta;
+  const { todayIso } = todayMeta;
 
   const [viewYear, setViewYear] = useState(activeYear);
   const [viewMonth, setViewMonth] = useState(activeMonth);
   const [pickingBound, setPickingBound] = useState<'start' | 'end' | null>(null);
   const [rangePickStep, setRangePickStep] = useState<'first' | 'second'>('first');
   const [sidePanelsReady, setSidePanelsReady] = useState(false);
+
+  const txYearBounds = useMemo(() => getTransactionYearBoundsCached(transactions), [transactions]);
+  const utilYearBounds = useMemo(
+    () => (utilities ? getDatedRecordYearBoundsCached(utilities) : { minYear: null, maxYear: null }),
+    [utilities]
+  );
+  const years = useMemo(
+    () =>
+      buildSelectableYears(todayMeta.year, [
+        viewYear,
+        activeYear,
+        txYearBounds.minYear,
+        txYearBounds.maxYear,
+        utilYearBounds.minYear,
+        utilYearBounds.maxYear,
+      ]),
+    [
+      todayMeta.year,
+      viewYear,
+      activeYear,
+      txYearBounds.minYear,
+      txYearBounds.maxYear,
+      utilYearBounds.minYear,
+      utilYearBounds.maxYear,
+    ]
+  );
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);

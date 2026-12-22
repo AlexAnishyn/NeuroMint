@@ -226,7 +226,7 @@ function extractDatesToRegistry(
   const putDate = (y: number | string, m0: number | string, d: number | string) => {
     let year = parseInt(String(y), 10);
     if (year < 100) year = 2000 + year;
-    if (isNaN(year) || year < 2015 || year > 2045) year = activeYear;
+    if (isNaN(year) || year < 2000 || year > 2050) year = activeYear;
     const month = Math.max(0, Math.min(11, parseInt(String(m0), 10)));
     const dim = new Date(year, month + 1, 0).getDate();
     const day = Math.max(1, Math.min(dim, parseInt(String(d), 10)));
@@ -287,8 +287,8 @@ function extractDatesToRegistry(
       let yVal = activeYear;
       if (yOpt) {
         const parsedY = parseInt(yOpt, 10);
-        // Only accept 2-digit year if it looks like 19..40 or explicitly had year suffix; otherwise 4-digit 2015..2045
-        if (parsedY >= 2015 && parsedY <= 2045) yVal = parsedY;
+        // Only accept 2-digit year if it looks like 15..45; 4-digit years accepted across 2000..2050
+        if (parsedY >= 2000 && parsedY <= 2050) yVal = parsedY;
         else if (parsedY >= 15 && parsedY <= 45) yVal = 2000 + parsedY;
         else return p1 + putDate(activeYear, mIdx, d) + ' ' + yOpt;
       }
@@ -317,7 +317,7 @@ function extractDatesToRegistry(
     (match, p1, mWord, yStr) => {
       const mIdx = resolveMonthIndex(mWord);
       const yNum = parseInt(yStr, 10);
-      if (mIdx < 0 || yNum < 2015 || yNum > 2045) return match;
+      if (mIdx < 0 || yNum < 2000 || yNum > 2050) return match;
       return p1 + putDate(yNum, mIdx, 1);
     }
   );

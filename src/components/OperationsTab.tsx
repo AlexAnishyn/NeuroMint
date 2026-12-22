@@ -99,23 +99,20 @@ export const OperationsTab = React.memo(function OperationsTab({
   const speechRecRef = useRef<SpeechSessionHandle | null>(null);
 
   const hasActiveSearch = searchQuery.trim().length > 0;
-  const activeSortMode: SearchSortMode = hasActiveSearch ? searchSort : DEFAULT_SEARCH_SORT;
-  const useFlatSortedList = hasActiveSearch && !isDateGroupedSort(activeSortMode);
+  const activeSortMode: SearchSortMode = searchSort;
+  const useFlatSortedList = !isDateGroupedSort(activeSortMode);
 
   const visible = useMemo(() => {
     const byType = transactions.filter((tx) => (filter === 'all' ? true : tx.type === filter));
-    if (deferredSearchQuery.trim()) {
-      const matched = filterTransactionsBySearch(byType, deferredSearchQuery, lang, displayCurrency, rates);
-      return sortSearchItems(matched, searchSort, {
-        getDate: (tx) => tx.date || '',
-        getAmount: (tx) => txAmountInCurrency(tx, displayCurrency, rates),
-        getTitle: (tx) => tx.title || extractCategoryEmojiAndText(tx.category, lang).label,
-        getId: (tx) => tx.id,
-      });
-    }
-    return [...byType].sort(
-      (a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)
-    );
+    const filtered = deferredSearchQuery.trim()
+      ? filterTransactionsBySearch(byType, deferredSearchQuery, lang, displayCurrency, rates)
+      : byType;
+    return sortSearchItems(filtered, searchSort, {
+      getDate: (tx) => tx.date || '',
+      getAmount: (tx) => txAmountInCurrency(tx, displayCurrency, rates),
+      getTitle: (tx) => tx.title || extractCategoryEmojiAndText(tx.category, lang).label,
+      getId: (tx) => tx.id,
+    });
   }, [transactions, filter, deferredSearchQuery, searchSort, lang, displayCurrency, rates]);
 
   const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
@@ -125,13 +122,6 @@ export const OperationsTab = React.memo(function OperationsTab({
   const visibleIds = useMemo(() => visible.map((tx) => tx.id), [visible]);
   const selectionMode = selectedIds.size > 0;
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
-
-  // Reset search sort back to default whenever search is cleared
-  useEffect(() => {
-    if (!hasActiveSearch) {
-      setSearchSort((prev) => (prev === DEFAULT_SEARCH_SORT ? prev : DEFAULT_SEARCH_SORT));
-    }
-  }, [hasActiveSearch]);
 
   // Reset pagination and selection when filter, calendar period, search query, or sort mode changes
   useEffect(() => {
@@ -595,17 +585,6 @@ export const OperationsTab = React.memo(function OperationsTab({
           )}
         </div>
 
-        {hasActiveSearch && visible.length > 0 && (
-          <SearchSortMenu
-            lang={lang}
-            value={searchSort}
-            onChange={setSearchSort}
-            accent="indigo"
-            buttonTestId="ops-search-sort-btn"
-            menuTestId="ops-search-sort-menu"
-          />
-        )}
-
         <button
           type="button"
           data-testid="ops-search-voice-btn"
@@ -624,6 +603,17 @@ export const OperationsTab = React.memo(function OperationsTab({
         >
           {isVoiceListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
         </button>
+
+        {visible.length > 0 && (
+          <SearchSortMenu
+            lang={lang}
+            value={searchSort}
+            onChange={setSearchSort}
+            accent="indigo"
+            buttonTestId="ops-search-sort-btn"
+            menuTestId="ops-search-sort-menu"
+          />
+        )}
       </div>
 
       {grouped.length === 0 ? (

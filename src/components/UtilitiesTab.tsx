@@ -168,8 +168,8 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   const speechRecRef = useRef<SpeechSessionHandle | null>(null);
 
   const hasActiveSearch = searchQuery.trim().length > 0;
-  const activeSortMode: SearchSortMode = hasActiveSearch ? searchSort : DEFAULT_SEARCH_SORT;
-  const useFlatSortedList = hasActiveSearch && !isDateGroupedSort(activeSortMode);
+  const activeSortMode: SearchSortMode = searchSort;
+  const useFlatSortedList = !isDateGroupedSort(activeSortMode);
 
   const visible = useMemo(() => {
     const byPayer = filterCombinedUtilitiesByPayer(entries, payerFilter);
@@ -179,15 +179,12 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
         )
       : byPayer;
     const matched = filterCombinedUtilitiesBySearch(byService, deferredSearchQuery, displayCurrency, rates);
-    if (deferredSearchQuery.trim()) {
-      return sortSearchItems(matched, searchSort, {
-        getDate: (u) => u.date || '',
-        getAmount: (u) => combinedUtilityAmountInCurrency(u, displayCurrency, rates),
-        getTitle: (u) => u.title || u.service || '',
-        getId: (u) => u.id,
-      });
-    }
-    return matched;
+    return sortSearchItems(matched, searchSort, {
+      getDate: (u) => u.date || '',
+      getAmount: (u) => combinedUtilityAmountInCurrency(u, displayCurrency, rates),
+      getTitle: (u) => u.title || u.service || '',
+      getId: (u) => u.id,
+    });
   }, [entries, payerFilter, selectedServiceKey, services, deferredSearchQuery, searchSort, displayCurrency, rates]);
 
   const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
@@ -198,12 +195,6 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   const selectionMode = selectedIds.size > 0;
   const allSelected =
     selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
-
-  useEffect(() => {
-    if (!hasActiveSearch) {
-      setSearchSort((prev) => (prev === DEFAULT_SEARCH_SORT ? prev : DEFAULT_SEARCH_SORT));
-    }
-  }, [hasActiveSearch]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -620,17 +611,6 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
           )}
         </div>
 
-        {hasActiveSearch && visible.length > 0 && (
-          <SearchSortMenu
-            lang={lang}
-            value={searchSort}
-            onChange={setSearchSort}
-            accent="cyan"
-            buttonTestId="util-search-sort-btn"
-            menuTestId="util-search-sort-menu"
-          />
-        )}
-
         <button
           type="button"
           data-testid="util-search-voice-btn"
@@ -645,6 +625,17 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
         >
           {isVoiceListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
         </button>
+
+        {visible.length > 0 && (
+          <SearchSortMenu
+            lang={lang}
+            value={searchSort}
+            onChange={setSearchSort}
+            accent="cyan"
+            buttonTestId="util-search-sort-btn"
+            menuTestId="util-search-sort-menu"
+          />
+        )}
 
         {visible.length > 0 && (
           <button

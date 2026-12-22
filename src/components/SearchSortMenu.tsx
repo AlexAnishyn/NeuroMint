@@ -69,9 +69,9 @@ export const SearchSortMenu = React.memo(function SearchSortMenu({
 
   const baseLabel = pickLang(
     lang,
-    'Sort search results',
-    'Сортировка результатов поиска',
-    'Сортування результатів пошуку'
+    'Sort records',
+    'Сортировка записей',
+    'Сортування записів'
   );
 
   return (

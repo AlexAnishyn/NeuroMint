@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import type { Transaction } from '../types';
 import {
   buildMonthGridCells,
+  buildSelectableYears,
+  getDatedRecordYearBoundsCached,
   getMonthDayStyle,
+  getTransactionYearBoundsCached,
   getTxDayFlagsCached,
 } from './calendarCache';
 import {
@@ -154,4 +157,38 @@ test('getTxDayFlagsCached uses WeakMap cache and computes income/expense flags',
   assert.deepEqual(flagsA.get('2026-12-05'), { inc: true, exp: true });
   assert.deepEqual(flagsA.get('2026-12-06'), { inc: false, exp: true });
   assert.equal(flagsA.get('2026-12-07'), undefined);
+});
+
+test('buildSelectableYears defaults to 2017..2040 and auto-expands for earlier/later loaded data', () => {
+  const defaultYears = buildSelectableYears(2026);
+  assert.equal(defaultYears[0], 2017);
+  assert.equal(defaultYears[defaultYears.length - 1], 2040);
+  assert.equal(defaultYears.includes(2016), false, 'years before 2017 should not appear without earlier data');
+  assert.ok(defaultYears.includes(2017), '2017 must be selectable by default');
+  assert.ok(defaultYears.includes(2040), '2040 must be selectable by default');
+
+  const withEarlierData = buildSelectableYears(2026, [2013]);
+  assert.equal(withEarlierData[0], 2013);
+  assert.equal(withEarlierData[withEarlierData.length - 1], 2040);
+
+  const expandedBoth = buildSelectableYears(2026, [2011, 2045]);
+  assert.equal(expandedBoth[0], 2011);
+  assert.equal(expandedBoth[expandedBoth.length - 1], 2045);
+});
+
+test('getTransactionYearBoundsCached and getDatedRecordYearBoundsCached return cached min/max years', () => {
+  const txs: Transaction[] = [
+    { id: '1', type: 'expense', amount: 500, amountUAH: 500, currency: 'UAH', category: 'food', title: 'Old', date: '2014-03-14' },
+    { id: '2', type: 'income', amount: 1000, amountUAH: 1000, currency: 'UAH', category: 'salary', title: 'New', date: '2026-12-01' },
+  ];
+  const b1 = getTransactionYearBoundsCached(txs);
+  const b2 = getTransactionYearBoundsCached(txs);
+  assert.equal(b1, b2);
+  assert.deepEqual(b1, { minYear: 2014, maxYear: 2026 });
+
+  const utils = [{ date: '2012-01-10' }, { date: '2025-05-02' }];
+  const u1 = getDatedRecordYearBoundsCached(utils);
+  const u2 = getDatedRecordYearBoundsCached(utils);
+  assert.equal(u1, u2);
+  assert.deepEqual(u1, { minYear: 2012, maxYear: 2025 });
 });

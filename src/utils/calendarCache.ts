@@ -156,3 +156,70 @@ export function getTxDayFlagsCached(transactions: Transaction[]): Map<string, Tx
   TX_DAY_FLAGS_CACHE.set(transactions, map);
   return map;
 }
+
+export interface YearBounds {
+  minYear: number | null;
+  maxYear: number | null;
+}
+
+const RECORD_YEAR_BOUNDS_CACHE = new WeakMap<readonly { date?: string }[], YearBounds>();
+
+/**
+ * WeakMap-cached min/max year across any dated records (transactions, utilities)
+ * so the calendar dropdown automatically includes pre-2017 imported history in O(1) on repeat opens.
+ */
+export function getDatedRecordYearBoundsCached(
+  records: readonly { date?: string }[]
+): YearBounds {
+  const cached = RECORD_YEAR_BOUNDS_CACHE.get(records);
+  if (cached) return cached;
+
+  let minYear: number | null = null;
+  let maxYear: number | null = null;
+  for (let i = 0; i < records.length; i++) {
+    const d = records[i].date;
+    if (!d || d.length < 4) continue;
+    const yr = parseInt(d.slice(0, 4), 10);
+    if (!Number.isFinite(yr) || yr < 1970 || yr > 2100) continue;
+    if (minYear === null || yr < minYear) minYear = yr;
+    if (maxYear === null || yr > maxYear) maxYear = yr;
+  }
+
+  const bounds: YearBounds = { minYear, maxYear };
+  RECORD_YEAR_BOUNDS_CACHE.set(records, bounds);
+  return bounds;
+}
+
+/**
+ * WeakMap-cached min/max year across all transactions.
+ */
+export function getTransactionYearBoundsCached(transactions: Transaction[]): YearBounds {
+  return getDatedRecordYearBoundsCached(transactions);
+}
+
+const DEFAULT_MIN_SELECTABLE_YEAR = 2017;
+const DEFAULT_MAX_SELECTABLE_YEAR = 2040;
+
+/**
+ * Builds an ascending list of selectable calendar years starting from 2017 by default
+ * up through at least 2040 (or currentYear + 6), expanding automatically earlier or later
+ * whenever extraYears (e.g. loaded transactions/utilities or active viewYear) fall outside.
+ */
+export function buildSelectableYears(
+  currentYear: number,
+  extraYears: Array<number | null | undefined> = []
+): number[] {
+  let minY = Math.min(DEFAULT_MIN_SELECTABLE_YEAR, currentYear);
+  let maxY = Math.max(DEFAULT_MAX_SELECTABLE_YEAR, currentYear + 6);
+
+  for (let i = 0; i < extraYears.length; i++) {
+    const yr = extraYears[i];
+    if (typeof yr !== 'number' || !Number.isFinite(yr) || yr < 1970 || yr > 2100) continue;
+    if (yr < minY) minY = yr;
+    if (yr > maxY) maxY = yr;
+  }
+
+  const out: number[] = [];
+  for (let y = minY; y <= maxY; y++) out.push(y);
+  return out;
+}

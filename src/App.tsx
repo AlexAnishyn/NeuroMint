@@ -187,6 +187,7 @@ import {
   resolveBackAction,
 } from './utils/backNavigation';
 import { hasActiveVoiceDraft } from './utils/voiceDraftStorage';
+import { getDatedRecordYearBoundsCached } from './utils/calendarCache';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -3714,6 +3715,7 @@ export default function App() {
             activeRangeEnd={activeRangeEnd}
             isAllTime={isAllTime}
             transactions={transactions}
+            utilities={utilities}
             onApplyMonth={handleApplyCalendarMonth}
             onApplyRange={handleApplyCalendarRange}
             onApplyAllTime={handleApplyCalendarAllTime}
@@ -3881,6 +3883,12 @@ export default function App() {
             title={datePickerReq?.title}
             allowClear={datePickerReq?.allowClear}
             lang={lang}
+            extraYears={[
+              getDatedRecordYearBoundsCached(transactions).minYear,
+              getDatedRecordYearBoundsCached(transactions).maxYear,
+              getDatedRecordYearBoundsCached(utilities).minYear,
+              getDatedRecordYearBoundsCached(utilities).maxYear,
+            ]}
             onSelect={(iso) => {
               datePickerReq?.onSelect(iso);
             }}

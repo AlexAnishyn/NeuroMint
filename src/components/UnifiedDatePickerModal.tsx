@@ -5,6 +5,7 @@ import type { LangCode } from '../types';
 import { pad2 } from '../utils/analyticsMath';
 import {
   buildMonthGridCells,
+  buildSelectableYears,
   getMonthDayStyle,
   type CalendarGridCell,
 } from '../utils/calendarCache';
@@ -17,6 +18,7 @@ export interface UnifiedDatePickerModalProps {
   title?: string;
   allowClear?: boolean;
   lang: LangCode;
+  extraYears?: Array<number | null | undefined>;
   onSelect: (iso: string) => void;
   onClose: () => void;
 }
@@ -106,6 +108,7 @@ export const UnifiedDatePickerModal = React.memo(function UnifiedDatePickerModal
   title,
   allowClear = false,
   lang,
+  extraYears,
   onSelect,
   onClose,
 }: UnifiedDatePickerModalProps) {
@@ -115,16 +118,13 @@ export const UnifiedDatePickerModal = React.memo(function UnifiedDatePickerModal
     const y = now.getFullYear();
     const m = now.getMonth();
     const d = now.getDate();
-    const yearsList: number[] = [];
-    for (let yr = y - 6; yr <= y + 6; yr++) yearsList.push(yr);
     return {
       year: y,
       month: m,
       todayIso: `${y}-${pad2(m + 1)}-${pad2(d)}`,
-      years: yearsList,
     };
   }, []);
-  const { todayIso, years } = todayMeta;
+  const { todayIso } = todayMeta;
 
   const parseInitial = useCallback(
     (iso: string) => {
@@ -140,6 +140,11 @@ export const UnifiedDatePickerModal = React.memo(function UnifiedDatePickerModal
   const [viewYear, setViewYear] = useState<number>(() => parseInitial(value).year);
   const [viewMonth, setViewMonth] = useState<number>(() => parseInitial(value).month);
   const [sidePanelsReady, setSidePanelsReady] = useState(false);
+
+  const years = useMemo(
+    () => buildSelectableYears(todayMeta.year, [viewYear, ...(extraYears || [])]),
+    [todayMeta.year, viewYear, extraYears]
+  );
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
