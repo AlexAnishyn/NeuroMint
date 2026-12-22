@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { hexToRgba, I18N, monthHue, pickLang } from '../data/constants';
+import { I18N, monthHue, pickLang } from '../data/constants';
 import type { LangCode, Transaction } from '../types';
 import { pad2 } from '../utils/analyticsMath';
-import { buildMonthGridCells, formatIsoDateFriendly, type CalendarGridCell } from './UnifiedDatePickerModal';
+import {
+  buildMonthGridCells,
+  getMonthDayStyle,
+  getTxDayFlagsCached,
+  type CalendarGridCell,
+  type TxDayFlag,
+} from '../utils/calendarCache';
+import { formatIsoDateFriendly } from './UnifiedDatePickerModal';
 
 export interface CalendarModalProps {
   open: boolean;
@@ -31,7 +38,7 @@ interface CalendarMonthPanelProps {
   activeRangeStart: string | null;
   activeRangeEnd: string | null;
   todayIso: string;
-  txDayFlags: Map<string, { inc: boolean; exp: boolean }>;
+  txDayFlags: Map<string, TxDayFlag>;
   onTapDay: (iso: string) => void;
 }
 
@@ -47,14 +54,22 @@ const CalendarMonthPanel = React.memo(function CalendarMonthPanel({
   onTapDay,
 }: CalendarMonthPanelProps) {
   const effEnd = activeRangeEnd || activeRangeStart;
+  const handleGridClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('button[data-cal-day]');
+      const iso = btn?.dataset.calDay;
+      if (iso) onTapDay(iso);
+    },
+    [onTapDay]
+  );
+
   return (
     <div
       data-testid={panelIdx === 1 ? 'cal-panel-current' : panelIdx === 0 ? 'cal-panel-prev' : 'cal-panel-next'}
       data-panel-month={panelMonthLabel}
       className="w-1/3 shrink-0 p-1 relative [contain:layout_style_paint]"
-      style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
     >
-      <div className="grid grid-cols-7 gap-1.5 w-full">
+      <div className="grid grid-cols-7 gap-1.5 w-full" onClick={handleGridClick}>
         {cells.map((cell) => {
           const isSelected = activeRangeStart === cell.iso || effEnd === cell.iso;
           const inRange = Boolean(
@@ -62,7 +77,6 @@ const CalendarMonthPanel = React.memo(function CalendarMonthPanel({
           );
           const isToday = cell.iso === todayIso;
           const flags = txDayFlags.get(cell.iso);
-          const cellHue = monthHue(cell.monthIdx);
 
           let cellClass = 'cal-day-btn w-full min-h-[2.35rem] relative pb-1';
           let cellStyle: React.CSSProperties | undefined;
@@ -71,28 +85,17 @@ const CalendarMonthPanel = React.memo(function CalendarMonthPanel({
             cellClass += ' cal-day-selected';
           } else if (inRange) {
             cellClass += ' cal-day-in-range';
-          } else if (!cell.inMonth) {
-            cellClass += ' cal-day-other';
-            cellStyle = {
-              color: cellHue,
-              backgroundColor: hexToRgba(cellHue, 0.24),
-              border: `1.5px solid ${hexToRgba(cellHue, 0.9)}`,
-            };
           } else {
-            cellStyle = {
-              color: cellHue,
-              backgroundColor: hexToRgba(cellHue, 0.12),
-              border: `1.5px solid ${hexToRgba(cellHue, 0.42)}`,
-              boxShadow: isToday ? `0 0 0 1.5px ${cellHue}` : undefined,
-            };
+            if (!cell.inMonth) cellClass += ' cal-day-other';
+            cellStyle = getMonthDayStyle(cell.monthIdx, cell.inMonth, isToday);
           }
 
           return (
             <button
               key={`${panelKey}-${cell.iso}`}
               type="button"
+              data-cal-day={cell.iso}
               data-cal-iso={panelIdx === 1 ? cell.iso : undefined}
-              onClick={() => onTapDay(cell.iso)}
               style={cellStyle}
               className={cellClass}
             >
@@ -105,15 +108,13 @@ const CalendarMonthPanel = React.memo(function CalendarMonthPanel({
                   {flags.inc && (
                     <span
                       data-testid={panelIdx === 1 ? 'cal-dot-income' : undefined}
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: '#10b981' }}
+                      className="w-1.5 h-1.5 rounded-full bg-emerald-500"
                     />
                   )}
                   {flags.exp && (
                     <span
                       data-testid={panelIdx === 1 ? 'cal-dot-expense' : undefined}
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: '#f43f5e' }}
+                      className="w-1.5 h-1.5 rounded-full bg-rose-500"
                     />
                   )}
                 </span>
@@ -126,7 +127,7 @@ const CalendarMonthPanel = React.memo(function CalendarMonthPanel({
   );
 });
 
-export function CalendarModal({
+export const CalendarModal = React.memo(function CalendarModal({
   open,
   lang,
   activeYear,
@@ -141,13 +142,30 @@ export function CalendarModal({
   onClose,
 }: CalendarModalProps) {
   const dict = I18N[lang] || I18N.ru;
-  const now = new Date();
-  const todayIso = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const todayMeta = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const d = now.getDate();
+    const prevMo = new Date(y, m - 1, 1);
+    const yearsList: number[] = [];
+    for (let yr = y - 6; yr <= y + 6; yr++) yearsList.push(yr);
+    return {
+      year: y,
+      month: m,
+      todayIso: `${y}-${pad2(m + 1)}-${pad2(d)}`,
+      prevMonthYear: prevMo.getFullYear(),
+      prevMonthIdx: prevMo.getMonth(),
+      years: yearsList,
+    };
+  }, []);
+  const { todayIso, years } = todayMeta;
 
   const [viewYear, setViewYear] = useState(activeYear);
   const [viewMonth, setViewMonth] = useState(activeMonth);
   const [pickingBound, setPickingBound] = useState<'start' | 'end' | null>(null);
   const [rangePickStep, setRangePickStep] = useState<'first' | 'second'>('first');
+  const [sidePanelsReady, setSidePanelsReady] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -196,16 +214,22 @@ export function CalendarModal({
   }, [cancelPendingRaf, clearAnimTimer]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSidePanelsReady(false);
+      return;
+    }
     cancelPendingRaf();
     clearAnimTimer();
     pendingDeltaRef.current = 0;
-    setViewYear(activeYear);
-    setViewMonth(activeMonth);
-    setPickingBound(null);
-    setRangePickStep('first');
-    applyTrackTransformImmediate(0);
-  }, [open, activeYear, activeMonth, cancelPendingRaf, clearAnimTimer, applyTrackTransformImmediate]);
+    setViewYear((y) => (y === activeYear ? y : activeYear));
+    setViewMonth((m) => (m === activeMonth ? m : activeMonth));
+    setPickingBound((b) => (b === null ? b : null));
+    setRangePickStep((s) => (s === 'first' ? s : 'first'));
+    const frameId = window.requestAnimationFrame(() => {
+      setSidePanelsReady(true);
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [open, activeYear, activeMonth, cancelPendingRaf, clearAnimTimer]);
 
   // Snap carousel track cleanly to center slot BEFORE browser paints new month cells
   useLayoutEffect(() => {
@@ -213,18 +237,8 @@ export function CalendarModal({
     applyTrackTransformImmediate(0);
   }, [open, viewYear, viewMonth, applyTrackTransformImmediate]);
 
-  // Track green dot (income) & red dot (expense) per day
-  const txDayFlags = useMemo(() => {
-    const map = new Map<string, { inc: boolean; exp: boolean }>();
-    transactions.forEach((tx) => {
-      if (!tx.date) return;
-      const cur = map.get(tx.date) || { inc: false, exp: false };
-      if (tx.type === 'income') cur.inc = true;
-      else cur.exp = true;
-      map.set(tx.date, cur);
-    });
-    return map;
-  }, [transactions]);
+  // WeakMap-cached daily green/red dot lookup (O(1) when re-opening calendar)
+  const txDayFlags = useMemo(() => getTxDayFlagsCached(transactions), [transactions]);
 
   // Render [prevMonth, currentMonth, nextMonth] side by side for continuous 60fps GPU slide
   const panelDates = useMemo(() => {
@@ -311,10 +325,6 @@ export function CalendarModal({
       if (d !== 0) commitMonthDelta(d);
     }, SLIDE_DURATION_MS + 16);
   };
-
-  const years: number[] = [];
-  const baseY = now.getFullYear();
-  for (let y = baseY - 6; y <= baseY + 6; y++) years.push(y);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -407,19 +417,18 @@ export function CalendarModal({
   };
 
   // Determine active preset highlight
-  const prevMoDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const activePreset = isAllTime
     ? 'allTime'
     : activeRangeStart === todayIso && activeRangeEnd === todayIso
       ? 'today'
-      : activeRangeStart === `${now.getFullYear()}-01-01` &&
-          activeRangeEnd === `${now.getFullYear()}-12-31`
+      : activeRangeStart === `${todayMeta.year}-01-01` &&
+          activeRangeEnd === `${todayMeta.year}-12-31`
         ? 'thisYear'
-        : !activeRangeStart && activeYear === now.getFullYear() && activeMonth === now.getMonth()
+        : !activeRangeStart && activeYear === todayMeta.year && activeMonth === todayMeta.month
           ? 'thisMonth'
           : !activeRangeStart &&
-              activeYear === prevMoDate.getFullYear() &&
-              activeMonth === prevMoDate.getMonth()
+              activeYear === todayMeta.prevMonthYear &&
+              activeMonth === todayMeta.prevMonthIdx
             ? 'lastMonth'
             : null;
 
@@ -458,8 +467,8 @@ export function CalendarModal({
           <button
             type="button"
             onClick={() => {
-              setViewYear(now.getFullYear());
-              setViewMonth(now.getMonth());
+              setViewYear(todayMeta.year);
+              setViewMonth(todayMeta.month);
               onApplyRange(todayIso, todayIso);
             }}
             className={`cal-preset-btn font-extrabold text-center transition-all ${
@@ -471,9 +480,9 @@ export function CalendarModal({
           <button
             type="button"
             onClick={() => {
-              setViewYear(now.getFullYear());
-              setViewMonth(now.getMonth());
-              onApplyMonth(now.getFullYear(), now.getMonth());
+              setViewYear(todayMeta.year);
+              setViewMonth(todayMeta.month);
+              onApplyMonth(todayMeta.year, todayMeta.month);
             }}
             className={`cal-preset-btn font-extrabold text-center transition-all ${
               activePreset === 'thisMonth' ? 'active' : 'hover:opacity-90'
@@ -484,9 +493,9 @@ export function CalendarModal({
           <button
             type="button"
             onClick={() => {
-              setViewYear(prevMoDate.getFullYear());
-              setViewMonth(prevMoDate.getMonth());
-              onApplyMonth(prevMoDate.getFullYear(), prevMoDate.getMonth());
+              setViewYear(todayMeta.prevMonthYear);
+              setViewMonth(todayMeta.prevMonthIdx);
+              onApplyMonth(todayMeta.prevMonthYear, todayMeta.prevMonthIdx);
             }}
             className={`cal-preset-btn font-extrabold text-center transition-all ${
               activePreset === 'lastMonth' ? 'active' : 'hover:opacity-90'
@@ -497,9 +506,9 @@ export function CalendarModal({
           <button
             type="button"
             onClick={() => {
-              setViewYear(now.getFullYear());
-              setViewMonth(now.getMonth());
-              onApplyRange(`${now.getFullYear()}-01-01`, `${now.getFullYear()}-12-31`);
+              setViewYear(todayMeta.year);
+              setViewMonth(todayMeta.month);
+              onApplyRange(`${todayMeta.year}-01-01`, `${todayMeta.year}-12-31`);
             }}
             className={`cal-preset-btn font-extrabold text-center transition-all ${
               activePreset === 'thisYear' ? 'active' : 'hover:opacity-90'
@@ -692,20 +701,24 @@ export function CalendarModal({
               WebkitBackfaceVisibility: 'hidden',
             }}
           >
-            {panelDates.map((panel, panelIdx) => (
-              <CalendarMonthPanel
-                key={panel.key}
-                panelKey={panel.key}
-                panelMonthLabel={panel.label}
-                panelIdx={panelIdx}
-                cells={panel.cells}
-                activeRangeStart={activeRangeStart}
-                activeRangeEnd={activeRangeEnd}
-                todayIso={todayIso}
-                txDayFlags={txDayFlags}
-                onTapDay={handleDayTap}
-              />
-            ))}
+            {panelDates.map((panel, panelIdx) =>
+              panelIdx === 1 || sidePanelsReady ? (
+                <CalendarMonthPanel
+                  key={panel.key}
+                  panelKey={panel.key}
+                  panelMonthLabel={panel.label}
+                  panelIdx={panelIdx}
+                  cells={panel.cells}
+                  activeRangeStart={activeRangeStart}
+                  activeRangeEnd={activeRangeEnd}
+                  todayIso={todayIso}
+                  txDayFlags={txDayFlags}
+                  onTapDay={handleDayTap}
+                />
+              ) : (
+                <div key={panel.key} className="w-1/3 shrink-0 p-1" aria-hidden="true" />
+              )
+            )}
           </div>
         </div>
 
@@ -720,4 +733,4 @@ export function CalendarModal({
       </div>
     </div>
   );
-}
+});

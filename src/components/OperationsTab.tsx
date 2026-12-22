@@ -11,7 +11,16 @@ import type { CurrencyCode, ExchangeRates, LangCode, OperationsFilter, Transacti
 import { formatDisplayNumber, formatMoney, formatOriginalTxAmount, getCurrencySymbol, txAmountInCurrency, txAmountUAH } from '../utils/currency';
 import { getCategoriesForType, type CategoryCustomizationState, type CustomCategoryDef } from '../utils/customCategories';
 import { filterTransactionsBySearch } from '../utils/operationsSearch';
+import {
+  DEFAULT_SEARCH_SORT,
+  formatCompactSearchDate,
+  getSearchSortOptions,
+  isDateGroupedSort,
+  sortSearchItems,
+  type SearchSortMode,
+} from '../utils/searchSort';
 import { startSpeechRecognition, type SpeechSessionHandle } from '../utils/speechInput';
+import { SearchSortMenu } from './SearchSortMenu';
 
 export interface BulkTransactionPatch {
   type?: TxType;
@@ -82,21 +91,32 @@ export const OperationsTab = React.memo(function OperationsTab({
     else setInternalSearchQuery(q);
   };
   const [isVoiceListening, setIsVoiceListening] = useState(false);
+  const [searchSort, setSearchSort] = useState<SearchSortMode>(DEFAULT_SEARCH_SORT);
 
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef<string | null>(null);
   const speechRecRef = useRef<SpeechSessionHandle | null>(null);
 
+  const hasActiveSearch = searchQuery.trim().length > 0;
+  const activeSortMode: SearchSortMode = hasActiveSearch ? searchSort : DEFAULT_SEARCH_SORT;
+  const useFlatSortedList = hasActiveSearch && !isDateGroupedSort(activeSortMode);
+
   const visible = useMemo(() => {
     const byType = transactions.filter((tx) => (filter === 'all' ? true : tx.type === filter));
     if (deferredSearchQuery.trim()) {
-      return filterTransactionsBySearch(byType, deferredSearchQuery, lang, displayCurrency, rates);
+      const matched = filterTransactionsBySearch(byType, deferredSearchQuery, lang, displayCurrency, rates);
+      return sortSearchItems(matched, searchSort, {
+        getDate: (tx) => tx.date || '',
+        getAmount: (tx) => txAmountInCurrency(tx, displayCurrency, rates),
+        getTitle: (tx) => tx.title || extractCategoryEmojiAndText(tx.category, lang).label,
+        getId: (tx) => tx.id,
+      });
     }
     return [...byType].sort(
       (a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)
     );
-  }, [transactions, filter, deferredSearchQuery, lang, displayCurrency, rates]);
+  }, [transactions, filter, deferredSearchQuery, searchSort, lang, displayCurrency, rates]);
 
   const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
   const remainingCount = Math.max(0, visible.length - pagedVisible.length);
@@ -105,13 +125,19 @@ export const OperationsTab = React.memo(function OperationsTab({
   const visibleIds = useMemo(() => visible.map((tx) => tx.id), [visible]);
   const selectionMode = selectedIds.size > 0;
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
-  const hasActiveSearch = searchQuery.trim().length > 0;
 
-  // Reset pagination and selection when filter, calendar period, or search query changes
+  // Reset search sort back to default whenever search is cleared
+  useEffect(() => {
+    if (!hasActiveSearch) {
+      setSearchSort((prev) => (prev === DEFAULT_SEARCH_SORT ? prev : DEFAULT_SEARCH_SORT));
+    }
+  }, [hasActiveSearch]);
+
+  // Reset pagination and selection when filter, calendar period, search query, or sort mode changes
   useEffect(() => {
     setSelectedIds(new Set());
     setVisibleCount(OPS_PAGE_SIZE);
-  }, [filter, periodKey, deferredSearchQuery]);
+  }, [filter, periodKey, deferredSearchQuery, searchSort]);
 
   // Cancel multi-select when triggered externally (e.g. Android Back button)
   useEffect(() => {
@@ -527,10 +553,10 @@ export const OperationsTab = React.memo(function OperationsTab({
         </div>
       )}
 
-      {/* Sleek Themed Operations Search Bar with Voice Input (scoped to active date range) */}
+      {/* Sleek Themed Operations Search Bar with Sort + Voice Input (scoped to active date range) */}
       <div
         data-testid="ops-search-bar"
-        className="app-surface p-1.5 flex items-center gap-1.5"
+        className="relative z-30 app-surface p-1.5 flex items-center gap-1.5"
       >
         <div className="app-input flex-1 flex items-center gap-2 px-2.5 py-1.5 min-w-0">
           <Search className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
@@ -568,6 +594,17 @@ export const OperationsTab = React.memo(function OperationsTab({
             </button>
           )}
         </div>
+
+        {hasActiveSearch && visible.length > 0 && (
+          <SearchSortMenu
+            lang={lang}
+            value={searchSort}
+            onChange={setSearchSort}
+            accent="indigo"
+            buttonTestId="ops-search-sort-btn"
+            menuTestId="ops-search-sort-menu"
+          />
+        )}
 
         <button
           type="button"
@@ -635,238 +672,265 @@ export const OperationsTab = React.memo(function OperationsTab({
         </div>
       ) : (
         <div className="space-y-3">
-          {grouped.map(([dateIso, items]) => {
-            const dayNetInCurr = items.reduce(
-              (acc, tx) =>
-                acc +
-                (tx.type === 'income'
-                  ? txAmountInCurrency(tx, displayCurrency, rates)
-                  : -txAmountInCurrency(tx, displayCurrency, rates)),
-              0
-            );
-            return (
-              <div key={dateIso} className="app-surface p-3 space-y-2">
-                <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-500/15">
-                  <span className="text-xs font-extrabold text-muted capitalize whitespace-normal break-words leading-snug min-w-0">
-                    {formatDayHeader(dateIso)}
-                  </span>
-                  <span
-                    className={`text-xs font-black tabular-nums shrink-0 ${
-                      dayNetInCurr >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  >
-                    {formatDisplayNumber(dayNetInCurr, lang, displayCurrency, true)}
-                  </span>
-                </div>
+          {(() => {
+            const renderTxRow = (tx: Transaction, showInlineDate: boolean) => {
+              const { emoji, label } = extractCategoryEmojiAndText(tx.category, lang);
+              const isInc = tx.type === 'income';
+              const txCurr = tx.currency || defaultCurrency;
+              const sameCurr = txCurr === displayCurrency;
+              const showNativePrimaryInDefaultMode =
+                !sameCurr && displayCurrency === defaultCurrency;
+              const isSelected = selectedIds.has(tx.id);
 
-                <div className="space-y-1.5">
-                  {items.map((tx) => {
-                    const { emoji, label } = extractCategoryEmojiAndText(tx.category, lang);
-                    const isInc = tx.type === 'income';
-                    const txCurr = tx.currency || defaultCurrency;
-                    const sameCurr = txCurr === displayCurrency;
-                    const showNativePrimaryInDefaultMode =
-                      !sameCurr && displayCurrency === defaultCurrency;
-                    const isSelected = selectedIds.has(tx.id);
+              const nativeSigned = `${isInc ? '+' : '−'}${formatOriginalTxAmount(tx, lang, defaultCurrency)}`;
+              const convertedVal = txAmountInCurrency(tx, displayCurrency, rates);
+              const convertedSigned = formatDisplayNumber(
+                isInc ? convertedVal : -convertedVal,
+                lang,
+                displayCurrency,
+                true
+              );
 
-                    const nativeSigned = `${isInc ? '+' : '−'}${formatOriginalTxAmount(tx, lang, defaultCurrency)}`;
-                    const convertedVal = txAmountInCurrency(tx, displayCurrency, rates);
-                    const convertedSigned = formatDisplayNumber(
-                      isInc ? convertedVal : -convertedVal,
-                      lang,
-                      displayCurrency,
-                      true
-                    );
+              const primaryAmt = sameCurr || showNativePrimaryInDefaultMode
+                ? nativeSigned
+                : convertedSigned;
+              const secondaryAmt = sameCurr
+                ? null
+                : showNativePrimaryInDefaultMode
+                  ? `≈ ${formatDisplayNumber(convertedVal, lang, displayCurrency, false)}`
+                  : formatOriginalTxAmount(tx, lang, defaultCurrency);
 
-                    const primaryAmt = sameCurr || showNativePrimaryInDefaultMode
-                      ? nativeSigned
-                      : convertedSigned;
-                    const secondaryAmt = sameCurr
-                      ? null
-                      : showNativePrimaryInDefaultMode
-                        ? `≈ ${formatDisplayNumber(convertedVal, lang, displayCurrency, false)}`
-                        : formatOriginalTxAmount(tx, lang, defaultCurrency);
+              const isLongTitle = (tx.title || label).length > 28;
+              const compactDate = showInlineDate ? formatCompactSearchDate(tx.date, lang) : '';
 
-                    const isLongTitle = (tx.title || label).length > 28;
-
-                    return (
-                      <div
-                        key={tx.id}
-                        data-testid="operation-row"
-                        data-tx-id={tx.id}
-                        data-tx-currency={txCurr}
-                        data-selected={isSelected ? '1' : '0'}
-                        onPointerDown={(e) => handleRowPointerDown(tx.id, e)}
-                        onPointerMove={handleRowPointerMove}
-                        onPointerUp={clearLongPressTimer}
-                        onPointerCancel={clearLongPressTimer}
-                        onPointerLeave={clearLongPressTimer}
-                        onContextMenu={(e) => e.preventDefault()}
-                        className={`app-subsurface px-2.5 py-2 select-none transition-colors ${
-                          isLongTitle ? 'space-y-1.5' : 'flex items-start justify-between gap-2'
-                        } ${isSelected ? 'ring-2 ring-indigo-500/80 !bg-indigo-500/10' : ''}`}
-                      >
-                        {isLongTitle ? (
-                          <>
-                            <div className="flex items-start justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleRowAction(tx)}
-                                className="flex items-center gap-2 min-w-0 flex-1 text-left"
-                              >
-                                {selectionMode && (
-                                  <span
-                                    aria-hidden="true"
-                                    className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
-                                      isSelected
-                                        ? 'bg-indigo-600 border-indigo-500 text-white'
-                                        : 'border-slate-400/60 bg-transparent'
-                                    }`}
-                                  >
-                                    {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                                  </span>
-                                )}
-                                <span className="w-8 h-8 rounded-xl bg-indigo-500/10 flex items-center justify-center text-base shrink-0">
-                                  {emoji}
-                                </span>
-                                <span className="text-[11px] font-bold text-muted whitespace-normal break-words leading-snug">
-                                  {label}
-                                </span>
-                              </button>
-
-                              <div className="flex items-start gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRowAction(tx)}
-                                  className="text-right"
-                                >
-                                  <div
-                                    data-testid="operation-row-amount"
-                                    className={`font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap ${
-                                      isInc
-                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-rose-600 dark:text-rose-400'
-                                    }`}
-                                  >
-                                    {primaryAmt}
-                                  </div>
-                                  {secondaryAmt && (
-                                    <div
-                                      data-testid="operation-row-subamount"
-                                      className="text-[0.58rem] sm:text-[0.62rem] font-medium text-muted opacity-70 leading-tight tabular-nums whitespace-nowrap mt-0.5"
-                                    >
-                                      {secondaryAmt}
-                                    </div>
-                                  )}
-                                </button>
-                                {!selectionMode && (
-                                  <button
-                                    type="button"
-                                    data-single-delete="1"
-                                    onClick={() => onDeleteTransaction(tx.id)}
-                                    aria-label={pickLang(lang, 'Delete transaction', 'Удалить операцию', 'Видалити операцію')}
-                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => handleRowAction(tx)}
-                              className="block w-full text-left"
+              return (
+                <div
+                  key={tx.id}
+                  data-testid="operation-row"
+                  data-tx-id={tx.id}
+                  data-tx-currency={txCurr}
+                  data-selected={isSelected ? '1' : '0'}
+                  onPointerDown={(e) => handleRowPointerDown(tx.id, e)}
+                  onPointerMove={handleRowPointerMove}
+                  onPointerUp={clearLongPressTimer}
+                  onPointerCancel={clearLongPressTimer}
+                  onPointerLeave={clearLongPressTimer}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className={`app-subsurface px-2.5 py-2 select-none transition-colors ${
+                    isLongTitle ? 'space-y-1.5' : 'flex items-start justify-between gap-2'
+                  } ${isSelected ? 'ring-2 ring-indigo-500/80 !bg-indigo-500/10' : ''}`}
+                >
+                  {isLongTitle ? (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleRowAction(tx)}
+                          className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                        >
+                          {selectionMode && (
+                            <span
+                              aria-hidden="true"
+                              className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                                isSelected
+                                  ? 'bg-indigo-600 border-indigo-500 text-white'
+                                  : 'border-slate-400/60 bg-transparent'
+                              }`}
                             >
+                              {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                            </span>
+                          )}
+                          <span className="w-8 h-8 rounded-xl bg-indigo-500/10 flex items-center justify-center text-base shrink-0">
+                            {emoji}
+                          </span>
+                          <span className="text-[11px] font-bold text-muted whitespace-normal break-words leading-snug">
+                            {label}
+                            {compactDate ? ` · ${compactDate}` : ''}
+                          </span>
+                        </button>
+
+                        <div className="flex items-start gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleRowAction(tx)}
+                            className="text-right"
+                          >
+                            <div
+                              data-testid="operation-row-amount"
+                              className={`font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap ${
+                                isInc
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-rose-600 dark:text-rose-400'
+                              }`}
+                            >
+                              {primaryAmt}
+                            </div>
+                            {secondaryAmt && (
                               <div
-                                data-testid="operation-row-title"
-                                className="font-extrabold text-xs sm:text-sm whitespace-normal break-words [overflow-wrap:anywhere] leading-snug"
+                                data-testid="operation-row-subamount"
+                                className="text-[0.58rem] sm:text-[0.62rem] font-medium text-muted opacity-70 leading-tight tabular-nums whitespace-nowrap mt-0.5"
                               >
-                                {tx.title || label}
+                                {secondaryAmt}
                               </div>
-                            </button>
-                          </>
-                        ) : (
-                          <>
+                            )}
+                          </button>
+                          {!selectionMode && (
                             <button
                               type="button"
-                              onClick={() => handleRowAction(tx)}
-                              className="flex items-start gap-2.5 min-w-0 flex-1 text-left"
+                              data-single-delete="1"
+                              onClick={() => onDeleteTransaction(tx.id)}
+                              aria-label={pickLang(lang, 'Delete transaction', 'Удалить операцию', 'Видалити операцію')}
+                              className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0"
                             >
-                              {selectionMode && (
-                                <span
-                                  aria-hidden="true"
-                                  className={`mt-1 w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
-                                    isSelected
-                                      ? 'bg-indigo-600 border-indigo-500 text-white'
-                                      : 'border-slate-400/60 bg-transparent'
-                                  }`}
-                                >
-                                  {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                                </span>
-                              )}
-                              <span className="w-9 h-9 rounded-xl bg-indigo-500/10 flex items-center justify-center text-base shrink-0 mt-0.5">
-                                {emoji}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div
-                                  data-testid="operation-row-title"
-                                  className="font-extrabold text-xs sm:text-sm whitespace-normal break-words [overflow-wrap:anywhere] leading-snug"
-                                >
-                                  {tx.title || label}
-                                </div>
-                                <div className="text-[11px] font-semibold text-muted whitespace-normal break-words leading-snug mt-0.5">
-                                  {label}
-                                </div>
-                              </div>
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
+                          )}
+                        </div>
+                      </div>
 
-                            <div className="flex items-start gap-1.5 shrink-0 pt-0.5">
-                              <button
-                                type="button"
-                                onClick={() => handleRowAction(tx)}
-                                className="text-right"
-                              >
-                                <div
-                                  data-testid="operation-row-amount"
-                                  className={`font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap ${
-                                    isInc
-                                      ? 'text-emerald-600 dark:text-emerald-400'
-                                      : 'text-rose-600 dark:text-rose-400'
-                                  }`}
-                                >
-                                  {primaryAmt}
-                                </div>
-                                {secondaryAmt && (
-                                  <div
-                                    data-testid="operation-row-subamount"
-                                    className="text-[0.58rem] sm:text-[0.62rem] font-medium text-muted opacity-70 leading-tight tabular-nums whitespace-nowrap mt-0.5"
-                                  >
-                                    {secondaryAmt}
-                                  </div>
-                                )}
-                              </button>
-                              {!selectionMode && (
-                                <button
-                                  type="button"
-                                  data-single-delete="1"
-                                  onClick={() => onDeleteTransaction(tx.id)}
-                                  aria-label={pickLang(lang, 'Delete transaction', 'Удалить операцию', 'Видалити операцію')}
-                                  className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                      <button
+                        type="button"
+                        onClick={() => handleRowAction(tx)}
+                        className="block w-full text-left"
+                      >
+                        <div
+                          data-testid="operation-row-title"
+                          className="font-extrabold text-xs sm:text-sm whitespace-normal break-words [overflow-wrap:anywhere] leading-snug"
+                        >
+                          {tx.title || label}
+                        </div>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleRowAction(tx)}
+                        className="flex items-start gap-2.5 min-w-0 flex-1 text-left"
+                      >
+                        {selectionMode && (
+                          <span
+                            aria-hidden="true"
+                            className={`mt-1 w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                              isSelected
+                                ? 'bg-indigo-600 border-indigo-500 text-white'
+                                : 'border-slate-400/60 bg-transparent'
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                          </span>
+                        )}
+                        <span className="w-9 h-9 rounded-xl bg-indigo-500/10 flex items-center justify-center text-base shrink-0 mt-0.5">
+                          {emoji}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div
+                            data-testid="operation-row-title"
+                            className="font-extrabold text-xs sm:text-sm whitespace-normal break-words [overflow-wrap:anywhere] leading-snug"
+                          >
+                            {tx.title || label}
+                          </div>
+                          <div className="text-[11px] font-semibold text-muted whitespace-normal break-words leading-snug mt-0.5">
+                            {label}
+                            {compactDate ? ` · ${compactDate}` : ''}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex items-start gap-1.5 shrink-0 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleRowAction(tx)}
+                          className="text-right"
+                        >
+                          <div
+                            data-testid="operation-row-amount"
+                            className={`font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap ${
+                              isInc
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {primaryAmt}
+                          </div>
+                          {secondaryAmt && (
+                            <div
+                              data-testid="operation-row-subamount"
+                              className="text-[0.58rem] sm:text-[0.62rem] font-medium text-muted opacity-70 leading-tight tabular-nums whitespace-nowrap mt-0.5"
+                            >
+                              {secondaryAmt}
                             </div>
-                          </>
+                          )}
+                        </button>
+                        {!selectionMode && (
+                          <button
+                            type="button"
+                            data-single-delete="1"
+                            onClick={() => onDeleteTransaction(tx.id)}
+                            aria-label={pickLang(lang, 'Delete transaction', 'Удалить операцию', 'Видалити операцію')}
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
-                    );
-                  })}
+                    </>
+                  )}
                 </div>
-              </div>
-            );
-          })}
+              );
+            };
+
+            if (useFlatSortedList) {
+              const activeSortLabel =
+                getSearchSortOptions(lang).find((o) => o.id === activeSortMode)?.label || '';
+              return (
+                <div data-testid="ops-flat-sorted-list" className="app-surface p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-500/15">
+                    <span className="text-xs font-extrabold text-indigo-600 dark:text-indigo-300 truncate">
+                      {activeSortLabel}
+                    </span>
+                    <span className="text-[11px] font-bold text-muted tabular-nums shrink-0">
+                      {visible.length} {dict.records}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {pagedVisible.map((tx) => renderTxRow(tx, true))}
+                  </div>
+                </div>
+              );
+            }
+
+            return grouped.map(([dateIso, items]) => {
+              const dayNetInCurr = items.reduce(
+                (acc, tx) =>
+                  acc +
+                  (tx.type === 'income'
+                    ? txAmountInCurrency(tx, displayCurrency, rates)
+                    : -txAmountInCurrency(tx, displayCurrency, rates)),
+                0
+              );
+              return (
+                <div key={dateIso} className="app-surface p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-500/15">
+                    <span className="text-xs font-extrabold text-muted capitalize whitespace-normal break-words leading-snug min-w-0">
+                      {formatDayHeader(dateIso)}
+                    </span>
+                    <span
+                      className={`text-xs font-black tabular-nums shrink-0 ${
+                        dayNetInCurr >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {formatDisplayNumber(dayNetInCurr, lang, displayCurrency, true)}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {items.map((tx) => renderTxRow(tx, false))}
+                  </div>
+                </div>
+              );
+            });
+          })()}
 
           {remainingCount > 0 && (
             <div className="pt-1">

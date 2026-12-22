@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, FileSpreadsheet, Mic, Moon, Sun, X } from 'lucide-react';
 import { HeroBalanceCard } from './components/HeroBalanceCard';
 import { NeuroMintLogo } from './components/NeuroMintLogo';
@@ -987,6 +987,61 @@ export default function App() {
     setTxModalState({ open: true, editing: tx, initialType: tx.type });
   }, []);
   const handleOpenCalendar = useCallback(() => setCalendarOpen(true), []);
+  const handleCloseCalendar = useCallback(() => setCalendarOpen(false), []);
+  const handleApplyCalendarMonth = useCallback((y: number, m: number) => {
+    startTransition(() => {
+      setActiveYear(y);
+      setActiveMonth(m);
+      setActiveRangeStart(null);
+      setActiveRangeEnd(null);
+      setIsAllTime(false);
+    });
+  }, []);
+  const handleApplyCalendarRange = useCallback((s: string, e: string) => {
+    startTransition(() => {
+      setActiveRangeStart(s);
+      setActiveRangeEnd(e);
+      setIsAllTime(false);
+      const [sy, sm] = s.split('-').map(Number);
+      if (sy && sm) {
+        setActiveYear(sy);
+        setActiveMonth(sm - 1);
+      }
+    });
+  }, []);
+  const handleApplyCalendarAllTime = useCallback(() => {
+    startTransition(() => {
+      setIsAllTime(true);
+      setActiveRangeStart(null);
+      setActiveRangeEnd(null);
+    });
+  }, []);
+
+  // Quietly warm CalendarModal & date picker chunks on idle so opening the calendar has 0ms load delay
+  useEffect(() => {
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled) return;
+      void import('./components/CalendarModal');
+      void import('./components/UnifiedDatePickerModal');
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warm, { timeout: 1400 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(warm, 700);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
   const handleOpenFullscreen = useCallback((payload: FullscreenChartPayload) => {
     setFullscreenChart(payload);
   }, []);
@@ -3659,29 +3714,10 @@ export default function App() {
             activeRangeEnd={activeRangeEnd}
             isAllTime={isAllTime}
             transactions={transactions}
-            onApplyMonth={(y, m) => {
-              setActiveYear(y);
-              setActiveMonth(m);
-              setActiveRangeStart(null);
-              setActiveRangeEnd(null);
-              setIsAllTime(false);
-            }}
-            onApplyRange={(s, e) => {
-              setActiveRangeStart(s);
-              setActiveRangeEnd(e);
-              setIsAllTime(false);
-              const [sy, sm] = s.split('-').map(Number);
-              if (sy && sm) {
-                setActiveYear(sy);
-                setActiveMonth(sm - 1);
-              }
-            }}
-            onApplyAllTime={() => {
-              setIsAllTime(true);
-              setActiveRangeStart(null);
-              setActiveRangeEnd(null);
-            }}
-            onClose={() => setCalendarOpen(false)}
+            onApplyMonth={handleApplyCalendarMonth}
+            onApplyRange={handleApplyCalendarRange}
+            onApplyAllTime={handleApplyCalendarAllTime}
+            onClose={handleCloseCalendar}
           />
         )}
 

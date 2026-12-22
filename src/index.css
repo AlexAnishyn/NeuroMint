@@ -790,7 +790,7 @@ html.high-zoom-layout .bottom-bar-grid .btn-action-voice {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  transition: transform 0.12s ease, background 0.15s ease;
+  touch-action: manipulation;
 }
 .cal-day-selected {
   background: linear-gradient(135deg, #1f2937 0%, #111827 100%) !important;

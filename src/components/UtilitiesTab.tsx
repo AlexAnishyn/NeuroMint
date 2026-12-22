@@ -29,6 +29,14 @@ import type { CreatedGoogleSheetResult } from '../utils/googleSheetsTemplate';
 import { tryOpenNativeExternalUrl } from '../utils/googleSheetsTemplate';
 import { startSpeechRecognition, type SpeechSessionHandle } from '../utils/speechInput';
 import {
+  DEFAULT_SEARCH_SORT,
+  formatCompactSearchDate,
+  getSearchSortOptions,
+  isDateGroupedSort,
+  sortSearchItems,
+  type SearchSortMode,
+} from '../utils/searchSort';
+import {
   combinedUtilityAmountInCurrency,
   filterCombinedUtilitiesByPayer,
   filterCombinedUtilitiesBySearch,
@@ -37,6 +45,7 @@ import {
   utilityAmountInCurrency,
 } from '../utils/utilities';
 import type { UtilitiesImportResult } from '../utils/utilitiesSpreadsheet';
+import { SearchSortMenu } from './SearchSortMenu';
 
 export interface BulkUtilityPatch {
   service?: string;
@@ -140,6 +149,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     else setInternalSearchQuery(q);
   };
   const [isVoiceListening, setIsVoiceListening] = useState(false);
+  const [searchSort, setSearchSort] = useState<SearchSortMode>(DEFAULT_SEARCH_SORT);
 
   // Collapsible Spreadsheet I/O tool
   const [ioOpen, setIoOpen] = useState(false);
@@ -157,6 +167,10 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   const longPressTriggeredRef = useRef<string | null>(null);
   const speechRecRef = useRef<SpeechSessionHandle | null>(null);
 
+  const hasActiveSearch = searchQuery.trim().length > 0;
+  const activeSortMode: SearchSortMode = hasActiveSearch ? searchSort : DEFAULT_SEARCH_SORT;
+  const useFlatSortedList = hasActiveSearch && !isDateGroupedSort(activeSortMode);
+
   const visible = useMemo(() => {
     const byPayer = filterCombinedUtilitiesByPayer(entries, payerFilter);
     const byService = selectedServiceKey
@@ -164,8 +178,17 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
           (u) => getUtilityServiceMeta(u.title, services, 0, u.service).key === selectedServiceKey
         )
       : byPayer;
-    return filterCombinedUtilitiesBySearch(byService, deferredSearchQuery, displayCurrency, rates);
-  }, [entries, payerFilter, selectedServiceKey, services, deferredSearchQuery, displayCurrency, rates]);
+    const matched = filterCombinedUtilitiesBySearch(byService, deferredSearchQuery, displayCurrency, rates);
+    if (deferredSearchQuery.trim()) {
+      return sortSearchItems(matched, searchSort, {
+        getDate: (u) => u.date || '',
+        getAmount: (u) => combinedUtilityAmountInCurrency(u, displayCurrency, rates),
+        getTitle: (u) => u.title || u.service || '',
+        getId: (u) => u.id,
+      });
+    }
+    return matched;
+  }, [entries, payerFilter, selectedServiceKey, services, deferredSearchQuery, searchSort, displayCurrency, rates]);
 
   const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
   const remainingCount = Math.max(0, visible.length - pagedVisible.length);
@@ -175,12 +198,17 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   const selectionMode = selectedIds.size > 0;
   const allSelected =
     selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
-  const hasActiveSearch = searchQuery.trim().length > 0;
+
+  useEffect(() => {
+    if (!hasActiveSearch) {
+      setSearchSort((prev) => (prev === DEFAULT_SEARCH_SORT ? prev : DEFAULT_SEARCH_SORT));
+    }
+  }, [hasActiveSearch]);
 
   useEffect(() => {
     setSelectedIds(new Set());
     setVisibleCount(PAGE_SIZE);
-  }, [periodKey, selectedServiceKey, payerFilter, deferredSearchQuery]);
+  }, [periodKey, selectedServiceKey, payerFilter, deferredSearchQuery, searchSort]);
 
   useEffect(() => {
     if (clearSelectionSignal && clearSelectionSignal > 0) {
@@ -553,8 +581,8 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
         </div>
       )}
 
-      {/* Search + Voice Search bar */}
-      <div data-testid="util-search-bar" className="app-surface p-1.5 flex items-center gap-1.5">
+      {/* Search + Sort + Voice Search bar */}
+      <div data-testid="util-search-bar" className="relative z-30 app-surface p-1.5 flex items-center gap-1.5">
         <div className="app-input flex-1 flex items-center gap-2 px-2.5 py-1.5 min-w-0">
           <Search className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
           <input
@@ -582,6 +610,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
           {hasActiveSearch && (
             <button
               type="button"
+              data-testid="util-search-clear-btn"
               onClick={() => setSearchQuery('')}
               aria-label={pickLang(lang, 'Clear search', 'Очистить поиск', 'Очистити пошук')}
               className="w-5 h-5 rounded-full app-subsurface flex items-center justify-center text-muted hover:opacity-85 shrink-0 cursor-pointer"
@@ -590,6 +619,17 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
             </button>
           )}
         </div>
+
+        {hasActiveSearch && visible.length > 0 && (
+          <SearchSortMenu
+            lang={lang}
+            value={searchSort}
+            onChange={setSearchSort}
+            accent="cyan"
+            buttonTestId="util-search-sort-btn"
+            menuTestId="util-search-sort-menu"
+          />
+        )}
 
         <button
           type="button"
@@ -1055,179 +1095,212 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
         </div>
       ) : (
         <div className="space-y-3">
-          {grouped.map(([dateIso, items]) => {
-            const daySumCurr = items.reduce(
-              (acc, item) => acc + combinedUtilityAmountInCurrency(item, displayCurrency, rates),
-              0
-            );
-            return (
-              <div key={dateIso} className="app-surface p-3 space-y-2 border border-cyan-500/15">
-                <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-500/15">
-                  <span className="text-xs font-extrabold text-muted capitalize whitespace-normal break-words leading-snug min-w-0">
-                    {formatDayHeader(dateIso)}
-                  </span>
-                  <span className="text-xs font-black tabular-nums shrink-0 text-cyan-600 dark:text-cyan-300">
-                    {formatDisplayNumber(daySumCurr, lang, displayCurrency, false)}
-                  </span>
-                </div>
+          {(() => {
+            const renderUtilityRow = (item: CombinedUtilityEntry, showInlineDate: boolean) => {
+              const meta = getUtilityServiceMeta(item.title, services, 0, item.service);
+              const itemCurr = item.currency || defaultCurrency;
+              const sameCurr = itemCurr === displayCurrency;
+              const showNativePrimary = !sameCurr && displayCurrency === defaultCurrency;
+              const nativeFormatted = formatDisplayNumber(item.amount, lang, itemCurr, false);
+              const convertedVal = combinedUtilityAmountInCurrency(
+                item,
+                displayCurrency,
+                rates
+              );
+              const convertedFormatted = formatDisplayNumber(
+                convertedVal,
+                lang,
+                displayCurrency,
+                false
+              );
 
-                <div className="space-y-1.5">
-                  {items.map((item) => {
-                    const meta = getUtilityServiceMeta(item.title, services, 0, item.service);
-                    const itemCurr = item.currency || defaultCurrency;
-                    const sameCurr = itemCurr === displayCurrency;
-                    const showNativePrimary = !sameCurr && displayCurrency === defaultCurrency;
-                    const nativeFormatted = formatDisplayNumber(item.amount, lang, itemCurr, false);
-                    const convertedVal = combinedUtilityAmountInCurrency(
-                      item,
-                      displayCurrency,
-                      rates
-                    );
-                    const convertedFormatted = formatDisplayNumber(
-                      convertedVal,
-                      lang,
-                      displayCurrency,
-                      false
-                    );
+              const primaryAmt =
+                sameCurr || showNativePrimary ? nativeFormatted : convertedFormatted;
+              const secondaryAmt = sameCurr
+                ? null
+                : showNativePrimary
+                  ? `≈ ${convertedFormatted}`
+                  : nativeFormatted;
 
-                    const primaryAmt =
-                      sameCurr || showNativePrimary ? nativeFormatted : convertedFormatted;
-                    const secondaryAmt = sameCurr
-                      ? null
-                      : showNativePrimary
-                        ? `≈ ${convertedFormatted}`
-                        : nativeFormatted;
+              const isMine = item.source === 'mine';
+              const isSelected = selectedIds.has(item.id);
+              const compactDate = showInlineDate ? formatCompactSearchDate(item.date, lang) : '';
 
-                    const isMine = item.source === 'mine';
-                    const isSelected = selectedIds.has(item.id);
-
-                    return (
-                      <div
-                        key={item.id}
-                        data-testid="utility-row"
-                        data-util-source={item.source}
-                        data-selected={isSelected ? '1' : '0'}
-                        onPointerDown={(e) => handleRowPointerDown(item, e)}
-                        onPointerMove={handleRowPointerMove}
-                        onPointerUp={clearLongPressTimer}
-                        onPointerCancel={clearLongPressTimer}
-                        onPointerLeave={clearLongPressTimer}
-                        onContextMenu={(e) => e.preventDefault()}
-                        className={`app-subsurface px-2.5 py-2 flex items-center justify-between gap-2 select-none transition-colors ${
-                          isSelected ? 'ring-2 ring-cyan-500/80 !bg-cyan-500/10' : ''
+              return (
+                <div
+                  key={item.id}
+                  data-testid="utility-row"
+                  data-util-source={item.source}
+                  data-selected={isSelected ? '1' : '0'}
+                  onPointerDown={(e) => handleRowPointerDown(item, e)}
+                  onPointerMove={handleRowPointerMove}
+                  onPointerUp={clearLongPressTimer}
+                  onPointerCancel={clearLongPressTimer}
+                  onPointerLeave={clearLongPressTimer}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className={`app-subsurface px-2.5 py-2 flex items-center justify-between gap-2 select-none transition-colors ${
+                    isSelected ? 'ring-2 ring-cyan-500/80 !bg-cyan-500/10' : ''
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleRowAction(item)}
+                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    {selectionMode && (
+                      <span
+                        aria-hidden="true"
+                        className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                          isSelected
+                            ? 'bg-cyan-600 border-cyan-500 text-white'
+                            : 'border-slate-400/60 bg-transparent'
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => handleRowAction(item)}
-                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                        >
-                          {selectionMode && (
-                            <span
-                              aria-hidden="true"
-                              className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
-                                isSelected
-                                  ? 'bg-cyan-600 border-cyan-500 text-white'
-                                  : 'border-slate-400/60 bg-transparent'
-                              }`}
-                            >
-                              {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                            </span>
-                          )}
-                          <span
-                            className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 border"
-                            style={{
-                              backgroundColor: `${meta.color}1f`,
-                              borderColor: `${meta.color}42`,
-                            }}
-                          >
-                            {meta.icon}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div
-                              data-testid="utility-row-title"
-                              className="font-extrabold text-xs sm:text-sm whitespace-normal break-words [overflow-wrap:anywhere] leading-snug"
-                            >
-                              {item.title}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1 min-w-0">
-                              {isMine ? (
-                                <span
-                                  data-testid="utility-source-badge-mine"
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.58rem] font-extrabold leading-none whitespace-nowrap max-w-full truncate bg-emerald-500/14 text-emerald-700 dark:text-emerald-300"
-                                >
-                                  👤 {pickLang(lang, 'Mine · Ops', 'Мои · Опер.', 'Мої · Опер.')}
-                                </span>
-                              ) : (
-                                <span
-                                  data-testid="utility-source-badge-relatives"
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.58rem] font-extrabold leading-none whitespace-nowrap max-w-full truncate bg-amber-500/14 text-amber-700 dark:text-amber-300"
-                                >
-                                  👨‍👩‍👧 {pickLang(lang, 'Relatives', 'Родственники', 'Родичі')}
-                                </span>
-                              )}
-                              {meta.label.trim().toLowerCase() !== item.title.trim().toLowerCase() && (
-                                <span
-                                  data-testid="utility-service-badge"
-                                  style={{
-                                    backgroundColor: `${meta.color}1c`,
-                                    color: getReadableUtilityAmountColor(meta.color, darkMode),
-                                  }}
-                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[0.58rem] font-extrabold leading-none whitespace-nowrap max-w-full truncate"
-                                >
-                                  <span>{meta.icon}</span>
-                                  <span>{meta.label}</span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </button>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleRowAction(item)}
-                            className="text-right cursor-pointer"
-                          >
-                            <div
-                              data-testid="utility-row-amount"
-                              data-service-color={meta.color}
-                              style={{ color: getReadableUtilityAmountColor(meta.color, darkMode) }}
-                              className="font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap"
-                            >
-                              {primaryAmt}
-                            </div>
-                            {secondaryAmt && (
-                              <div className="text-[0.58rem] sm:text-[0.62rem] font-medium text-muted opacity-70 leading-tight tabular-nums whitespace-nowrap mt-0.5">
-                                {secondaryAmt}
-                              </div>
-                            )}
-                          </button>
-                          {!selectionMode && (
-                            <button
-                              type="button"
-                              data-single-delete="1"
-                              onClick={() => {
-                                if (isMine && item.linkedTxId) {
-                                  onDeleteLinkedTransaction?.(item.linkedTxId);
-                                } else if (item.utilityRecordId) {
-                                  onDeleteUtility(item.utilityRecordId);
-                                }
-                              }}
-                              aria-label={pickLang(lang, 'Delete record', 'Удалить запись', 'Видалити запис')}
-                              className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+                        {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                      </span>
+                    )}
+                    <span
+                      className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 border"
+                      style={{
+                        backgroundColor: `${meta.color}1f`,
+                        borderColor: `${meta.color}42`,
+                      }}
+                    >
+                      {meta.icon}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div
+                        data-testid="utility-row-title"
+                        className="font-extrabold text-xs sm:text-sm whitespace-normal break-words [overflow-wrap:anywhere] leading-snug"
+                      >
+                        {item.title}
                       </div>
-                    );
-                  })}
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 min-w-0">
+                        {isMine ? (
+                          <span
+                            data-testid="utility-source-badge-mine"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.58rem] font-extrabold leading-none whitespace-nowrap max-w-full truncate bg-emerald-500/14 text-emerald-700 dark:text-emerald-300"
+                          >
+                            👤 {pickLang(lang, 'Mine · Ops', 'Мои · Опер.', 'Мої · Опер.')}
+                          </span>
+                        ) : (
+                          <span
+                            data-testid="utility-source-badge-relatives"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.58rem] font-extrabold leading-none whitespace-nowrap max-w-full truncate bg-amber-500/14 text-amber-700 dark:text-amber-300"
+                          >
+                            👨‍👩‍👧 {pickLang(lang, 'Relatives', 'Родственники', 'Родичі')}
+                          </span>
+                        )}
+                        {meta.label.trim().toLowerCase() !== item.title.trim().toLowerCase() && (
+                          <span
+                            data-testid="utility-service-badge"
+                            style={{
+                              backgroundColor: `${meta.color}1c`,
+                              color: getReadableUtilityAmountColor(meta.color, darkMode),
+                            }}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[0.58rem] font-extrabold leading-none whitespace-nowrap max-w-full truncate"
+                          >
+                            <span>{meta.icon}</span>
+                            <span>{meta.label}</span>
+                          </span>
+                        )}
+                        {compactDate && (
+                          <span className="text-[0.6rem] font-bold text-muted whitespace-nowrap">
+                            · {compactDate}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleRowAction(item)}
+                      className="text-right cursor-pointer"
+                    >
+                      <div
+                        data-testid="utility-row-amount"
+                        data-service-color={meta.color}
+                        style={{ color: getReadableUtilityAmountColor(meta.color, darkMode) }}
+                        className="font-black text-[0.82rem] sm:text-sm leading-tight tabular-nums whitespace-nowrap"
+                      >
+                        {primaryAmt}
+                      </div>
+                      {secondaryAmt && (
+                        <div className="text-[0.58rem] sm:text-[0.62rem] font-medium text-muted opacity-70 leading-tight tabular-nums whitespace-nowrap mt-0.5">
+                          {secondaryAmt}
+                        </div>
+                      )}
+                    </button>
+                    {!selectionMode && (
+                      <button
+                        type="button"
+                        data-single-delete="1"
+                        onClick={() => {
+                          if (isMine && item.linkedTxId) {
+                            onDeleteLinkedTransaction?.(item.linkedTxId);
+                          } else if (item.utilityRecordId) {
+                            onDeleteUtility(item.utilityRecordId);
+                          }
+                        }}
+                        aria-label={pickLang(lang, 'Delete record', 'Удалить запись', 'Видалити запис')}
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-rose-500 hover:bg-rose-500/10 transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            };
+
+            if (useFlatSortedList) {
+              const activeSortLabel =
+                getSearchSortOptions(lang).find((o) => o.id === activeSortMode)?.label || '';
+              return (
+                <div
+                  data-testid="util-flat-sorted-list"
+                  className="app-surface p-3 space-y-2 border border-cyan-500/15"
+                >
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-500/15">
+                    <span className="text-xs font-extrabold text-cyan-600 dark:text-cyan-300 truncate">
+                      {activeSortLabel}
+                    </span>
+                    <span className="text-[11px] font-bold text-muted tabular-nums shrink-0">
+                      {visible.length} {dict.records}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {pagedVisible.map((item) => renderUtilityRow(item, true))}
+                  </div>
+                </div>
+              );
+            }
+
+            return grouped.map(([dateIso, items]) => {
+              const daySumCurr = items.reduce(
+                (acc, item) => acc + combinedUtilityAmountInCurrency(item, displayCurrency, rates),
+                0
+              );
+              return (
+                <div key={dateIso} className="app-surface p-3 space-y-2 border border-cyan-500/15">
+                  <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-500/15">
+                    <span className="text-xs font-extrabold text-muted capitalize whitespace-normal break-words leading-snug min-w-0">
+                      {formatDayHeader(dateIso)}
+                    </span>
+                    <span className="text-xs font-black tabular-nums shrink-0 text-cyan-600 dark:text-cyan-300">
+                      {formatDisplayNumber(daySumCurr, lang, displayCurrency, false)}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {items.map((item) => renderUtilityRow(item, false))}
+                  </div>
+                </div>
+              );
+            });
+          })()}
 
           {remainingCount > 0 && (
             <button

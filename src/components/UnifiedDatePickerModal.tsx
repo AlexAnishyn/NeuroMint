@@ -1,44 +1,15 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { hexToRgba, I18N, monthHue, pickLang } from '../data/constants';
+import { I18N, monthHue, pickLang } from '../data/constants';
 import type { LangCode } from '../types';
 import { pad2 } from '../utils/analyticsMath';
+import {
+  buildMonthGridCells,
+  getMonthDayStyle,
+  type CalendarGridCell,
+} from '../utils/calendarCache';
 
-export interface CalendarGridCell {
-  iso: string;
-  day: number;
-  inMonth: boolean;
-  monthIdx: number;
-}
-
-export function buildMonthGridCells(year: number, month: number): CalendarGridCell[] {
-  const firstOfMonth = new Date(year, month, 1);
-  const startOffset = (firstOfMonth.getDay() + 6) % 7;
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const prevMonthDays = new Date(year, month, 0).getDate();
-
-  const cells: CalendarGridCell[] = [];
-  for (let i = 0; i < 42; i++) {
-    let dNum = 0;
-    let mOff = 0;
-    let inMonth = true;
-    if (i < startOffset) {
-      dNum = prevMonthDays - startOffset + i + 1;
-      mOff = -1;
-      inMonth = false;
-    } else if (i >= startOffset + daysInMonth) {
-      dNum = i - (startOffset + daysInMonth) + 1;
-      mOff = 1;
-      inMonth = false;
-    } else {
-      dNum = i - startOffset + 1;
-    }
-    const dt = new Date(year, month + mOff, dNum);
-    const iso = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
-    cells.push({ iso, day: dt.getDate(), inMonth, monthIdx: dt.getMonth() });
-  }
-  return cells;
-}
+export { buildMonthGridCells, type CalendarGridCell };
 
 export interface UnifiedDatePickerModalProps {
   open: boolean;
@@ -83,44 +54,40 @@ const DatePickerMonthPanel = React.memo(function DatePickerMonthPanel({
   todayIso,
   onTapDay,
 }: DatePickerMonthPanelProps) {
+  const handleGridClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('button[data-cal-day]');
+      const iso = btn?.dataset.calDay;
+      if (iso) onTapDay(iso);
+    },
+    [onTapDay]
+  );
+
   return (
     <div
       data-panel-month={panelMonthLabel}
       className="w-1/3 shrink-0 p-1 [contain:layout_style_paint]"
-      style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
     >
-      <div className="grid grid-cols-7 gap-1.5 w-full">
+      <div className="grid grid-cols-7 gap-1.5 w-full" onClick={handleGridClick}>
         {cells.map((cell) => {
           const isSelected = selectedIso === cell.iso;
           const isToday = todayIso === cell.iso;
-          const cellHue = monthHue(cell.monthIdx);
 
           let cellClass = 'cal-day-btn w-full min-h-[2.25rem]';
           let cellStyle: React.CSSProperties | undefined;
 
           if (isSelected) {
             cellClass += ' cal-day-selected';
-          } else if (!cell.inMonth) {
-            cellClass += ' cal-day-other';
-            cellStyle = {
-              color: cellHue,
-              backgroundColor: hexToRgba(cellHue, 0.24),
-              border: `1.5px solid ${hexToRgba(cellHue, 0.9)}`,
-            };
           } else {
-            cellStyle = {
-              color: cellHue,
-              backgroundColor: hexToRgba(cellHue, 0.12),
-              border: `1.5px solid ${hexToRgba(cellHue, 0.42)}`,
-              boxShadow: isToday ? `0 0 0 1.5px ${cellHue}` : undefined,
-            };
+            if (!cell.inMonth) cellClass += ' cal-day-other';
+            cellStyle = getMonthDayStyle(cell.monthIdx, cell.inMonth, isToday);
           }
 
           return (
             <button
               key={`${panelKey}-${cell.iso}`}
               type="button"
-              onClick={() => onTapDay(cell.iso)}
+              data-cal-day={cell.iso}
               style={cellStyle}
               className={cellClass}
             >
@@ -133,7 +100,7 @@ const DatePickerMonthPanel = React.memo(function DatePickerMonthPanel({
   );
 });
 
-export function UnifiedDatePickerModal({
+export const UnifiedDatePickerModal = React.memo(function UnifiedDatePickerModal({
   open,
   value,
   title,
@@ -143,19 +110,36 @@ export function UnifiedDatePickerModal({
   onClose,
 }: UnifiedDatePickerModalProps) {
   const dict = I18N[lang] || I18N.ru;
-  const now = new Date();
-  const todayIso = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const todayMeta = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const d = now.getDate();
+    const yearsList: number[] = [];
+    for (let yr = y - 6; yr <= y + 6; yr++) yearsList.push(yr);
+    return {
+      year: y,
+      month: m,
+      todayIso: `${y}-${pad2(m + 1)}-${pad2(d)}`,
+      years: yearsList,
+    };
+  }, []);
+  const { todayIso, years } = todayMeta;
 
-  const parseInitial = (iso: string) => {
-    if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-      const [y, m] = iso.split('-').map(Number);
-      return { year: y, month: m - 1 };
-    }
-    return { year: now.getFullYear(), month: now.getMonth() };
-  };
+  const parseInitial = useCallback(
+    (iso: string) => {
+      if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+        const [y, m] = iso.split('-').map(Number);
+        return { year: y, month: m - 1 };
+      }
+      return { year: todayMeta.year, month: todayMeta.month };
+    },
+    [todayMeta.year, todayMeta.month]
+  );
 
   const [viewYear, setViewYear] = useState<number>(() => parseInitial(value).year);
   const [viewMonth, setViewMonth] = useState<number>(() => parseInitial(value).month);
+  const [sidePanelsReady, setSidePanelsReady] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -204,15 +188,21 @@ export function UnifiedDatePickerModal({
   }, [cancelPendingRaf, clearAnimTimer]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSidePanelsReady(false);
+      return;
+    }
     cancelPendingRaf();
     clearAnimTimer();
     pendingDeltaRef.current = 0;
     const init = parseInitial(value);
-    setViewYear(init.year);
-    setViewMonth(init.month);
-    applyTrackTransformImmediate(0);
-  }, [open, value, cancelPendingRaf, clearAnimTimer, applyTrackTransformImmediate]);
+    setViewYear((y) => (y === init.year ? y : init.year));
+    setViewMonth((m) => (m === init.month ? m : init.month));
+    const frameId = window.requestAnimationFrame(() => {
+      setSidePanelsReady(true);
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [open, value, parseInitial, cancelPendingRaf, clearAnimTimer]);
 
   // Snap track back to center panel BEFORE paint whenever the committed month updates
   useLayoutEffect(() => {
@@ -279,10 +269,6 @@ export function UnifiedDatePickerModal({
       if (d !== 0) commitMonthDelta(d);
     }, SLIDE_DURATION_MS + 16);
   };
-
-  const years: number[] = [];
-  const baseY = now.getFullYear();
-  for (let y = baseY - 6; y <= baseY + 6; y++) years.push(y);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -500,17 +486,21 @@ export function UnifiedDatePickerModal({
               WebkitBackfaceVisibility: 'hidden',
             }}
           >
-            {panelDates.map((panel) => (
-              <DatePickerMonthPanel
-                key={panel.key}
-                panelKey={panel.key}
-                panelMonthLabel={panel.label}
-                cells={panel.cells}
-                selectedIso={value}
-                todayIso={todayIso}
-                onTapDay={handleTapDay}
-              />
-            ))}
+            {panelDates.map((panel, panelIdx) =>
+              panelIdx === 1 || sidePanelsReady ? (
+                <DatePickerMonthPanel
+                  key={panel.key}
+                  panelKey={panel.key}
+                  panelMonthLabel={panel.label}
+                  cells={panel.cells}
+                  selectedIso={value}
+                  todayIso={todayIso}
+                  onTapDay={handleTapDay}
+                />
+              ) : (
+                <div key={panel.key} className="w-1/3 shrink-0 p-1" aria-hidden="true" />
+              )
+            )}
           </div>
         </div>
 
@@ -543,4 +533,4 @@ export function UnifiedDatePickerModal({
       </div>
     </div>
   );
-}
+});
