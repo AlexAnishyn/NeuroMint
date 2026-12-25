@@ -119,11 +119,13 @@ import {
   computeAutoSyncFromSec,
   convertMonobankStatementWithLocalization,
   convertNativePendingItemsToTransactions,
+  dedupeUnnotifiedTransactions,
   fetchMonobankStatementSince,
   formatMonobankAccountLabel,
   loadMonobankConfig,
   mergeMonobankTransactions,
   pickNextAccountForAutoSync,
+  resolveMonobankNotificationChannel,
   saveMonobankConfig,
   stripLegacyDemoMonobankTransactions,
   type MonobankNotificationPayload,
@@ -156,6 +158,7 @@ import {
   drainNativeMonobankPending,
   loadAutoBackupEnabled,
   loadAutoBackupMeta,
+  loadMonobankNotificationsEnabled,
   notifyNewMonobankTransactions,
   openAutoBackupFolder,
   saveAutoBackupEnabled,
@@ -188,6 +191,21 @@ import {
 } from './utils/backNavigation';
 import { hasActiveVoiceDraft } from './utils/voiceDraftStorage';
 import { getDatedRecordYearBoundsCached } from './utils/calendarCache';
+import { useAppStore } from './store/useAppStore';
+import {
+  flushPendingDbWrites,
+  hydrateAppDataFromDb,
+  scheduleDbPersistKv,
+  scheduleDbPersistTransactions,
+  scheduleDbPersistUtilities,
+} from './utils/appDb';
+import {
+  buildExcelTemplateOffThread,
+  buildUtilitiesExportOffThread,
+  buildUtilitiesTemplateOffThread,
+  parseTransactionsSpreadsheetOffThread,
+  parseUtilitiesSpreadsheetOffThread,
+} from './utils/spreadsheetWorkerClient';
 
 function safeStorageGet(key: string): string | null {
   try {
@@ -205,43 +223,6 @@ function safeStorageSet(key: string, val: string): void {
   }
 }
 
-function loadInitialTransactions(): { items: Transaction[]; isDemoSeed: boolean } {
-  try {
-    const raw = safeStorageGet(STORAGE_KEY_TX);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const cleaned = stripLegacyDemoMonobankTransactions(parsed);
-        if (cleaned.length !== parsed.length) {
-          safeStorageSet(STORAGE_KEY_TX, JSON.stringify(cleaned));
-        }
-        return { items: cleaned, isDemoSeed: false };
-      }
-    }
-  } catch {
-    // fallback
-  }
-  return { items: INITIAL_TRANSACTIONS, isDemoSeed: true };
-}
-
-function loadInitialPlan(): { limits: CategoryLimit[]; goals: SavingsGoal[] } {
-  try {
-    const raw = safeStorageGet(STORAGE_KEY_PLAN);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        return {
-          limits: Array.isArray(parsed.limits) ? parsed.limits : [],
-          goals: Array.isArray(parsed.goals) ? parsed.goals : [],
-        };
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return { limits: [], goals: [] };
-}
-
 interface UnifiedDateRequest {
   value: string;
   title: string;
@@ -250,8 +231,6 @@ interface UnifiedDateRequest {
 }
 
 export default function App() {
-  const initialTxLoad = useMemo(() => loadInitialTransactions(), []);
-  const initialPlanLoad = useMemo(() => loadInitialPlan(), []);
   const now = useMemo(() => new Date(), []);
 
   const { autostart, forceSplash, gdriveTemplate, urlLang, urlCurrency } = useMemo(() => {
@@ -347,27 +326,31 @@ export default function App() {
     return { USD: 41.5, EUR: 45.2, RUB: 0.47 };
   });
 
-  // Core data
-  const [transactions, setTransactions] = useState<Transaction[]>(initialTxLoad.items);
-  const [limits, setLimits] = useState<CategoryLimit[]>(initialPlanLoad.limits);
-  const [goals, setGoals] = useState<SavingsGoal[]>(initialPlanLoad.goals);
-  const [customCategories, setCustomCategories] = useState<CustomCategoryDef[]>(() =>
-    loadCustomCategories()
-  );
-  const [categoryPrefs, setCategoryPrefs] = useState<CategoryCustomizationState>(() => {
-    const loaded = loadCategoryPrefs();
-    setActiveCategoryOverrides(loaded.overrides);
-    return loaded;
-  });
+  // Core data & period/navigation slices managed via Zustand store (prevents unnecessary root re-renders & decouples state)
+  const transactions = useAppStore((s) => s.transactions);
+  const setTransactions = useAppStore((s) => s.setTransactions);
+  const isDemoSeed = useAppStore((s) => s.isDemoSeed);
+  const limits = useAppStore((s) => s.limits);
+  const setLimits = useAppStore((s) => s.setLimits);
+  const goals = useAppStore((s) => s.goals);
+  const setGoals = useAppStore((s) => s.setGoals);
+  const customCategories = useAppStore((s) => s.customCategories);
+  const setCustomCategories = useAppStore((s) => s.setCustomCategories);
+  const categoryPrefs = useAppStore((s) => s.categoryPrefs);
+  const setCategoryPrefs = useAppStore((s) => s.setCategoryPrefs);
 
   // Hybrid Utilities log: relatives' payments stored here (never change personal balance),
   // automatically combined with personal 💡 Коммуналка expenses from Operations in Utilities & Analytics!
-  const [utilities, setUtilities] = useState<UtilityRecord[]>(() => loadUtilities());
-  const [utilityServices, setUtilityServices] = useState<UtilityServiceDef[]>(() =>
-    loadUtilityServices(lang)
-  );
-  const [utilityServiceKey, setUtilityServiceKey] = useState<string | null>(null);
-  const [utilityPayerFilter, setUtilityPayerFilter] = useState<UtilityPayerFilter>('all');
+  const utilities = useAppStore((s) => s.utilities);
+  const setUtilities = useAppStore((s) => s.setUtilities);
+  const utilityServices = useAppStore((s) => s.utilityServices);
+  const setUtilityServices = useAppStore((s) => s.setUtilityServices);
+  const utilityServiceKey = useAppStore((s) => s.utilityServiceKey);
+  const setUtilityServiceKey = useAppStore((s) => s.setUtilityServiceKey);
+  const utilityPayerFilter = useAppStore((s) => s.utilityPayerFilter);
+  const setUtilityPayerFilter = useAppStore((s) => s.setUtilityPayerFilter);
+  const applyDbHydration = useAppStore((s) => s.applyDbHydration);
+
   const [analyticsDrillRequest, setAnalyticsDrillRequest] = useState<{
     category: string;
     type: TxType;
@@ -386,6 +369,47 @@ export default function App() {
     loadAutoBackupMeta()
   );
 
+  // Dexie IndexedDB startup hydration & automatic one-time migration from localStorage
+  const skipHydratedTxSaveRef = useRef(false);
+  const skipHydratedUtilSaveRef = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    const snap = useAppStore.getState();
+    void hydrateAppDataFromDb({
+      transactions: snap.transactions,
+      isDemoSeed: snap.isDemoSeed,
+      utilities: snap.utilities,
+      limits: snap.limits,
+      goals: snap.goals,
+      customCategories: snap.customCategories,
+      categoryPrefs: snap.categoryPrefs,
+      utilityServices: snap.utilityServices,
+    }).then((hydrated) => {
+      if (cancelled) return;
+      if (hydrated.source === 'indexeddb') {
+        if (hydrated.transactions) skipHydratedTxSaveRef.current = true;
+        if (hydrated.utilities) skipHydratedUtilSaveRef.current = true;
+      }
+      applyDbHydration(hydrated);
+    });
+
+    const onFlush = () => {
+      void flushPendingDbWrites();
+    };
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingDbWrites();
+      }
+    };
+    window.addEventListener('pagehide', onFlush);
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('pagehide', onFlush);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [applyDbHydration]);
+
   const customCatMountedRef = useRef(false);
   useEffect(() => {
     if (!customCatMountedRef.current) {
@@ -393,6 +417,7 @@ export default function App() {
       return;
     }
     saveCustomCategories(customCategories);
+    scheduleDbPersistKv('customCategories', customCategories);
   }, [customCategories]);
 
   const catPrefsMountedRef = useRef(false);
@@ -403,6 +428,7 @@ export default function App() {
       return;
     }
     saveCategoryPrefs(categoryPrefs);
+    scheduleDbPersistKv('categoryPrefs', categoryPrefs);
   }, [categoryPrefs]);
 
   const utilitiesMountedRef = useRef(false);
@@ -411,7 +437,11 @@ export default function App() {
       utilitiesMountedRef.current = true;
       return;
     }
-    saveUtilities(utilities);
+    if (skipHydratedUtilSaveRef.current) {
+      skipHydratedUtilSaveRef.current = false;
+      return;
+    }
+    scheduleDbPersistUtilities(utilities);
   }, [utilities]);
 
   const utilServicesMountedRef = useRef(false);
@@ -421,13 +451,18 @@ export default function App() {
       return;
     }
     saveUtilityServices(utilityServices);
+    scheduleDbPersistKv('utilityServices', utilityServices);
   }, [utilityServices]);
 
-  // Navigation & period state (keep-alive tab memory preserves search, filters, drilldowns & scroll across tabs)
-  const [activeTab, setActiveTab] = useState<ActiveTab>('operations');
-  const [tabHistory, setTabHistory] = useState<ActiveTab[]>([]);
-  const [opsSearchQuery, setOpsSearchQuery] = useState<string>('');
-  const [utilSearchQuery, setUtilSearchQuery] = useState<string>('');
+  // Navigation & period state (Zustand keep-alive memory preserves search, filters, drilldowns & scroll across tabs)
+  const activeTab = useAppStore((s) => s.activeTab);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const tabHistory = useAppStore((s) => s.tabHistory);
+  const setTabHistory = useAppStore((s) => s.setTabHistory);
+  const opsSearchQuery = useAppStore((s) => s.opsSearchQuery);
+  const setOpsSearchQuery = useAppStore((s) => s.setOpsSearchQuery);
+  const utilSearchQuery = useAppStore((s) => s.utilSearchQuery);
+  const setUtilSearchQuery = useAppStore((s) => s.setUtilSearchQuery);
   const [opsSelectionActive, setOpsSelectionActive] = useState<boolean>(false);
   const [utilSelectionActive, setUtilSelectionActive] = useState<boolean>(false);
   const [analyticsDrillActive, setAnalyticsDrillActive] = useState<boolean>(false);
@@ -435,13 +470,8 @@ export default function App() {
   const [utilClearSelSig, setUtilClearSelSig] = useState<number>(0);
   const [analyticsCloseDrillSig, setAnalyticsCloseDrillSig] = useState<number>(0);
   const lastBackPressRef = useRef<number | null>(null);
-  const [mountedTabs, setMountedTabs] = useState<Record<ActiveTab, boolean>>({
-    operations: true,
-    analytics: false,
-    plan: false,
-    pictures: false,
-    utilities: false,
-  });
+  const mountedTabs = useAppStore((s) => s.mountedTabs);
+  const setMountedTabs = useAppStore((s) => s.setMountedTabs);
   const tabScrollRef = useRef<Partial<Record<ActiveTab, number>>>({});
   const [picturesVisitCount, setPicturesVisitCount] = useState<number>(0);
   const handleSelectTab = useCallback(
@@ -461,18 +491,20 @@ export default function App() {
         window.scrollTo({ top: savedY, behavior: 'instant' as ScrollBehavior });
       });
     },
-    [activeTab, mountedTabs.pictures]
+    [activeTab, mountedTabs.pictures, setActiveTab, setMountedTabs, setTabHistory]
   );
-  const [opsFilter, setOpsFilter] = useState<OperationsFilter>('all');
-  const [activeYear, setActiveYear] = useState<number>(() =>
-    initialTxLoad.isDemoSeed ? 2026 : now.getFullYear()
-  );
-  const [activeMonth, setActiveMonth] = useState<number>(() =>
-    initialTxLoad.isDemoSeed ? 10 : now.getMonth()
-  );
-  const [activeRangeStart, setActiveRangeStart] = useState<string | null>(null);
-  const [activeRangeEnd, setActiveRangeEnd] = useState<string | null>(null);
-  const [isAllTime, setIsAllTime] = useState<boolean>(false);
+  const opsFilter = useAppStore((s) => s.opsFilter);
+  const setOpsFilter = useAppStore((s) => s.setOpsFilter);
+  const activeYear = useAppStore((s) => s.activeYear);
+  const setActiveYear = useAppStore((s) => s.setActiveYear);
+  const activeMonth = useAppStore((s) => s.activeMonth);
+  const setActiveMonth = useAppStore((s) => s.setActiveMonth);
+  const activeRangeStart = useAppStore((s) => s.activeRangeStart);
+  const setActiveRangeStart = useAppStore((s) => s.setActiveRangeStart);
+  const activeRangeEnd = useAppStore((s) => s.activeRangeEnd);
+  const setActiveRangeEnd = useAppStore((s) => s.setActiveRangeEnd);
+  const isAllTime = useAppStore((s) => s.isAllTime);
+  const setIsAllTime = useAppStore((s) => s.setIsAllTime);
 
   // Analytics visual state
   const [showChartNumbers, setShowChartNumbers] = useState<boolean>(false);
@@ -685,15 +717,20 @@ export default function App() {
     html.classList.toggle('high-zoom-layout', uiScale >= 115);
   }, [darkMode, uiStyle, uiScale]);
 
-  // Persist data (skip redundant initial-mount serialization when already loaded from localStorage)
-  const skipInitialTxSaveRef = useRef(!initialTxLoad.isDemoSeed);
+  // Persist core collections asynchronously to Dexie IndexedDB (with bounded localStorage mirror)
+  const skipInitialTxSaveRef = useRef(!isDemoSeed);
   useEffect(() => {
     if (skipInitialTxSaveRef.current) {
       skipInitialTxSaveRef.current = false;
       return;
     }
-    safeStorageSet(STORAGE_KEY_TX, JSON.stringify(transactions));
-  }, [transactions]);
+    if (skipHydratedTxSaveRef.current) {
+      skipHydratedTxSaveRef.current = false;
+      return;
+    }
+    if (isDemoSeed) return;
+    scheduleDbPersistTransactions(transactions);
+  }, [transactions, isDemoSeed]);
 
   const planMountedRef = useRef(false);
   useEffect(() => {
@@ -701,7 +738,7 @@ export default function App() {
       planMountedRef.current = true;
       return;
     }
-    safeStorageSet(STORAGE_KEY_PLAN, JSON.stringify({ limits, goals }));
+    scheduleDbPersistKv('plan', { limits, goals });
   }, [limits, goals]);
 
   useEffect(() => {
@@ -2216,8 +2253,7 @@ export default function App() {
 
   const handleDownloadExcelTemplate = async () => {
     try {
-      const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
-      const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
+      const { buffer, fileName } = await buildExcelTemplateOffThread(lang, defaultCurrency, new Date());
       handleDownloadBinary(
         new Uint8Array(buffer),
         fileName,
@@ -2251,8 +2287,7 @@ export default function App() {
       // Google Sheets (Google Таблицы) via native Android FileProvider Intent —
       // zero browser launch, zero localhost/run.app URLs, zero generic Share sheet.
       if (sheetsMod.isNativeGoogleSheetsOpenAvailable()) {
-        const { buildExcelTemplateBuffer } = await import('./utils/excelTemplate');
-        const { buffer, fileName } = buildExcelTemplateBuffer(lang, defaultCurrency, new Date());
+        const { buffer, fileName } = await buildExcelTemplateOffThread(lang, defaultCurrency, new Date());
         const outcome = await sheetsMod.tryOpenNativeGoogleSheets(buffer, fileName);
         if (outcome === 'sheets') {
           showToast(
@@ -2412,8 +2447,7 @@ export default function App() {
       return;
     }
     try {
-      const { buildUtilitiesExportBuffer } = await import('./utils/utilitiesSpreadsheet');
-      const { buffer, fileName } = buildUtilitiesExportBuffer(
+      const { buffer, fileName } = await buildUtilitiesExportOffThread(
         utilities,
         lang,
         defaultCurrency,
@@ -2484,11 +2518,8 @@ export default function App() {
   };
 
   const handleParseUtilitiesFile = async (file: File): Promise<UtilitiesImportResult> => {
-    const [buffer, mod] = await Promise.all([
-      file.arrayBuffer(),
-      import('./utils/utilitiesSpreadsheet'),
-    ]);
-    return mod.parseUtilitiesSpreadsheetBuffer(buffer, file.name, {
+    const buffer = await file.arrayBuffer();
+    return parseUtilitiesSpreadsheetOffThread(buffer, file.name, {
       defaultCurrency,
       rates,
       now: new Date(),
@@ -2558,8 +2589,7 @@ export default function App() {
 
   const handleDownloadUtilitiesExcelTemplate = async () => {
     try {
-      const { buildUtilitiesTemplateBuffer } = await import('./utils/utilitiesSpreadsheet');
-      const { buffer, fileName } = buildUtilitiesTemplateBuffer(
+      const { buffer, fileName } = await buildUtilitiesTemplateOffThread(
         lang,
         defaultCurrency,
         new Date()
@@ -2594,8 +2624,7 @@ export default function App() {
     try {
       const sheetsMod = await loadGoogleSheetsModule();
       if (sheetsMod.isNativeGoogleSheetsOpenAvailable()) {
-        const { buildUtilitiesTemplateBuffer } = await import('./utils/utilitiesSpreadsheet');
-        const { buffer, fileName } = buildUtilitiesTemplateBuffer(
+        const { buffer, fileName } = await buildUtilitiesTemplateOffThread(
           lang,
           defaultCurrency,
           new Date()
@@ -2716,11 +2745,8 @@ export default function App() {
   };
 
   const handleParseSpreadsheetFile = async (file: File): Promise<SmartImportResult> => {
-    const [buffer, parserMod] = await Promise.all([
-      file.arrayBuffer(),
-      import('./utils/smartSpreadsheetParser'),
-    ]);
-    return parserMod.parseSpreadsheetBuffer(buffer, file.name, {
+    const buffer = await file.arrayBuffer();
+    return parseTransactionsSpreadsheetOffThread(buffer, file.name, {
       defaultCurrency,
       rates,
       now: new Date(),
@@ -2766,6 +2792,8 @@ export default function App() {
   const langRef = useRef(lang);
   langRef.current = lang;
   const monoAutoSyncBusyRef = useRef(false);
+  const monoDrainBusyRef = useRef(false);
+  const monoAlertedIdsRef = useRef<Set<string>>(new Set());
 
   const handleMergeBankTransactions = useCallback((incoming: Transaction[]) => {
     const { merged, addedCount, skippedCount } = mergeMonobankTransactions(
@@ -2845,6 +2873,8 @@ export default function App() {
     };
 
     const drainBackgroundPending = async () => {
+      if (disposed || monoDrainBusyRef.current) return;
+      monoDrainBusyRef.current = true;
       try {
         const { items, lastApiCallAt } = await drainNativeMonobankPending();
         if (disposed) return;
@@ -2861,6 +2891,11 @@ export default function App() {
         }
 
         if (!items || items.length === 0) return;
+        const alreadyNotifiedIds = new Set(
+          items
+            .filter((it) => Boolean(it?.notifiedInBg) && typeof it?.id === 'string')
+            .map((it) => `mono_${it.id.trim()}`)
+        );
         const converted = await convertNativePendingItemsToTransactions(
           items,
           ratesRef.current,
@@ -2897,10 +2932,33 @@ export default function App() {
               transactionsRef.current.map((t) => t.id)
             );
           }
-          triggerMonoLiveAlert(addedTxs, langRef.current);
+
+          // Items that already fired an OS system notification while the app was closed
+          // are imported silently so launching the app never pops a second duplicate alert.
+          for (const tx of addedTxs) {
+            if (alreadyNotifiedIds.has(tx.id)) {
+              monoAlertedIdsRef.current.add(tx.id);
+            }
+          }
+          const unnotifiedTxs = dedupeUnnotifiedTransactions(addedTxs, monoAlertedIdsRef.current);
+          const isAppVisible =
+            typeof document === 'undefined' || document.visibilityState !== 'hidden';
+          const channel = resolveMonobankNotificationChannel({
+            source: 'background_drain',
+            isAppVisible,
+            alreadyNotifiedInBg: unnotifiedTxs.length === 0,
+            systemNotificationsEnabled: loadMonobankNotificationsEnabled(),
+          });
+          if (channel === 'in_app' && unnotifiedTxs.length > 0) {
+            triggerMonoLiveAlert(unnotifiedTxs, langRef.current);
+          } else if (channel === 'system' && unnotifiedTxs.length > 0) {
+            notifyNewMonobankTransactions(unnotifiedTxs, langRef.current);
+          }
         }
       } catch {
         // non-fatal
+      } finally {
+        monoDrainBusyRef.current = false;
       }
     };
 
@@ -2974,8 +3032,21 @@ export default function App() {
 
         if (addedCount > 0) {
           const addedTxs = txs.filter((t) => !existingIds.has(t.id));
-          notifyNewMonobankTransactions(addedTxs, langRef.current);
-          triggerMonoLiveAlert(addedTxs, langRef.current);
+          const freshToAlert = dedupeUnnotifiedTransactions(addedTxs, monoAlertedIdsRef.current);
+          if (freshToAlert.length > 0) {
+            const isAppVisible =
+              typeof document === 'undefined' || document.visibilityState !== 'hidden';
+            const channel = resolveMonobankNotificationChannel({
+              source: 'foreground_poll',
+              isAppVisible,
+              systemNotificationsEnabled: loadMonobankNotificationsEnabled(),
+            });
+            if (channel === 'in_app') {
+              triggerMonoLiveAlert(freshToAlert, langRef.current);
+            } else if (channel === 'system') {
+              notifyNewMonobankTransactions(freshToAlert, langRef.current);
+            }
+          }
         }
 
         // Schedule exact next check right after Monobank's 62s cooldown expires
@@ -4086,7 +4157,7 @@ export default function App() {
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[0.68rem] font-extrabold uppercase tracking-wider text-teal-300">
-                NeuroMint · {monoLiveAlert.subText}
+                {monoLiveAlert.subText}
               </span>
               <span
                 className={`text-xs font-black tabular-nums shrink-0 ${

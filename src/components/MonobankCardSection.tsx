@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Shield,
   Unlink,
+  Webhook,
 } from 'lucide-react';
 import { pickLang } from '../data/constants';
 import type { ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
@@ -36,9 +37,11 @@ import {
   formatMonobankError,
   formatMonobankOwnBalance,
   isValidMonobankTokenFormat,
+  isValidMonobankWebhookUrl,
   loadMonobankConfig,
   maskMonobankToken,
   pickDefaultSelectedAccountIds,
+  registerMonobankWebhook,
   sanitizeMonobankToken,
   saveMonobankConfig,
   summarizeMonobankSyncResult,
@@ -227,6 +230,9 @@ export function MonobankCardSection({
   const [notifEnabled, setNotifEnabled] = useState<boolean>(() =>
     loadMonobankNotificationsEnabled()
   );
+  const [webhookExpanded, setWebhookExpanded] = useState(false);
+  const [webhookInput, setWebhookInput] = useState<string>(() => loadMonobankConfig()?.webHookUrl || '');
+  const [webhookBusy, setWebhookBusy] = useState(false);
 
   const connecting = connectPhase !== 'idle';
   const isAnySyncing = syncing || externalSyncing;
@@ -390,9 +396,11 @@ export function MonobankCardSection({
         rememberToken,
         token: rememberToken ? clean : undefined,
         cardLastSynced: {},
+        webHookUrl: info.webHookUrl,
       };
       setSessionToken(clean);
       setConfig(nextConfig);
+      setWebhookInput(info.webHookUrl || '');
       saveMonobankConfig(nextConfig);
       // Enable push/system notifications out of the box when connecting Monobank
       saveMonobankNotificationsEnabled(true);
@@ -577,10 +585,69 @@ export function MonobankCardSection({
     }
   };
 
+  const handleSaveWebhook = async () => {
+    if (!config || webhookBusy) return;
+    setErrorMsg(null);
+    const activeToken = sanitizeMonobankToken(sessionToken || config.token || '');
+    if (!isValidMonobankTokenFormat(activeToken)) {
+      setErrorMsg(
+        pickLang(
+          lang,
+          'Paste your Monobank token first to configure a webhook',
+          'Сначала укажите токен Monobank для настройки Webhook',
+          'Спочатку вкажіть токен Monobank для налаштування Webhook'
+        )
+      );
+      return;
+    }
+    const cleanUrl = webhookInput.trim();
+    if (!isValidMonobankWebhookUrl(cleanUrl)) {
+      setErrorMsg(
+        pickLang(
+          lang,
+          'Webhook URL must start with https://',
+          'URL вебхука должен начинаться с https://',
+          'URL вебхука має починатися з https://'
+        )
+      );
+      return;
+    }
+    setWebhookBusy(true);
+    try {
+      await registerMonobankWebhook(activeToken, cleanUrl);
+      const next: MonobankSavedConfig = {
+        ...config,
+        webHookUrl: cleanUrl || undefined,
+      };
+      setConfig(next);
+      saveMonobankConfig(next);
+      onToast(
+        cleanUrl
+          ? pickLang(
+              lang,
+              'Monobank Webhook registered',
+              'Webhook Monobank подключён',
+              'Webhook Monobank підключено'
+            )
+          : pickLang(
+              lang,
+              'Monobank Webhook cleared',
+              'Webhook Monobank отключён',
+              'Webhook Monobank вимкнено'
+            )
+      );
+    } catch (err) {
+      setErrorMsg(formatMonobankError(err, lang));
+    } finally {
+      setWebhookBusy(false);
+    }
+  };
+
   const handleDisconnect = () => {
     setConfig(null);
     setSessionToken('');
     setTokenInput('');
+    setWebhookInput('');
     setErrorMsg(null);
     setCooldownSecLeft(0);
     saveMonobankConfig(null);
@@ -1234,6 +1301,73 @@ export function MonobankCardSection({
                   </span>
                 )}
               </button>
+            </div>
+
+            {/* Optional Real-Time Webhook Relay (for Cloudflare Worker / FCM sub-second pushes) */}
+            <div className="rounded-[var(--radius-input)] app-surface border px-2.5 py-2 space-y-2">
+              <button
+                type="button"
+                data-testid="monobank-webhook-toggle"
+                aria-expanded={webhookExpanded}
+                onClick={() => setWebhookExpanded((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <div className="min-w-0 flex items-center gap-2">
+                  <Webhook className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold leading-tight">
+                      {pickLang(lang, 'Instant Push Webhook', 'Мгновенный Webhook (push)', 'Миттєвий Webhook (push)')}
+                    </div>
+                    <div className="text-[10px] text-muted leading-tight truncate">
+                      {config.webHookUrl
+                        ? config.webHookUrl
+                        : pickLang(
+                            lang,
+                            'Optional HTTPS endpoint (e.g. Cloudflare Worker)',
+                            'Опциональный HTTPS-адрес (напр., Cloudflare Worker)',
+                            'Опціональна HTTPS-адреса (напр., Cloudflare Worker)'
+                          )}
+                    </div>
+                  </div>
+                </div>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-muted shrink-0 transition-transform ${
+                    webhookExpanded ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {webhookExpanded && (
+                <div data-testid="monobank-webhook-panel" className="space-y-2 pt-1.5 border-t border-slate-400/20">
+                  <input
+                    type="url"
+                    data-testid="monobank-webhook-input"
+                    value={webhookInput}
+                    onFocus={handleInputFocus}
+                    onChange={(e) => {
+                      setWebhookInput(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
+                    placeholder="https://your-worker.workers.dev/monobank"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="app-input w-full px-2.5 py-1.5 text-xs font-bold"
+                  />
+                  <button
+                    type="button"
+                    data-testid="monobank-webhook-save-btn"
+                    disabled={webhookBusy}
+                    onClick={() => void handleSaveWebhook()}
+                    className="w-full py-1.5 px-3 rounded-[var(--radius-input)] text-[11px] font-black text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-65 cursor-pointer transition-colors"
+                  >
+                    {webhookBusy
+                      ? pickLang(lang, 'Saving...', 'Сохраняем...', 'Зберігаємо...')
+                      : webhookInput.trim()
+                        ? pickLang(lang, 'Register Webhook', 'Применить Webhook', 'Застосувати Webhook')
+                        : pickLang(lang, 'Clear Webhook', 'Отключить Webhook', 'Вимкнути Webhook')}
+                  </button>
+                </div>
+              )}
             </div>
 
             <button

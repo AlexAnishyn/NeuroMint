@@ -190,6 +190,7 @@ jobs:
               import android.os.Environment
               import android.os.Handler
               import android.os.Looper
+              import android.os.PowerManager
               import android.provider.DocumentsContract
               import android.provider.MediaStore
               import android.provider.Settings
@@ -218,6 +219,7 @@ jobs:
                       private const val AUTOBACKUP_CHANNEL = "com.neuromint/autobackup"
                       private const val MONOBANK_BG_CHANNEL = "com.neuromint/monobank_bg"
                       private const val SPEECH_CHANNEL = "com.neuromint/speech"
+                      private const val NOTIF_PERM_REQ_CODE = 9101
                       private const val SPEECH_REQ_CODE = 9202
                       private const val SPEECH_PERM_REQ_CODE = 9203
                       private const val XLSX_MIME =
@@ -227,6 +229,7 @@ jobs:
                       const val MONO_PREFS = "neuromint_mono_bg"
                       const val MONO_NOTIF_CHANNEL = "neuromint_new_tx_v2"
                       const val MONO_JOB_ID = 7742
+                      const val MONO_ONESHOT_JOB_ID = 7745
                   }
 
                   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -360,18 +363,27 @@ jobs:
                                               .apply()
 
                                           MonobankBgPoller.ensureNotificationChannel(this)
-                                          val scheduler = getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
                                           if (active) {
-                                              val comp = ComponentName(this, MonobankBgJobService::class.java)
-                                              val builder = JobInfo.Builder(MONO_JOB_ID, comp)
-                                                  .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                                                  .setPeriodic(15L * 60L * 1000L)
-                                                  .setPersisted(true)
-                                              scheduler.schedule(builder.build())
-                                              MonobankBgPoller.scheduleNextAlarm(this, 120_000L)
+                                              MonobankBgPoller.schedulePeriodicBackupJob(this)
+                                              MonobankBgPoller.scheduleWorkManager(this)
+                                              if (!MonobankBgPoller.isAppInForeground(this)) {
+                                                  MonobankBgPoller.scheduleNextAlarm(this, 75_000L)
+                                                  MonobankBgPoller.scheduleNextOneShotJob(this, 85_000L)
+                                              }
                                           } else {
-                                              scheduler.cancel(MONO_JOB_ID)
-                                              MonobankBgPoller.cancelAlarm(this)
+                                              MonobankBgPoller.cancelAllBackgroundWork(this)
+                                          }
+                                          result.success(true)
+                                      } catch (_: Exception) {
+                                          result.success(false)
+                                      }
+                                  }
+                                  "setAppForeground" -> {
+                                      try {
+                                          val inFg = call.argument<Boolean>("inForeground") ?: false
+                                          MonobankBgPoller.setAppInForeground(this, inFg)
+                                          if (!inFg) {
+                                              MonobankBgPoller.ensureBackgroundPollingArmed(this)
                                           }
                                           result.success(true)
                                       } catch (_: Exception) {
@@ -387,17 +399,19 @@ jobs:
                                   }
                                   "notify" -> {
                                       try {
-                                          val title = call.argument<String>("title") ?: "NeuroMint"
+                                          val title = call.argument<String>("title") ?: "Monobank"
                                           val body = call.argument<String>("body") ?: ""
                                           val subText = call.argument<String>("subText") ?: "Monobank"
                                           val isIncome = call.argument<Boolean>("isIncome") ?: false
+                                          val dedupeKey = call.argument<String>("dedupeKey") ?: ""
                                           if (body.isNotBlank() || title.isNotBlank()) {
                                               MonobankBgPoller.postBrandedNotification(
                                                   this,
                                                   title = title,
                                                   body = body,
                                                   subText = subText,
-                                                  isIncome = isIncome
+                                                  isIncome = isIncome,
+                                                  dedupeKey = dedupeKey
                                               )
                                           }
                                           result.success(true)
@@ -414,9 +428,13 @@ jobs:
                                               ActivityCompat.requestPermissions(
                                                   this,
                                                   arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                                                  9101
+                                                  NOTIF_PERM_REQ_CODE
                                               )
+                                          } else {
+                                              maybeRequestBatteryOptimizationExemption()
                                           }
+                                      } else {
+                                          maybeRequestBatteryOptimizationExemption()
                                       }
                                       result.success(true)
                                   }
@@ -582,6 +600,39 @@ jobs:
                       }
                   }
 
+                  override fun onResume() {
+                      super.onResume()
+                      MonobankBgPoller.setAppInForeground(this, true)
+                  }
+
+                  override fun onPause() {
+                      MonobankBgPoller.setAppInForeground(this, false)
+                      super.onPause()
+                  }
+
+                  override fun onStop() {
+                      MonobankBgPoller.setAppInForeground(this, false)
+                      MonobankBgPoller.ensureBackgroundPollingArmed(this)
+                      super.onStop()
+                  }
+
+                  private fun maybeRequestBatteryOptimizationExemption() {
+                      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+                      try {
+                          val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+                          if (pm.isIgnoringBatteryOptimizations(packageName)) return
+                          val prefs = getSharedPreferences(MONO_PREFS, Context.MODE_PRIVATE)
+                          if (prefs.getBoolean("batteryOptPrompted", false)) return
+                          prefs.edit().putBoolean("batteryOptPrompted", true).apply()
+                          val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                              data = Uri.parse("package:$packageName")
+                          }
+                          startActivity(intent)
+                      } catch (_: Exception) {
+                          // Ignore on OEMs that block battery optimization dialogs
+                      }
+                  }
+
                   override fun onRequestPermissionsResult(
                       requestCode: Int,
                       permissions: Array<out String>,
@@ -594,10 +645,16 @@ jobs:
                           } else {
                               finishPendingSpeech(mapOf("ok" to false, "error" to "permission-denied"))
                           }
+                      } else if (requestCode == NOTIF_PERM_REQ_CODE) {
+                          if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                              maybeRequestBatteryOptimizationExemption()
+                          }
                       }
                   }
 
                   override fun onDestroy() {
+                      MonobankBgPoller.setAppInForeground(this, false)
+                      MonobankBgPoller.ensureBackgroundPollingArmed(this)
                       destroySpeechRecognizer()
                       super.onDestroy()
                   }
@@ -1112,30 +1169,51 @@ jobs:
               import android.app.NotificationChannel
               import android.app.NotificationManager
               import android.app.PendingIntent
+              import android.app.job.JobInfo
+              import android.app.job.JobScheduler
+              import android.content.ComponentName
               import android.content.Context
               import android.content.Intent
               import android.content.pm.PackageManager
               import android.graphics.BitmapFactory
-              import android.graphics.Color
               import android.os.Build
+              import android.os.PowerManager
               import android.os.SystemClock
               import androidx.core.content.ContextCompat
+              import androidx.work.Constraints
+              import androidx.work.ExistingPeriodicWorkPolicy
+              import androidx.work.ExistingWorkPolicy
+              import androidx.work.NetworkType
+              import androidx.work.OneTimeWorkRequestBuilder
+              import androidx.work.PeriodicWorkRequestBuilder
+              import androidx.work.WorkManager
               import org.json.JSONArray
               import org.json.JSONObject
               import java.io.BufferedReader
               import java.io.InputStreamReader
               import java.net.HttpURLConnection
               import java.net.URL
+              import java.util.concurrent.TimeUnit
               import kotlin.math.abs
 
               object MonobankBgPoller {
                   const val ACTION_POLL = "com.neuromint.ACTION_MONO_BG_POLL"
+                  private const val WORK_PERIODIC_NAME = "neuromint_mono_periodic_work"
+                  private const val WORK_ONESHOT_NAME = "neuromint_mono_oneshot_work"
                   private const val ALARM_REQ_CODE = 7743
                   private const val MIN_API_GAP_MS = 62_000L
                   private const val OVERLAP_SEC = 6L * 3600L
                   private const val COLOR_TEAL = 0xFF0D9488.toInt()
                   private const val COLOR_MINT_INCOME = 0xFF10B981.toInt()
                   private val lock = Any()
+                  @Volatile
+                  private var processInForeground: Boolean = false
+
+                  fun setAppInForeground(context: Context, inForeground: Boolean) {
+                      processInForeground = inForeground
+                  }
+
+                  fun isAppInForeground(context: Context): Boolean = processInForeground
 
                   fun ensureNotificationChannel(context: Context) {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1143,10 +1221,10 @@ jobs:
                           if (nm.getNotificationChannel(MainActivity.MONO_NOTIF_CHANNEL) == null) {
                               val ch = NotificationChannel(
                                   MainActivity.MONO_NOTIF_CHANNEL,
-                                  "NeuroMint · Операции",
+                                  "Операции Monobank",
                                   NotificationManager.IMPORTANCE_HIGH
                               ).apply {
-                                  description = "Мгновенные уведомления о новых операциях по карте в стиле NeuroMint"
+                                  description = "Уведомления о новых операциях по карте"
                                   enableLights(true)
                                   lightColor = COLOR_TEAL
                                   enableVibration(true)
@@ -1159,7 +1237,115 @@ jobs:
                       }
                   }
 
-                  fun scheduleNextAlarm(context: Context, delayMs: Long = 120_000L) {
+                  fun schedulePeriodicBackupJob(context: Context) {
+                      try {
+                          val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
+                          if (!prefs.getBoolean("enabled", false)) return
+                          val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+                          // Never cancel/reset an already-running periodic schedule on every configure() call
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                              scheduler.getPendingJob(MainActivity.MONO_JOB_ID) != null
+                          ) {
+                              return
+                          }
+                          val comp = ComponentName(context, MonobankBgJobService::class.java)
+                          val builder = JobInfo.Builder(MainActivity.MONO_JOB_ID, comp)
+                              .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                              .setPeriodic(15L * 60L * 1000L)
+                              .setPersisted(true)
+                          scheduler.schedule(builder.build())
+                      } catch (_: Exception) {
+                          // ignore
+                      }
+                  }
+
+                  fun scheduleNextOneShotJob(context: Context, delayMs: Long = 75_000L) {
+                      try {
+                          val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
+                          if (!prefs.getBoolean("enabled", false)) return
+                          val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+                          val comp = ComponentName(context, MonobankBgJobService::class.java)
+                          val safeDelay = maxOf(65_000L, delayMs)
+                          val builder = JobInfo.Builder(MainActivity.MONO_ONESHOT_JOB_ID, comp)
+                              .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                              .setMinimumLatency(safeDelay)
+                              .setOverrideDeadline(safeDelay + 120_000L)
+                              .setPersisted(true)
+                          scheduler.schedule(builder.build())
+                      } catch (_: Exception) {
+                          // ignore
+                      }
+                  }
+
+                  fun scheduleWorkManager(context: Context, oneShotDelayMs: Long = 80_000L) {
+                      try {
+                          val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
+                          if (!prefs.getBoolean("enabled", false)) return
+                          val constraints = Constraints.Builder()
+                              .setRequiredNetworkType(NetworkType.CONNECTED)
+                              .build()
+                          val wm = WorkManager.getInstance(context)
+                          val periodic = PeriodicWorkRequestBuilder<MonobankBgWorker>(15L, TimeUnit.MINUTES)
+                              .setConstraints(constraints)
+                              .build()
+                          wm.enqueueUniquePeriodicWork(
+                              WORK_PERIODIC_NAME,
+                              ExistingPeriodicWorkPolicy.KEEP,
+                              periodic
+                          )
+                          if (!isAppInForeground(context)) {
+                              val safeDelay = maxOf(65_000L, oneShotDelayMs)
+                              val oneShot = OneTimeWorkRequestBuilder<MonobankBgWorker>()
+                                  .setConstraints(constraints)
+                                  .setInitialDelay(safeDelay, TimeUnit.MILLISECONDS)
+                                  .build()
+                              wm.enqueueUniqueWork(
+                                  WORK_ONESHOT_NAME,
+                                  ExistingWorkPolicy.REPLACE,
+                                  oneShot
+                              )
+                          }
+                      } catch (_: Exception) {
+                          // Safe fallback: JobScheduler + AlarmManager remain active
+                      }
+                  }
+
+                  fun cancelWorkManager(context: Context) {
+                      try {
+                          val wm = WorkManager.getInstance(context)
+                          wm.cancelUniqueWork(WORK_PERIODIC_NAME)
+                          wm.cancelUniqueWork(WORK_ONESHOT_NAME)
+                      } catch (_: Exception) {
+                          // ignore
+                      }
+                  }
+
+                  fun ensureBackgroundPollingArmed(context: Context) {
+                      try {
+                          val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
+                          if (!prefs.getBoolean("enabled", false)) return
+                          schedulePeriodicBackupJob(context)
+                          scheduleWorkManager(context, 80_000L)
+                          scheduleNextAlarm(context, 75_000L)
+                          scheduleNextOneShotJob(context, 85_000L)
+                      } catch (_: Exception) {
+                          // ignore
+                      }
+                  }
+
+                  fun cancelAllBackgroundWork(context: Context) {
+                      try {
+                          val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+                          scheduler.cancel(MainActivity.MONO_JOB_ID)
+                          scheduler.cancel(MainActivity.MONO_ONESHOT_JOB_ID)
+                      } catch (_: Exception) {
+                          // ignore
+                      }
+                      cancelWorkManager(context)
+                      cancelAlarm(context)
+                  }
+
+                  fun scheduleNextAlarm(context: Context, delayMs: Long = 90_000L) {
                       try {
                           val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
                           if (!prefs.getBoolean("enabled", false)) return
@@ -1174,10 +1360,16 @@ jobs:
                           }
                           val pi = PendingIntent.getBroadcast(context, ALARM_REQ_CODE, intent, flags)
                           val triggerAt = SystemClock.elapsedRealtime() + maxOf(65_000L, delayMs)
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                              am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                              if (am.canScheduleExactAlarms()) {
+                                  am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                              } else {
+                                  am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                              }
+                          } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
                           } else {
-                              am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                              am.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
                           }
                       } catch (_: Exception) {
                           // Safe fallback: JobScheduler backup still runs
@@ -1222,6 +1414,10 @@ jobs:
 
                   fun pollOnce(context: Context) {
                       synchronized(lock) {
+                          // When the app is active in the foreground, JS handles live polling & in-app banner;
+                          // skip native background polling so we never double-notify or hit 429 collisions.
+                          if (isAppInForeground(context)) return
+
                           val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
                           val enabled = prefs.getBoolean("enabled", false)
                           val notificationsEnabled = prefs.getBoolean("notificationsEnabled", true)
@@ -1265,8 +1461,8 @@ jobs:
                           val url = URL("https://api.monobank.ua/personal/statement/$accountId/$fromSec")
                           val conn = (url.openConnection() as HttpURLConnection).apply {
                               requestMethod = "GET"
-                              connectTimeout = 12000
-                              readTimeout = 12000
+                              connectTimeout = 7000
+                              readTimeout = 7000
                               setRequestProperty("X-Token", token)
                           }
                           try {
@@ -1287,6 +1483,7 @@ jobs:
                               }
 
                               var newCount = 0
+                              var latestId = ""
                               var latestDesc = ""
                               var latestSign = "−"
                               var latestAmt = ""
@@ -1306,10 +1503,12 @@ jobs:
                                       val queued = JSONObject(obj.toString())
                                       queued.put("accountCurrencyCode", accCurrencyCode)
                                       queued.put("accountId", accountId)
+                                      queued.put("notifiedInBg", notificationsEnabled)
                                       pendingArr.put(queued)
                                   }
 
                                   if (newCount == 1) {
+                                      latestId = id
                                       latestDesc = obj.optString("description", "Monobank").trim()
                                       val rawAmt = obj.optLong("amount", 0L)
                                       latestIsIncome = rawAmt >= 0L
@@ -1336,7 +1535,8 @@ jobs:
                                   .putLong("lastCheck_$accountId", nowSec)
                                   .apply()
 
-                              if (newCount > 0 && notificationsEnabled) {
+                              // Re-check foreground right before posting in case user opened the app mid-request
+                              if (newCount > 0 && notificationsEnabled && !isAppInForeground(context)) {
                                   val title = if (newCount == 1) {
                                       "$latestSign$latestAmt $latestCurrSym · $latestDesc"
                                   } else {
@@ -1346,12 +1546,21 @@ jobs:
                                           else -> "Новые операции: +$newCount"
                                       }
                                   }
-                                  val cardPart = if (accLabel.isNotEmpty()) "$accLabel · " else ""
                                   val bodyText = if (newCount == 1) {
-                                      when (lang) {
-                                          "en" -> "${cardPart}Recorded automatically in NeuroMint"
-                                          "uk" -> "${cardPart}Автоматично додано до NeuroMint"
-                                          else -> "${cardPart}Автоматически добавлено в NeuroMint"
+                                      if (accLabel.isNotEmpty()) {
+                                          accLabel
+                                      } else if (latestIsIncome) {
+                                          when (lang) {
+                                              "en" -> "Income"
+                                              "uk" -> "Дохід"
+                                              else -> "Доход"
+                                          }
+                                      } else {
+                                          when (lang) {
+                                              "en" -> "Expense"
+                                              "uk" -> "Витрата"
+                                              else -> "Расход"
+                                          }
                                       }
                                   } else {
                                       "$latestSign$latestAmt $latestCurrSym $latestDesc (+${newCount - 1})"
@@ -1361,7 +1570,8 @@ jobs:
                                       title = title,
                                       body = bodyText,
                                       subText = "Monobank",
-                                      isIncome = latestIsIncome
+                                      isIncome = latestIsIncome,
+                                      dedupeKey = if (latestId.isNotEmpty()) "mono_$latestId" else ""
                                   )
                               }
                           } finally {
@@ -1385,7 +1595,8 @@ jobs:
                       title: String,
                       body: String,
                       subText: String = "Monobank",
-                      isIncome: Boolean = false
+                      isIncome: Boolean = false,
+                      dedupeKey: String = ""
                   ) {
                       ensureNotificationChannel(context)
                       if (Build.VERSION.SDK_INT >= 33 &&
@@ -1427,7 +1638,7 @@ jobs:
                           .setSmallIcon(smallIcon)
                           .setContentTitle(title)
                           .setContentText(body)
-                          .setSubText("NeuroMint · $subText")
+                          .setSubText(subText)
                           .setColor(accentColor)
                           .setCategory(Notification.CATEGORY_MESSAGE)
                           .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -1438,7 +1649,7 @@ jobs:
                               Notification.BigTextStyle()
                                   .setBigContentTitle(title)
                                   .bigText(body)
-                                  .setSummaryText("NeuroMint · $subText")
+                                  .setSummaryText(subText)
                           )
 
                       if (largeIcon != null) {
@@ -1447,7 +1658,12 @@ jobs:
                       if (pi != null) {
                           builder.setContentIntent(pi)
                       }
-                      nm.notify(((System.currentTimeMillis() % 90000L) + 1000L).toInt(), builder.build())
+                      val notifId = if (dedupeKey.isNotBlank()) {
+                          ((dedupeKey.hashCode() and 0x7FFFFFFF) % 80000) + 2000
+                      } else {
+                          ((System.currentTimeMillis() % 80000L) + 2000L).toInt()
+                      }
+                      nm.notify(notifId, builder.build())
                   }
               }
           ''').lstrip()
@@ -1458,22 +1674,51 @@ jobs:
               import android.content.BroadcastReceiver
               import android.content.Context
               import android.content.Intent
+              import android.os.PowerManager
 
               class MonobankAlarmReceiver : BroadcastReceiver() {
                   override fun onReceive(context: Context, intent: Intent?) {
+                      val action = intent?.action ?: ""
+                      val isBootOrUpdate =
+                          action == Intent.ACTION_BOOT_COMPLETED ||
+                          action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
+                          action == Intent.ACTION_MY_PACKAGE_REPLACED
+                      if (!isBootOrUpdate && action != MonobankBgPoller.ACTION_POLL) {
+                          return
+                      }
                       val pending = goAsync()
                       Thread {
+                          var wakeLock: PowerManager.WakeLock? = null
                           try {
-                              val action = intent?.action ?: ""
-                              if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-                                  MonobankBgPoller.scheduleNextAlarm(context, 75_000L)
+                              val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                              if (pm != null) {
+                                  wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NeuroMint:MonoBgPoll")
+                                  wakeLock.setReferenceCounted(false)
+                                  wakeLock.acquire(15_000L)
+                              }
+                              if (isBootOrUpdate) {
+                                  MonobankBgPoller.setAppInForeground(context, false)
+                                  MonobankBgPoller.ensureBackgroundPollingArmed(context)
                               } else {
-                                  MonobankBgPoller.pollOnce(context)
-                                  MonobankBgPoller.scheduleNextAlarm(context, 120_000L)
+                                  if (!MonobankBgPoller.isAppInForeground(context)) {
+                                      MonobankBgPoller.pollOnce(context)
+                                      MonobankBgPoller.scheduleNextAlarm(context, 90_000L)
+                                      MonobankBgPoller.scheduleNextOneShotJob(context, 95_000L)
+                                  }
                               }
                           } catch (_: Exception) {
-                              MonobankBgPoller.scheduleNextAlarm(context, 180_000L)
+                              if (!MonobankBgPoller.isAppInForeground(context)) {
+                                  MonobankBgPoller.scheduleNextAlarm(context, 120_000L)
+                                  MonobankBgPoller.scheduleNextOneShotJob(context, 125_000L)
+                              }
                           } finally {
+                              try {
+                                  if (wakeLock?.isHeld == true) {
+                                      wakeLock.release()
+                                  }
+                              } catch (_: Exception) {
+                                  // ignore
+                              }
                               pending.finish()
                           }
                       }.start()
@@ -1491,10 +1736,15 @@ jobs:
                   override fun onStartJob(params: JobParameters?): Boolean {
                       Thread {
                           try {
-                              MonobankBgPoller.pollOnce(this)
-                              MonobankBgPoller.scheduleNextAlarm(this, 120_000L)
+                              if (!MonobankBgPoller.isAppInForeground(this)) {
+                                  MonobankBgPoller.pollOnce(this)
+                                  MonobankBgPoller.scheduleNextAlarm(this, 90_000L)
+                                  MonobankBgPoller.scheduleNextOneShotJob(this, 95_000L)
+                              }
                           } catch (_: Exception) {
-                              // Ignore transient network errors
+                              if (!MonobankBgPoller.isAppInForeground(this)) {
+                                  MonobankBgPoller.scheduleNextOneShotJob(this, 120_000L)
+                              }
                           } finally {
                               jobFinished(params, false)
                           }
@@ -1503,6 +1753,32 @@ jobs:
                   }
 
                   override fun onStopJob(params: JobParameters?): Boolean = false
+              }
+          ''').lstrip()
+
+          bg_worker_template = textwrap.dedent(r'''
+              __PKG__
+
+              import android.content.Context
+              import androidx.work.Worker
+              import androidx.work.WorkerParameters
+
+              class MonobankBgWorker(
+                  appContext: Context,
+                  workerParams: WorkerParameters
+              ) : Worker(appContext, workerParams) {
+                  override fun doWork(): Result {
+                      return try {
+                          if (!MonobankBgPoller.isAppInForeground(applicationContext)) {
+                              MonobankBgPoller.pollOnce(applicationContext)
+                              MonobankBgPoller.scheduleNextAlarm(applicationContext, 90_000L)
+                              MonobankBgPoller.scheduleWorkManager(applicationContext, 95_000L)
+                          }
+                          Result.success()
+                      } catch (_: Exception) {
+                          Result.retry()
+                      }
+                  }
               }
           ''').lstrip()
 
@@ -1522,7 +1798,9 @@ jobs:
                           f.write(bg_receiver_template.replace("__PKG__", pkg_line, 1))
                       with open(os.path.join(root, "MonobankBgJobService.kt"), "w", encoding="utf-8") as f:
                           f.write(bg_service_template.replace("__PKG__", pkg_line, 1))
-                      print("Patched MainActivity.kt + MonobankBgPoller.kt + MonobankAlarmReceiver.kt + MonobankBgJobService.kt:", p)
+                      with open(os.path.join(root, "MonobankBgWorker.kt"), "w", encoding="utf-8") as f:
+                          f.write(bg_worker_template.replace("__PKG__", pkg_line, 1))
+                      print("Patched MainActivity.kt + MonobankBgPoller.kt + MonobankAlarmReceiver.kt + MonobankBgJobService.kt + MonobankBgWorker.kt:", p)
                   elif fn == "MainActivity.java":
                       p = os.path.join(root, fn)
                       with open(p, "r", encoding="utf-8") as f:
@@ -1611,10 +1889,19 @@ jobs:
                       if "isMinifyEnabled" not in g:
                           g = re.sub(
                               r"(release\s*\{)",
-                              r"\1\n            isMinifyEnabled = true\n            isShrinkResources = true",
+                              r'\1\n            isMinifyEnabled = true\n            isShrinkResources = true\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
                               g,
                               count=1,
                           )
+                      if "work-runtime-ktx" not in g:
+                          if "dependencies {" in g:
+                              g = g.replace(
+                                  "dependencies {",
+                                  'dependencies {\n    implementation("androidx.work:work-runtime-ktx:2.9.1")',
+                                  1,
+                              )
+                          else:
+                              g += '\ndependencies {\n    implementation("androidx.work:work-runtime-ktx:2.9.1")\n}\n'
                   else:
                       g = re.sub(r"compileSdk\s+[^\n]+", groovy_patch, g, count=1)
                       if has_keystore:
@@ -1626,13 +1913,29 @@ jobs:
                       if "minifyEnabled" not in g:
                           g = re.sub(
                               r"(release\s*\{)",
-                              r"\1\n            minifyEnabled true\n            shrinkResources true",
+                              r"\1\n            minifyEnabled true\n            shrinkResources true\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
                               g,
                               count=1,
                           )
+                      if "work-runtime-ktx" not in g:
+                          if "dependencies {" in g:
+                              g = g.replace(
+                                  "dependencies {",
+                                  "dependencies {\n    implementation 'androidx.work:work-runtime-ktx:2.9.1'",
+                                  1,
+                              )
+                          else:
+                              g += "\ndependencies {\n    implementation 'androidx.work:work-runtime-ktx:2.9.1'\n}\n"
                   with open(gradle_path, "w", encoding="utf-8") as f:
                       f.write(g)
-                  print("Patched compileSdk = 37 + persistent signing + fast-install packaging in", gradle_path)
+                  print("Patched compileSdk = 37 + WorkManager + persistent signing + fast-install packaging in", gradle_path)
+          # Ensure R8 preserves AndroidX WorkManager Worker constructor
+          proguard_path = "android/app/proguard-rules.pro"
+          keep_rule = "\n-keep class * extends androidx.work.Worker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n"
+          existing_pro = open(proguard_path, "r", encoding="utf-8").read() if os.path.exists(proguard_path) else ""
+          if "androidx.work.Worker" not in existing_pro:
+              with open(proguard_path, "w", encoding="utf-8") as f:
+                  f.write(existing_pro + keep_rule)
           PY
 
           # Register every nested directory under assets/web in pubspec.yaml
@@ -1668,6 +1971,7 @@ jobs:
 
           perms = [
               '<uses-permission android:name="android.permission.INTERNET"/>',
+              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
               '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
               '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>',
               '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>',
@@ -1675,6 +1979,8 @@ jobs:
               '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
               '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
               '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
+              '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
+              '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
               '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>',
               '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
               '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>',
@@ -1734,9 +2040,10 @@ jobs:
               '            android:exported="true" />\n'
               '        <receiver\n'
               '            android:name=".MonobankAlarmReceiver"\n'
-              '            android:exported="false">\n'
+              '            android:exported="true">\n'
               '            <intent-filter>\n'
               '                <action android:name="android.intent.action.BOOT_COMPLETED" />\n'
+              '                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />\n'
               '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n'
               '            </intent-filter>\n'
               '        </receiver>\n'

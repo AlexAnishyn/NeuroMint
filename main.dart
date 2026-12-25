@@ -177,12 +177,21 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _monobankBgChannel
+          .invokeMethod<bool>('setAppForeground', <String, dynamic>{'inForeground': true})
+          .catchError((_) => false);
       final controller = _controller;
       if (controller != null) {
         controller.runJavaScript(
           'window.__nmOnAppResume && window.__nmOnAppResume();',
         ).catchError((_) {});
       }
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      _monobankBgChannel
+          .invokeMethod<bool>('setAppForeground', <String, dynamic>{'inForeground': false})
+          .catchError((_) => false);
     }
   }
 
@@ -517,6 +526,7 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
             'category': (decoded['category'] as String?) ?? '',
             'isIncome': decoded['isIncome'] == true,
             'count': (decoded['count'] as num?)?.toInt() ?? 1,
+            'dedupeKey': (decoded['dedupeKey'] as String?) ?? '',
           },
         );
       } else if (action == 'requestPermission') {

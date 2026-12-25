@@ -9,16 +9,20 @@ import {
   computeMonobankPeriodFromSec,
   convertMonobankStatementToTransactions,
   convertNativePendingItemsToTransactions,
+  dedupeUnnotifiedTransactions,
   fetchMonobankStatement,
   filterAndSortMonobankAccounts,
   formatMonobankAccountLabel,
   formatMonobankOwnBalance,
   isValidMonobankTokenFormat,
+  isValidMonobankWebhookUrl,
   mapMonobankItemToCategory,
   maskMonobankToken,
   mergeMonobankTransactions,
   pickDefaultSelectedAccountIds,
   pickNextAccountForAutoSync,
+  registerMonobankWebhook,
+  resolveMonobankNotificationChannel,
   stripLegacyDemoMonobankTransactions,
   summarizeMonobankSyncResult,
   type MonobankAccount,
@@ -529,7 +533,7 @@ test('convertNativePendingItemsToTransactions converts queued Android background
   assert.equal(usdTx.currency, 'USD');
 });
 
-test('buildMonobankNotificationPayload formats NeuroMint-branded single and batched notifications cleanly', () => {
+test('buildMonobankNotificationPayload formats concise single and batched notifications without redundant NeuroMint boilerplate', () => {
   const single = buildMonobankNotificationPayload(
     [
       {
@@ -549,7 +553,27 @@ test('buildMonobankNotificationPayload formats NeuroMint-branded single and batc
   assert.equal(single.isIncome, false);
   assert.equal(single.subText, 'Monobank');
   assert.ok(single.title.includes('145 ₴') && single.title.includes('Aroma Kava'));
-  assert.ok(single.body.includes('☕ Кафе') && single.body.includes('NeuroMint'));
+  assert.equal(single.body, '☕ Кафе');
+  assert.equal(/neuromint|добавлено в|автоматически/i.test(single.body), false);
+
+  const singleNoCat = buildMonobankNotificationPayload(
+    [
+      {
+        id: 'mono_no_cat',
+        title: 'АТБ',
+        amount: 210,
+        currency: 'UAH',
+        amountUAH: 210,
+        type: 'expense',
+        category: '',
+        date: '2026-12-14',
+      },
+    ],
+    'ru'
+  );
+  assert.ok(singleNoCat);
+  assert.equal(singleNoCat.body, 'Расход');
+  assert.equal(/neuromint|добавлено в|автоматически/i.test(singleNoCat.body), false);
 
   const batch = buildMonobankNotificationPayload(
     [
@@ -580,6 +604,67 @@ test('buildMonobankNotificationPayload formats NeuroMint-branded single and batc
   assert.equal(batch.isIncome, true);
   assert.equal(batch.count, 2);
   assert.ok(batch.title.includes('+2'));
+});
+
+test('resolveMonobankNotificationChannel ensures exactly 1 in-app alert when open, 1 system notification when closed, and 0 duplicates on drain', () => {
+  // Launching / active in foreground -> ONLY in-app banner (never duplicate system notification)
+  assert.equal(
+    resolveMonobankNotificationChannel({
+      source: 'foreground_poll',
+      isAppVisible: true,
+      systemNotificationsEnabled: true,
+    }),
+    'in_app'
+  );
+
+  // Hidden / closed -> ONLY OS system notification when enabled
+  assert.equal(
+    resolveMonobankNotificationChannel({
+      source: 'foreground_poll',
+      isAppVisible: false,
+      systemNotificationsEnabled: true,
+    }),
+    'system'
+  );
+
+  // Background drain of items that ALREADY triggered a system notification while closed -> silent import
+  assert.equal(
+    resolveMonobankNotificationChannel({
+      source: 'background_drain',
+      isAppVisible: true,
+      alreadyNotifiedInBg: true,
+      systemNotificationsEnabled: true,
+    }),
+    'none'
+  );
+
+  // Background drain of items NOT notified while closed -> single in-app banner on launch
+  assert.equal(
+    resolveMonobankNotificationChannel({
+      source: 'background_drain',
+      isAppVisible: true,
+      alreadyNotifiedInBg: false,
+      systemNotificationsEnabled: true,
+    }),
+    'in_app'
+  );
+
+  // Session deduplicator prevents double-alerting the same tx across rapid focus/resume events
+  const seen = new Set<string>();
+  const sample = [
+    {
+      id: 'mono_tx_99',
+      title: 'Silpo',
+      amount: 350,
+      currency: 'UAH' as const,
+      amountUAH: 350,
+      type: 'expense' as const,
+      category: '🛒 Продукты',
+      date: '2026-12-24',
+    },
+  ];
+  assert.equal(dedupeUnnotifiedTransactions(sample, seen).length, 1);
+  assert.equal(dedupeUnnotifiedTransactions(sample, seen).length, 0);
 });
 
 test('syncNativeMonobankBackground preserves true liveSinceSec, decouples background polling from notifications flag, and sends accountCurrencies + knownIds', () => {
@@ -634,6 +719,48 @@ test('syncNativeMonobankBackground preserves true liveSinceSec, decouples backgr
     (globalThis as unknown as { localStorage?: unknown }).localStorage = origLocalStorage;
   }
 });
+
+test('isValidMonobankWebhookUrl validates https URLs and registerMonobankWebhook posts to /personal/webhook', async () => {
+  assert.equal(isValidMonobankWebhookUrl(''), true, 'Empty string clears webhook');
+  assert.equal(isValidMonobankWebhookUrl('https://mono-relay.example.workers.dev/webhook'), true);
+  assert.equal(isValidMonobankWebhookUrl('http://insecure.example.com/hook'), false);
+  assert.equal(isValidMonobankWebhookUrl('not-a-url'), false);
+
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = '';
+  let capturedMethod = '';
+  let capturedBody = '';
+  let capturedToken = '';
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    capturedUrl = String(input);
+    capturedMethod = init?.method || '';
+    capturedBody = String(init?.body || '');
+    capturedToken = String((init?.headers as Record<string, string>)?.['X-Token'] || '');
+    return new Response(JSON.stringify({ status: 'ok' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const token = 'uX9kL2mN8pQ4rS7tV1wY5zA3bC6dE9fG2hJ4kM8n';
+    const result = await registerMonobankWebhook(
+      token,
+      'https://mono-relay.example.workers.dev/webhook'
+    );
+    assert.equal(result.webHookUrl, 'https://mono-relay.example.workers.dev/webhook');
+    assert.equal(capturedUrl, 'https://api.monobank.ua/personal/webhook');
+    assert.equal(capturedMethod, 'POST');
+    assert.equal(capturedToken, token);
+    assert.deepEqual(JSON.parse(capturedBody), {
+      webHookUrl: 'https://mono-relay.example.workers.dev/webhook',
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 
 
 

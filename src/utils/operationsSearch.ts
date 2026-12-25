@@ -9,6 +9,7 @@ import {
   type CrossScriptIndex,
   type QueryTokenVariants,
 } from './crossScriptSearch';
+import { queryMiniSearchCandidates } from './fastSearchIndex';
 
 /**
  * Normalizes text for tolerant multilingual search (RU / UK / EN).
@@ -776,7 +777,28 @@ export function filterTransactionsBySearch(
     tok,
     variants: buildQueryTokenVariants(tok),
   }));
-  const prepared = transactions.map((tx) => ({
+
+  // Sub-millisecond MiniSearch inverted-index prefilter for standard keyword/cross-script queries on large datasets.
+  // Skips prefiltering when semantic concepts or pure numeric/date/size intents require scanning the full period pool.
+  let scanTransactions = transactions;
+  if (
+    transactions.length >= 40 &&
+    intent.matchedConceptIds.length === 0 &&
+    intent.residualTokens.length > 0 &&
+    !intent.sizeIntent
+  ) {
+    const candidates = queryMiniSearchCandidates(
+      transactions,
+      contextSig,
+      (tx) => getCachedSearchFields(tx, lang, displayCurrency, rates, contextSig).fullText,
+      intent.residualTokens
+    );
+    if (candidates && candidates.length > 0) {
+      scanTransactions = candidates;
+    }
+  }
+
+  const prepared = scanTransactions.map((tx) => ({
     tx,
     fields: getCachedSearchFields(tx, lang, displayCurrency, rates, contextSig),
   }));

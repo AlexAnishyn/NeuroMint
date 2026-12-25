@@ -34,6 +34,7 @@ export interface MonobankAccount {
 export interface MonobankClientInfo {
   clientId?: string;
   name: string;
+  webHookUrl?: string;
   accounts: MonobankAccount[];
 }
 
@@ -75,6 +76,8 @@ export interface MonobankSavedConfig {
   lastSyncError?: string;
   lastApiCallAt?: number;
   cardLastSynced?: Record<string, number>;
+  /** Optional HTTPS webhook URL registered via POST /personal/webhook for instant push relay */
+  webHookUrl?: string;
 }
 
 export type MonobankErrorCode =
@@ -604,6 +607,8 @@ export interface NativeMonobankPendingItem {
   currencyCode?: number;
   accountCurrencyCode?: number;
   accountId?: string;
+  /** True when the Android background worker already posted an OS notification while the app was closed. */
+  notifiedInBg?: boolean;
 }
 
 /**
@@ -677,8 +682,57 @@ function formatAmountShort(amount: number): string {
     : rounded.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+export type MonobankNotificationChannel = 'in_app' | 'system' | 'none';
+
 /**
- * Builds rich NeuroMint-branded notification copy for single or batched Monobank operations.
+ * Decides which single notification channel should fire so the user gets:
+ * - ONLY the in-app banner when the app is launching / open in foreground (never 2 notifications at once)
+ * - ONLY the OS system notification when the app is closed / backgrounded
+ * - NO duplicate alert when draining background items that were already notified while the app was closed
+ */
+export function resolveMonobankNotificationChannel(params: {
+  source: 'foreground_poll' | 'background_drain';
+  isAppVisible: boolean;
+  alreadyNotifiedInBg?: boolean;
+  systemNotificationsEnabled: boolean;
+}): MonobankNotificationChannel {
+  if (params.source === 'background_drain') {
+    if (params.alreadyNotifiedInBg) {
+      return 'none';
+    }
+    if (params.isAppVisible) {
+      return 'in_app';
+    }
+    return params.systemNotificationsEnabled ? 'system' : 'none';
+  }
+
+  // foreground_poll
+  if (params.isAppVisible) {
+    return 'in_app';
+  }
+  return params.systemNotificationsEnabled ? 'system' : 'none';
+}
+
+/**
+ * Filters out transactions that have already triggered a live alert in the current session
+ * and marks newly accepted IDs in `alertedIds` so concurrent focus/resume ticks cannot double-alert.
+ */
+export function dedupeUnnotifiedTransactions(
+  txs: Transaction[],
+  alertedIds: Set<string>
+): Transaction[] {
+  const fresh: Transaction[] = [];
+  for (const tx of txs) {
+    if (!tx?.id || alertedIds.has(tx.id)) continue;
+    alertedIds.add(tx.id);
+    fresh.push(tx);
+  }
+  return fresh;
+}
+
+/**
+ * Builds clean notification copy for single or batched Monobank operations
+ * without redundant "added to NeuroMint" boilerplate.
  */
 export function buildMonobankNotificationPayload(
   addedTxs: Transaction[],
@@ -696,19 +750,11 @@ export function buildMonobankNotificationPayload(
 
   if (addedTxs.length === 1) {
     const title = `${amountText} · ${merchant}`;
-    const body = category
-      ? pickLang(
-          lang,
-          `${category} · Recorded in NeuroMint`,
-          `${category} · Добавлено в NeuroMint`,
-          `${category} · Додано до NeuroMint`
-        )
-      : pickLang(
-          lang,
-          'Recorded automatically in NeuroMint',
-          'Автоматически добавлено в NeuroMint',
-          'Автоматично додано до NeuroMint'
-        );
+    const body =
+      category ||
+      (isIncome
+        ? pickLang(lang, 'Income', 'Доход', 'Дохід')
+        : pickLang(lang, 'Expense', 'Расход', 'Витрата'));
     return {
       title,
       body,
@@ -820,6 +866,7 @@ export function loadMonobankConfig(): MonobankSavedConfig | null {
         parsed.cardLastSynced && typeof parsed.cardLastSynced === 'object'
           ? parsed.cardLastSynced
           : {},
+      webHookUrl: typeof parsed.webHookUrl === 'string' && parsed.webHookUrl.trim() ? parsed.webHookUrl.trim() : undefined,
     };
   } catch {
     return null;
@@ -850,6 +897,7 @@ export function saveMonobankConfig(config: MonobankSavedConfig | null): void {
         lastSyncError: config.lastSyncError,
         lastApiCallAt: config.lastApiCallAt,
         cardLastSynced: config.cardLastSynced || {},
+        webHookUrl: config.webHookUrl?.trim() || undefined,
       };
       localStorage.setItem(STORAGE_KEY_MONOBANK, JSON.stringify(toStore));
     }
@@ -899,6 +947,7 @@ export async function fetchMonobankClientInfo(token: string): Promise<MonobankCl
   const raw = await monobankFetchJson<{
     clientId?: string;
     name?: string;
+    webHookUrl?: string;
     accounts?: Array<Partial<MonobankAccount>>;
   }>('/personal/client-info', token);
 
@@ -922,8 +971,67 @@ export async function fetchMonobankClientInfo(token: string): Promise<MonobankCl
   return {
     clientId: typeof raw.clientId === 'string' ? raw.clientId : undefined,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Monobank',
+    webHookUrl: typeof raw.webHookUrl === 'string' && raw.webHookUrl.trim() ? raw.webHookUrl.trim() : undefined,
     accounts: filterAndSortMonobankAccounts(parsedAccounts),
   };
+}
+
+/**
+ * Validates a Monobank webhook URL (empty string clears the webhook; otherwise must be https://).
+ */
+export function isValidMonobankWebhookUrl(raw: string): boolean {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' && parsed.hostname.length >= 3;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Registers or clears a real-time Monobank personal webhook via POST /personal/webhook.
+ * Pass an empty string `""` to disable the webhook on Monobank's side.
+ */
+export async function registerMonobankWebhook(
+  token: string,
+  webHookUrl: string
+): Promise<{ webHookUrl: string }> {
+  const cleanToken = sanitizeMonobankToken(token);
+  if (!isValidMonobankTokenFormat(cleanToken)) {
+    throw new MonobankApiError('INVALID_TOKEN_FORMAT', 'Invalid Monobank token format');
+  }
+  const cleanUrl = String(webHookUrl || '').trim();
+  if (!isValidMonobankWebhookUrl(cleanUrl)) {
+    throw new MonobankApiError('API_ERROR', 'Webhook URL must start with https://');
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${MONOBANK_API_BASE}/personal/webhook`, {
+      method: 'POST',
+      headers: {
+        'X-Token': cleanToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ webHookUrl: cleanUrl }),
+    });
+  } catch {
+    throw new MonobankApiError('NETWORK_ERROR', 'Network error reaching api.monobank.ua');
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    throw new MonobankApiError('UNAUTHORIZED', 'Monobank rejected API token', res.status);
+  }
+  if (res.status === 429) {
+    throw new MonobankApiError('RATE_LIMITED', 'Monobank rate limit exceeded', 429);
+  }
+  if (!res.ok) {
+    throw new MonobankApiError('API_ERROR', `Monobank webhook returned status ${res.status}`, res.status);
+  }
+
+  return { webHookUrl: cleanUrl };
 }
 
 /**

@@ -1,4 +1,5 @@
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { Calendar as CalendarIcon, Check, Mic, MicOff, Search, Trash2, X } from 'lucide-react';
 import {
   extractCategoryEmojiAndText,
@@ -21,6 +22,11 @@ import {
 } from '../utils/searchSort';
 import { startSpeechRecognition, type SpeechSessionHandle } from '../utils/speechInput';
 import { SearchSortMenu } from './SearchSortMenu';
+
+type OpsVirtualRow =
+  | { kind: 'flat-header'; key: string; label: string; count: number }
+  | { kind: 'day-header'; key: string; dateIso: string; dayNetInCurr: number }
+  | { kind: 'tx'; key: string; tx: Transaction; showInlineDate: boolean; isLastInGroup: boolean };
 
 export interface BulkTransactionPatch {
   type?: TxType;
@@ -55,7 +61,6 @@ export interface OperationsTabProps {
 
 const LONG_PRESS_MS = 400;
 const MOVE_CANCEL_PX = 8;
-const OPS_PAGE_SIZE = 20;
 
 export const OperationsTab = React.memo(function OperationsTab({
   lang,
@@ -82,7 +87,6 @@ export const OperationsTab = React.memo(function OperationsTab({
 }: OperationsTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [visibleCount, setVisibleCount] = useState<number>(OPS_PAGE_SIZE);
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
   const searchQuery = controlledSearchQuery !== undefined ? controlledSearchQuery : internalSearchQuery;
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -93,6 +97,8 @@ export const OperationsTab = React.memo(function OperationsTab({
   const [isVoiceListening, setIsVoiceListening] = useState(false);
   const [searchSort, setSearchSort] = useState<SearchSortMode>(DEFAULT_SEARCH_SORT);
 
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const [listOffsetTop, setListOffsetTop] = useState(0);
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef<string | null>(null);
@@ -115,18 +121,13 @@ export const OperationsTab = React.memo(function OperationsTab({
     });
   }, [transactions, filter, deferredSearchQuery, searchSort, lang, displayCurrency, rates]);
 
-  const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
-  const remainingCount = Math.max(0, visible.length - pagedVisible.length);
-  const nextBatchCount = Math.min(OPS_PAGE_SIZE, remainingCount);
-
   const visibleIds = useMemo(() => visible.map((tx) => tx.id), [visible]);
   const selectionMode = selectedIds.size > 0;
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
 
-  // Reset pagination and selection when filter, calendar period, search query, or sort mode changes
+  // Reset selection when filter, calendar period, search query, or sort mode changes
   useEffect(() => {
     setSelectedIds(new Set());
-    setVisibleCount(OPS_PAGE_SIZE);
   }, [filter, periodKey, deferredSearchQuery, searchSort]);
 
   // Cancel multi-select when triggered externally (e.g. Android Back button)
@@ -277,16 +278,93 @@ export const OperationsTab = React.memo(function OperationsTab({
     onDeleteTransactions([...selectedIds]);
   };
 
-  const grouped = useMemo(() => {
+  const virtualRows = useMemo<OpsVirtualRow[]>(() => {
+    if (visible.length === 0) return [];
+    if (useFlatSortedList) {
+      const activeSortLabel =
+        getSearchSortOptions(lang).find((o) => o.id === activeSortMode)?.label || '';
+      const rows: OpsVirtualRow[] = [
+        { kind: 'flat-header', key: `flat-hdr-${activeSortMode}`, label: activeSortLabel, count: visible.length },
+      ];
+      for (let i = 0; i < visible.length; i += 1) {
+        const tx = visible[i];
+        rows.push({
+          kind: 'tx',
+          key: tx.id,
+          tx,
+          showInlineDate: true,
+          isLastInGroup: i === visible.length - 1,
+        });
+      }
+      return rows;
+    }
+
     const map = new Map<string, Transaction[]>();
-    pagedVisible.forEach((tx) => {
+    for (let i = 0; i < visible.length; i += 1) {
+      const tx = visible[i];
       const k = tx.date || 'unknown';
       const arr = map.get(k);
       if (arr) arr.push(tx);
       else map.set(k, [tx]);
+    }
+
+    const rows: OpsVirtualRow[] = [];
+    map.forEach((items, dateIso) => {
+      let dayNetInCurr = 0;
+      for (let i = 0; i < items.length; i += 1) {
+        const tx = items[i];
+        dayNetInCurr +=
+          tx.type === 'income'
+            ? txAmountInCurrency(tx, displayCurrency, rates)
+            : -txAmountInCurrency(tx, displayCurrency, rates);
+      }
+      rows.push({ kind: 'day-header', key: `day-${dateIso}`, dateIso, dayNetInCurr });
+      for (let i = 0; i < items.length; i += 1) {
+        rows.push({
+          kind: 'tx',
+          key: items[i].id,
+          tx: items[i],
+          showInlineDate: false,
+          isLastInGroup: i === items.length - 1,
+        });
+      }
     });
-    return [...map.entries()];
-  }, [pagedVisible]);
+    return rows;
+  }, [visible, useFlatSortedList, lang, activeSortMode, displayCurrency, rates]);
+
+  useLayoutEffect(() => {
+    const updateOffset = () => {
+      const el = listContainerRef.current;
+      if (!el || el.offsetParent === null) return;
+      const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY));
+      setListOffsetTop((prev) => (Math.abs(prev - top) > 1 ? top : prev));
+    };
+    updateOffset();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateOffset) : null;
+    if (ro && listContainerRef.current) {
+      ro.observe(listContainerRef.current);
+      if (listContainerRef.current.parentElement) {
+        ro.observe(listContainerRef.current.parentElement);
+      }
+    }
+    window.addEventListener('resize', updateOffset, { passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateOffset);
+    };
+  }, [visible.length, selectionMode, hasActiveSearch]);
+
+  const rowVirtualizer = useWindowVirtualizer({
+    count: virtualRows.length,
+    estimateSize: (index) => {
+      const row = virtualRows[index];
+      if (!row) return 72;
+      if (row.kind === 'day-header' || row.kind === 'flat-header') return 46;
+      return row.isLastInGroup ? 86 : 70;
+    },
+    overscan: 8,
+    scrollMargin: listOffsetTop,
+  });
 
   const formatDayHeader = (iso: string): string => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
@@ -536,9 +614,7 @@ export const OperationsTab = React.memo(function OperationsTab({
             data-testid="ops-record-count"
             className="app-pill text-xs font-extrabold text-muted px-2.5 py-1 border shrink-0 tabular-nums"
           >
-            {remainingCount > 0
-              ? `${pagedVisible.length} / ${visible.length} ${dict.records}`
-              : `${visible.length} ${dict.records}`}
+            {`${visible.length} ${dict.records}`}
           </div>
         </div>
       )}
@@ -616,7 +692,7 @@ export const OperationsTab = React.memo(function OperationsTab({
         )}
       </div>
 
-      {grouped.length === 0 ? (
+      {virtualRows.length === 0 ? (
         <div className="app-surface p-8 text-center">
           <div className="text-3xl mb-2">{hasActiveSearch ? '🔎' : '🧾'}</div>
           <div className="font-black text-sm">
@@ -870,85 +946,79 @@ export const OperationsTab = React.memo(function OperationsTab({
               );
             };
 
-            if (useFlatSortedList) {
-              const activeSortLabel =
-                getSearchSortOptions(lang).find((o) => o.id === activeSortMode)?.label || '';
-              return (
-                <div data-testid="ops-flat-sorted-list" className="app-surface p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-500/15">
-                    <span className="text-xs font-extrabold text-indigo-600 dark:text-indigo-300 truncate">
-                      {activeSortLabel}
-                    </span>
-                    <span className="text-[11px] font-bold text-muted tabular-nums shrink-0">
-                      {visible.length} {dict.records}
-                    </span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {pagedVisible.map((tx) => renderTxRow(tx, true))}
-                  </div>
-                </div>
-              );
-            }
-
-            return grouped.map(([dateIso, items]) => {
-              const dayNetInCurr = items.reduce(
-                (acc, tx) =>
-                  acc +
-                  (tx.type === 'income'
-                    ? txAmountInCurrency(tx, displayCurrency, rates)
-                    : -txAmountInCurrency(tx, displayCurrency, rates)),
-                0
-              );
-              return (
-                <div key={dateIso} className="app-surface p-3 space-y-2">
-                  <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-500/15">
-                    <span className="text-xs font-extrabold text-muted capitalize whitespace-normal break-words leading-snug min-w-0">
-                      {formatDayHeader(dateIso)}
-                    </span>
-                    <span
-                      className={`text-xs font-black tabular-nums shrink-0 ${
-                        dayNetInCurr >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {formatDisplayNumber(dayNetInCurr, lang, displayCurrency, true)}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {items.map((tx) => renderTxRow(tx, false))}
-                  </div>
-                </div>
-              );
-            });
-          })()}
-
-          {remainingCount > 0 && (
-            <div className="pt-1">
-              <button
-                type="button"
-                data-testid="ops-load-more-btn"
-                onClick={() => setVisibleCount((c) => c + OPS_PAGE_SIZE)}
-                className="w-full app-surface py-3 px-4 text-xs sm:text-sm font-black text-indigo-600 dark:text-indigo-300 border border-indigo-500/30 hover:border-indigo-500/60 active:scale-[0.99] transition-all cursor-pointer flex items-center justify-center gap-2"
+            const virtualItems = rowVirtualizer.getVirtualItems();
+            return (
+              <div
+                ref={listContainerRef}
+                data-testid={useFlatSortedList ? 'ops-flat-sorted-list' : 'ops-virtual-list'}
+                data-virtual-total={visible.length}
+                className="relative w-full"
+                style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
               >
-                <span>
-                  {pickLang(
-                    lang,
-                    `Show ${nextBatchCount} more`,
-                    `Показать ещё ${nextBatchCount}`,
-                    `Показати ще ${nextBatchCount}`
-                  )}
-                </span>
-                <span className="text-[11px] font-bold text-muted tabular-nums">
-                  ({pickLang(
-                    lang,
-                    `${remainingCount} left`,
-                    `осталось ${remainingCount}`,
-                    `залишилось ${remainingCount}`
-                  )})
-                </span>
-              </button>
-            </div>
-          )}
+                {virtualItems.map((vItem) => {
+                  const row = virtualRows[vItem.index];
+                  if (!row) return null;
+                  const topPx = vItem.start - rowVirtualizer.options.scrollMargin;
+                  return (
+                    <div
+                      key={row.key}
+                      data-index={vItem.index}
+                      ref={rowVirtualizer.measureElement}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        transform: `translate3d(0, ${topPx}px, 0)`,
+                      }}
+                    >
+                      {row.kind === 'flat-header' ? (
+                        <div className="app-surface rounded-b-none border-b-0 px-3 pt-3 pb-1.5">
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-500/15">
+                            <span className="text-xs font-extrabold text-indigo-600 dark:text-indigo-300 truncate">
+                              {row.label}
+                            </span>
+                            <span className="text-[11px] font-bold text-muted tabular-nums shrink-0">
+                              {row.count} {dict.records}
+                            </span>
+                          </div>
+                        </div>
+                      ) : row.kind === 'day-header' ? (
+                        <div className="app-surface rounded-b-none border-b-0 px-3 pt-3 pb-1.5">
+                          <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-500/15">
+                            <span className="text-xs font-extrabold text-muted capitalize whitespace-normal break-words leading-snug min-w-0">
+                              {formatDayHeader(row.dateIso)}
+                            </span>
+                            <span
+                              className={`text-xs font-black tabular-nums shrink-0 ${
+                                row.dayNetInCurr >= 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-rose-600 dark:text-rose-400'
+                              }`}
+                            >
+                              {formatDisplayNumber(row.dayNetInCurr, lang, displayCurrency, true)}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={row.isLastInGroup ? 'pb-3' : ''}>
+                          <div
+                            className={`app-surface rounded-t-none border-t-0 px-3 ${
+                              row.isLastInGroup
+                                ? 'pt-0.5 pb-3'
+                                : 'rounded-b-none border-b-0 py-0.5'
+                            }`}
+                          >
+                            {renderTxRow(row.tx, row.showInlineDate)}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
     </section>

@@ -463,7 +463,7 @@ export function drainNativeMonobankPending(): Promise<NativeMonobankDrainRespons
 }
 
 /**
- * Fires a NeuroMint-branded system / browser notification when new Monobank operations arrive.
+ * Fires a system / browser notification when new Monobank operations arrive while backgrounded.
  */
 export function notifyNewMonobankTransactions(
   addedTxs: Transaction[],
@@ -473,6 +473,7 @@ export function notifyNewMonobankTransactions(
   if (!loadMonobankNotificationsEnabled()) return;
   const payload = buildMonobankNotificationPayload(addedTxs, lang);
   if (!payload) return;
+  const dedupeKey = addedTxs.map((t) => t.id).sort().slice(0, 3).join('|');
 
   if (isNativeMonobankBgAvailable()) {
     try {
@@ -487,6 +488,7 @@ export function notifyNewMonobankTransactions(
           category: payload.category,
           isIncome: payload.isIncome,
           count: payload.count,
+          dedupeKey,
         })
       );
       return;
@@ -497,7 +499,7 @@ export function notifyNewMonobankTransactions(
 
   if (typeof window !== 'undefined' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
-      new Notification(`NeuroMint · ${payload.title}`, {
+      new Notification(payload.title, {
         body: payload.body,
         icon: '/app-icon.png',
         badge: '/app-icon.png',
@@ -510,7 +512,7 @@ export function notifyNewMonobankTransactions(
 }
 
 /**
- * Sends a single NeuroMint-branded preview notification so the user can verify phone alerts work.
+ * Sends a single preview notification so the user can verify phone alerts work.
  */
 export function sendTestMonobankNotification(lang: LangCode): boolean {
   const sampleTx: Transaction = {
@@ -544,6 +546,7 @@ export function sendTestMonobankNotification(lang: LangCode): boolean {
           category: payload.category,
           isIncome: payload.isIncome,
           count: 1,
+          dedupeKey: 'mono_preview_test',
         })
       );
       return true;
@@ -554,7 +557,7 @@ export function sendTestMonobankNotification(lang: LangCode): boolean {
 
   if (typeof window !== 'undefined' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
-      new Notification(`NeuroMint · ${payload.title}`, {
+      new Notification(payload.title, {
         body: payload.body,
         icon: '/app-icon.png',
         badge: '/app-icon.png',

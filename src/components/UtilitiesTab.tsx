@@ -1,4 +1,5 @@
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import {
   Calendar as CalendarIcon,
   Check,
@@ -46,6 +47,11 @@ import {
 } from '../utils/utilities';
 import type { UtilitiesImportResult } from '../utils/utilitiesSpreadsheet';
 import { SearchSortMenu } from './SearchSortMenu';
+
+type UtilVirtualRow =
+  | { kind: 'flat-header'; key: string; label: string; count: number }
+  | { kind: 'day-header'; key: string; dateIso: string; daySumCurr: number }
+  | { kind: 'utility'; key: string; item: CombinedUtilityEntry; showInlineDate: boolean; isLastInGroup: boolean };
 
 export interface BulkUtilityPatch {
   service?: string;
@@ -97,7 +103,6 @@ export interface UtilitiesTabProps {
 
 const LONG_PRESS_MS = 400;
 const MOVE_CANCEL_PX = 8;
-const PAGE_SIZE = 25;
 
 export const UtilitiesTab = React.memo(function UtilitiesTab({
   lang,
@@ -139,7 +144,6 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
 }: UtilitiesTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
   const searchQuery =
     controlledSearchQuery !== undefined ? controlledSearchQuery : internalSearchQuery;
@@ -161,6 +165,8 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     detectedLayout: UtilitiesImportResult['detectedLayout'];
   } | null>(null);
 
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const [listOffsetTop, setListOffsetTop] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pressTimerRef = useRef<number | null>(null);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -187,9 +193,6 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     });
   }, [entries, payerFilter, selectedServiceKey, services, deferredSearchQuery, searchSort, displayCurrency, rates]);
 
-  const pagedVisible = useMemo(() => visible.slice(0, visibleCount), [visible, visibleCount]);
-  const remainingCount = Math.max(0, visible.length - pagedVisible.length);
-
   // ALL visible utility entries (both relatives' bills and personal linked operations) support multi-select
   const selectableIds = useMemo(() => visible.map((u) => u.id), [visible]);
   const selectionMode = selectedIds.size > 0;
@@ -198,7 +201,6 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
 
   useEffect(() => {
     setSelectedIds(new Set());
-    setVisibleCount(PAGE_SIZE);
   }, [periodKey, selectedServiceKey, payerFilter, deferredSearchQuery, searchSort]);
 
   useEffect(() => {
@@ -449,16 +451,87 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
     [lang]
   );
 
-  const grouped = useMemo(() => {
+  const virtualRows = useMemo<UtilVirtualRow[]>(() => {
+    if (visible.length === 0) return [];
+    if (useFlatSortedList) {
+      const activeSortLabel =
+        getSearchSortOptions(lang).find((o) => o.id === activeSortMode)?.label || '';
+      const rows: UtilVirtualRow[] = [
+        { kind: 'flat-header', key: `u-flat-${activeSortMode}`, label: activeSortLabel, count: visible.length },
+      ];
+      for (let i = 0; i < visible.length; i += 1) {
+        rows.push({
+          kind: 'utility',
+          key: visible[i].id,
+          item: visible[i],
+          showInlineDate: true,
+          isLastInGroup: i === visible.length - 1,
+        });
+      }
+      return rows;
+    }
+
     const map = new Map<string, CombinedUtilityEntry[]>();
-    pagedVisible.forEach((item) => {
+    for (let i = 0; i < visible.length; i += 1) {
+      const item = visible[i];
       const k = item.date || 'unknown';
       const arr = map.get(k);
       if (arr) arr.push(item);
       else map.set(k, [item]);
+    }
+    const rows: UtilVirtualRow[] = [];
+    map.forEach((items, dateIso) => {
+      let daySumCurr = 0;
+      for (let i = 0; i < items.length; i += 1) {
+        daySumCurr += combinedUtilityAmountInCurrency(items[i], displayCurrency, rates);
+      }
+      rows.push({ kind: 'day-header', key: `u-day-${dateIso}`, dateIso, daySumCurr });
+      for (let i = 0; i < items.length; i += 1) {
+        rows.push({
+          kind: 'utility',
+          key: items[i].id,
+          item: items[i],
+          showInlineDate: false,
+          isLastInGroup: i === items.length - 1,
+        });
+      }
     });
-    return [...map.entries()];
-  }, [pagedVisible]);
+    return rows;
+  }, [visible, useFlatSortedList, lang, activeSortMode, displayCurrency, rates]);
+
+  useLayoutEffect(() => {
+    const updateOffset = () => {
+      const el = listContainerRef.current;
+      if (!el || el.offsetParent === null) return;
+      const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY));
+      setListOffsetTop((prev) => (Math.abs(prev - top) > 1 ? top : prev));
+    };
+    updateOffset();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateOffset) : null;
+    if (ro && listContainerRef.current) {
+      ro.observe(listContainerRef.current);
+      if (listContainerRef.current.parentElement) {
+        ro.observe(listContainerRef.current.parentElement);
+      }
+    }
+    window.addEventListener('resize', updateOffset, { passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateOffset);
+    };
+  }, [visible.length, ioOpen, Boolean(importPreview), selectionMode]);
+
+  const rowVirtualizer = useWindowVirtualizer({
+    count: virtualRows.length,
+    estimateSize: (index) => {
+      const row = virtualRows[index];
+      if (!row) return 72;
+      if (row.kind === 'day-header' || row.kind === 'flat-header') return 46;
+      return row.isLastInGroup ? 86 : 70;
+    },
+    overscan: 8,
+    scrollMargin: listOffsetTop,
+  });
 
   const formatDayHeader = (iso: string): string => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
@@ -1057,7 +1130,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
       )}
 
       {/* Combined List (Mine from Operations + Relatives from Utilities) */}
-      {grouped.length === 0 ? (
+      {virtualRows.length === 0 ? (
         <div className="app-surface p-7 text-center border border-cyan-500/20">
           <div className="text-3xl mb-2">{hasActiveSearch ? '🔎' : '💡'}</div>
           <div className="font-black text-sm">
@@ -1246,67 +1319,73 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
               );
             };
 
-            if (useFlatSortedList) {
-              const activeSortLabel =
-                getSearchSortOptions(lang).find((o) => o.id === activeSortMode)?.label || '';
-              return (
-                <div
-                  data-testid="util-flat-sorted-list"
-                  className="app-surface p-3 space-y-2 border border-cyan-500/15"
-                >
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-500/15">
-                    <span className="text-xs font-extrabold text-cyan-600 dark:text-cyan-300 truncate">
-                      {activeSortLabel}
-                    </span>
-                    <span className="text-[11px] font-bold text-muted tabular-nums shrink-0">
-                      {visible.length} {dict.records}
-                    </span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {pagedVisible.map((item) => renderUtilityRow(item, true))}
-                  </div>
-                </div>
-              );
-            }
-
-            return grouped.map(([dateIso, items]) => {
-              const daySumCurr = items.reduce(
-                (acc, item) => acc + combinedUtilityAmountInCurrency(item, displayCurrency, rates),
-                0
-              );
-              return (
-                <div key={dateIso} className="app-surface p-3 space-y-2 border border-cyan-500/15">
-                  <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-500/15">
-                    <span className="text-xs font-extrabold text-muted capitalize whitespace-normal break-words leading-snug min-w-0">
-                      {formatDayHeader(dateIso)}
-                    </span>
-                    <span className="text-xs font-black tabular-nums shrink-0 text-cyan-600 dark:text-cyan-300">
-                      {formatDisplayNumber(daySumCurr, lang, displayCurrency, false)}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {items.map((item) => renderUtilityRow(item, false))}
-                  </div>
-                </div>
-              );
-            });
+            const virtualItems = rowVirtualizer.getVirtualItems();
+            return (
+              <div
+                ref={listContainerRef}
+                data-testid={useFlatSortedList ? 'util-flat-sorted-list' : 'util-virtual-list'}
+                data-virtual-total={visible.length}
+                className="relative w-full"
+                style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
+              >
+                {virtualItems.map((vItem) => {
+                  const row = virtualRows[vItem.index];
+                  if (!row) return null;
+                  const topPx = vItem.start - rowVirtualizer.options.scrollMargin;
+                  return (
+                    <div
+                      key={row.key}
+                      data-index={vItem.index}
+                      ref={rowVirtualizer.measureElement}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        transform: `translate3d(0, ${topPx}px, 0)`,
+                      }}
+                    >
+                      {row.kind === 'flat-header' ? (
+                        <div className="app-surface rounded-b-none border border-b-0 border-cyan-500/15 px-3 pt-3 pb-1.5">
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-500/15">
+                            <span className="text-xs font-extrabold text-cyan-600 dark:text-cyan-300 truncate">
+                              {row.label}
+                            </span>
+                            <span className="text-[11px] font-bold text-muted tabular-nums shrink-0">
+                              {row.count} {dict.records}
+                            </span>
+                          </div>
+                        </div>
+                      ) : row.kind === 'day-header' ? (
+                        <div className="app-surface rounded-b-none border border-b-0 border-cyan-500/15 px-3 pt-3 pb-1.5">
+                          <div className="flex items-start justify-between gap-2 pb-1.5 border-b border-slate-500/15">
+                            <span className="text-xs font-extrabold text-muted capitalize whitespace-normal break-words leading-snug min-w-0">
+                              {formatDayHeader(row.dateIso)}
+                            </span>
+                            <span className="text-xs font-black tabular-nums shrink-0 text-cyan-600 dark:text-cyan-300">
+                              {formatDisplayNumber(row.daySumCurr, lang, displayCurrency, false)}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={row.isLastInGroup ? 'pb-3' : ''}>
+                          <div
+                            className={`app-surface rounded-t-none border border-t-0 border-cyan-500/15 px-3 ${
+                              row.isLastInGroup
+                                ? 'pt-0.5 pb-3'
+                                : 'rounded-b-none border-b-0 py-0.5'
+                            }`}
+                          >
+                            {renderUtilityRow(row.item, row.showInlineDate)}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
           })()}
-
-          {remainingCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-              className="w-full app-surface py-3 px-4 text-xs font-black text-cyan-600 dark:text-cyan-300 border border-cyan-500/30 cursor-pointer"
-            >
-              {pickLang(
-                lang,
-                `Show more (${remainingCount} left)`,
-                `Показать ещё (осталось ${remainingCount})`,
-                `Показати ще (залишилось ${remainingCount})`
-              )}
-            </button>
-          )}
         </div>
       )}
     </section>

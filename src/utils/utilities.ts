@@ -23,6 +23,7 @@ import {
   tokenMatchesCrossScriptIndex,
   type CrossScriptIndex,
 } from './crossScriptSearch';
+import { queryMiniSearchCandidates } from './fastSearchIndex';
 import { parseVoiceTransactions } from './voiceParser';
 
 export const STORAGE_KEY_UTILITIES = 'my_budget_utilities_v1';
@@ -1001,7 +1002,7 @@ export function filterCombinedUtilitiesBySearch(
   }));
   const ctxSig = `${displayCurrency}|${rates.USD}|${rates.EUR}|${rates.RUB}`;
 
-  const result = list.filter((item) => {
+  const getCachedUtilEntry = (item: CombinedUtilityEntry) => {
     let cached = combinedUtilSearchCache.get(item);
     if (!cached || cached.sig !== ctxSig) {
       const converted = Math.round(combinedUtilityAmountInCurrency(item, displayCurrency, rates));
@@ -1014,10 +1015,27 @@ export function filterCombinedUtilitiesBySearch(
       };
       combinedUtilSearchCache.set(item, cached);
     }
+    return cached;
+  };
 
+  let scanList = list;
+  if (list.length >= 40 && tokens.length > 0) {
+    const candidates = queryMiniSearchCandidates(
+      list,
+      ctxSig,
+      (item) => getCachedUtilEntry(item).haystack,
+      tokens
+    );
+    if (candidates && candidates.length > 0) {
+      scanList = candidates;
+    }
+  }
+
+  const result = scanList.filter((item) => {
+    const cached = getCachedUtilEntry(item);
     return tokenPairs.every(
       ({ tok, variants }) =>
-        cached!.haystack.includes(tok) || tokenMatchesCrossScriptIndex(variants, cached!.crossScript)
+        cached.haystack.includes(tok) || tokenMatchesCrossScriptIndex(variants, cached.crossScript)
     );
   });
 
