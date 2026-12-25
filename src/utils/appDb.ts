@@ -192,10 +192,14 @@ export async function hydrateAppDataFromDb(
 
     if (hasDbData) {
       const cleanedTx = stripLegacyDemoMonobankTransactions(dbTxRaw).sort(
-        (a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)
+        (a, b) =>
+          String(b?.date || '').localeCompare(String(a?.date || '')) ||
+          String(b?.id || '').localeCompare(String(a?.id || ''))
       );
       const sortedUtils = [...dbUtilities].sort(
-        (a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)
+        (a, b) =>
+          String(b?.date || '').localeCompare(String(a?.date || '')) ||
+          String(b?.id || '').localeCompare(String(a?.id || ''))
       );
 
       // If localStorage has user-edited transactions that are newer/present while IndexedDB is empty,
@@ -239,11 +243,17 @@ export async function hydrateAppDataFromDb(
     if (!fallback.isDemoSeed || fallback.utilities.length > 0) {
       const now = Date.now();
       await db.transaction('rw', db.transactions, db.utilities, db.kv, async () => {
-        if (!fallback.isDemoSeed && fallback.transactions.length > 0) {
-          await db.transactions.bulkPut(fallback.transactions);
+        const validTx = !fallback.isDemoSeed
+          ? fallback.transactions.filter((t) => t && typeof t.id === 'string' && t.id.length > 0)
+          : [];
+        if (validTx.length > 0) {
+          await db.transactions.bulkPut(validTx);
         }
-        if (fallback.utilities.length > 0) {
-          await db.utilities.bulkPut(fallback.utilities);
+        const validUtils = fallback.utilities.filter(
+          (u) => u && typeof u.id === 'string' && u.id.length > 0
+        );
+        if (validUtils.length > 0) {
+          await db.utilities.bulkPut(validUtils);
         }
         await db.kv.bulkPut([
           { key: 'plan', value: { limits: fallback.limits, goals: fallback.goals }, updatedAt: now },
@@ -273,10 +283,11 @@ async function persistTransactionsNow(items: Transaction[]): Promise<void> {
     const diff = computeCollectionDiff(syncedTxHashes, items);
     const prevWasNull = syncedTxHashes === null;
     await db.transaction('rw', db.transactions, db.kv, async () => {
+      const validItems = items.filter((t) => t && typeof t.id === 'string' && t.id.length > 0);
       if (prevWasNull) {
         await db.transactions.clear();
-        if (items.length > 0) {
-          await db.transactions.bulkPut(items);
+        if (validItems.length > 0) {
+          await db.transactions.bulkPut(validItems);
         }
       } else {
         if (diff.toDeleteIds.length > 0) {
@@ -301,10 +312,11 @@ async function persistUtilitiesNow(items: UtilityRecord[]): Promise<void> {
     const diff = computeCollectionDiff(syncedUtilHashes, items);
     const prevWasNull = syncedUtilHashes === null;
     await db.transaction('rw', db.utilities, db.kv, async () => {
+      const validItems = items.filter((u) => u && typeof u.id === 'string' && u.id.length > 0);
       if (prevWasNull) {
         await db.utilities.clear();
-        if (items.length > 0) {
-          await db.utilities.bulkPut(items);
+        if (validItems.length > 0) {
+          await db.utilities.bulkPut(validItems);
         }
       } else {
         if (diff.toDeleteIds.length > 0) {

@@ -55,7 +55,14 @@ export function loadInitialTransactionsSnapshot(): { items: Transaction[]; isDem
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        const cleaned = stripLegacyDemoMonobankTransactions(parsed);
+        const sanitized = parsed
+          .filter((item): item is Transaction => Boolean(item && typeof item === 'object'))
+          .map((item, idx) =>
+            typeof item.id === 'string' && item.id.trim()
+              ? item
+              : { ...item, id: `tx_legacy_${idx}_${String(item.date || '')}` }
+          );
+        const cleaned = stripLegacyDemoMonobankTransactions(sanitized);
         if (cleaned.length !== parsed.length) {
           safeSet(STORAGE_KEY_TX, JSON.stringify(cleaned));
         }

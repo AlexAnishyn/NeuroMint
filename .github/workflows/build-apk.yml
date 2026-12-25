@@ -365,7 +365,6 @@ jobs:
                                           MonobankBgPoller.ensureNotificationChannel(this)
                                           if (active) {
                                               MonobankBgPoller.schedulePeriodicBackupJob(this)
-                                              MonobankBgPoller.scheduleWorkManager(this)
                                               if (!MonobankBgPoller.isAppInForeground(this)) {
                                                   MonobankBgPoller.scheduleNextAlarm(this, 75_000L)
                                                   MonobankBgPoller.scheduleNextOneShotJob(this, 85_000L)
@@ -602,17 +601,29 @@ jobs:
 
                   override fun onResume() {
                       super.onResume()
-                      MonobankBgPoller.setAppInForeground(this, true)
+                      try {
+                          MonobankBgPoller.setAppInForeground(this, true)
+                      } catch (_: Throwable) {
+                          // ignore
+                      }
                   }
 
                   override fun onPause() {
-                      MonobankBgPoller.setAppInForeground(this, false)
+                      try {
+                          MonobankBgPoller.setAppInForeground(this, false)
+                      } catch (_: Throwable) {
+                          // ignore
+                      }
                       super.onPause()
                   }
 
                   override fun onStop() {
-                      MonobankBgPoller.setAppInForeground(this, false)
-                      MonobankBgPoller.ensureBackgroundPollingArmed(this)
+                      try {
+                          MonobankBgPoller.setAppInForeground(this, false)
+                          MonobankBgPoller.ensureBackgroundPollingArmed(this)
+                      } catch (_: Throwable) {
+                          // ignore
+                      }
                       super.onStop()
                   }
 
@@ -1180,26 +1191,16 @@ jobs:
               import android.os.PowerManager
               import android.os.SystemClock
               import androidx.core.content.ContextCompat
-              import androidx.work.Constraints
-              import androidx.work.ExistingPeriodicWorkPolicy
-              import androidx.work.ExistingWorkPolicy
-              import androidx.work.NetworkType
-              import androidx.work.OneTimeWorkRequestBuilder
-              import androidx.work.PeriodicWorkRequestBuilder
-              import androidx.work.WorkManager
               import org.json.JSONArray
               import org.json.JSONObject
               import java.io.BufferedReader
               import java.io.InputStreamReader
               import java.net.HttpURLConnection
               import java.net.URL
-              import java.util.concurrent.TimeUnit
               import kotlin.math.abs
 
               object MonobankBgPoller {
                   const val ACTION_POLL = "com.neuromint.ACTION_MONO_BG_POLL"
-                  private const val WORK_PERIODIC_NAME = "neuromint_mono_periodic_work"
-                  private const val WORK_ONESHOT_NAME = "neuromint_mono_oneshot_work"
                   private const val ALARM_REQ_CODE = 7743
                   private const val MIN_API_GAP_MS = 62_000L
                   private const val OVERLAP_SEC = 6L * 3600L
@@ -1277,58 +1278,14 @@ jobs:
                       }
                   }
 
-                  fun scheduleWorkManager(context: Context, oneShotDelayMs: Long = 80_000L) {
-                      try {
-                          val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
-                          if (!prefs.getBoolean("enabled", false)) return
-                          val constraints = Constraints.Builder()
-                              .setRequiredNetworkType(NetworkType.CONNECTED)
-                              .build()
-                          val wm = WorkManager.getInstance(context)
-                          val periodic = PeriodicWorkRequestBuilder<MonobankBgWorker>(15L, TimeUnit.MINUTES)
-                              .setConstraints(constraints)
-                              .build()
-                          wm.enqueueUniquePeriodicWork(
-                              WORK_PERIODIC_NAME,
-                              ExistingPeriodicWorkPolicy.KEEP,
-                              periodic
-                          )
-                          if (!isAppInForeground(context)) {
-                              val safeDelay = maxOf(65_000L, oneShotDelayMs)
-                              val oneShot = OneTimeWorkRequestBuilder<MonobankBgWorker>()
-                                  .setConstraints(constraints)
-                                  .setInitialDelay(safeDelay, TimeUnit.MILLISECONDS)
-                                  .build()
-                              wm.enqueueUniqueWork(
-                                  WORK_ONESHOT_NAME,
-                                  ExistingWorkPolicy.REPLACE,
-                                  oneShot
-                              )
-                          }
-                      } catch (_: Exception) {
-                          // Safe fallback: JobScheduler + AlarmManager remain active
-                      }
-                  }
-
-                  fun cancelWorkManager(context: Context) {
-                      try {
-                          val wm = WorkManager.getInstance(context)
-                          wm.cancelUniqueWork(WORK_PERIODIC_NAME)
-                          wm.cancelUniqueWork(WORK_ONESHOT_NAME)
-                      } catch (_: Exception) {
-                          // ignore
-                      }
-                  }
-
                   fun ensureBackgroundPollingArmed(context: Context) {
                       try {
                           val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
                           if (!prefs.getBoolean("enabled", false)) return
                           schedulePeriodicBackupJob(context)
-                          scheduleWorkManager(context, 80_000L)
                           scheduleNextAlarm(context, 75_000L)
                           scheduleNextOneShotJob(context, 85_000L)
-                      } catch (_: Exception) {
+                      } catch (_: Throwable) {
                           // ignore
                       }
                   }
@@ -1338,10 +1295,9 @@ jobs:
                           val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
                           scheduler.cancel(MainActivity.MONO_JOB_ID)
                           scheduler.cancel(MainActivity.MONO_ONESHOT_JOB_ID)
-                      } catch (_: Exception) {
+                      } catch (_: Throwable) {
                           // ignore
                       }
-                      cancelWorkManager(context)
                       cancelAlarm(context)
                   }
 
@@ -1756,32 +1712,6 @@ jobs:
               }
           ''').lstrip()
 
-          bg_worker_template = textwrap.dedent(r'''
-              __PKG__
-
-              import android.content.Context
-              import androidx.work.Worker
-              import androidx.work.WorkerParameters
-
-              class MonobankBgWorker(
-                  appContext: Context,
-                  workerParams: WorkerParameters
-              ) : Worker(appContext, workerParams) {
-                  override fun doWork(): Result {
-                      return try {
-                          if (!MonobankBgPoller.isAppInForeground(applicationContext)) {
-                              MonobankBgPoller.pollOnce(applicationContext)
-                              MonobankBgPoller.scheduleNextAlarm(applicationContext, 90_000L)
-                              MonobankBgPoller.scheduleWorkManager(applicationContext, 95_000L)
-                          }
-                          Result.success()
-                      } catch (_: Exception) {
-                          Result.retry()
-                      }
-                  }
-              }
-          ''').lstrip()
-
           for root, _, files in os.walk("android/app/src/main"):
               for fn in files:
                   if fn == "MainActivity.kt":
@@ -1798,9 +1728,7 @@ jobs:
                           f.write(bg_receiver_template.replace("__PKG__", pkg_line, 1))
                       with open(os.path.join(root, "MonobankBgJobService.kt"), "w", encoding="utf-8") as f:
                           f.write(bg_service_template.replace("__PKG__", pkg_line, 1))
-                      with open(os.path.join(root, "MonobankBgWorker.kt"), "w", encoding="utf-8") as f:
-                          f.write(bg_worker_template.replace("__PKG__", pkg_line, 1))
-                      print("Patched MainActivity.kt + MonobankBgPoller.kt + MonobankAlarmReceiver.kt + MonobankBgJobService.kt + MonobankBgWorker.kt:", p)
+                      print("Patched MainActivity.kt + MonobankBgPoller.kt + MonobankAlarmReceiver.kt + MonobankBgJobService.kt:", p)
                   elif fn == "MainActivity.java":
                       p = os.path.join(root, fn)
                       with open(p, "r", encoding="utf-8") as f:
@@ -1889,19 +1817,10 @@ jobs:
                       if "isMinifyEnabled" not in g:
                           g = re.sub(
                               r"(release\s*\{)",
-                              r'\1\n            isMinifyEnabled = true\n            isShrinkResources = true\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+                              r"\1\n            isMinifyEnabled = true\n            isShrinkResources = true",
                               g,
                               count=1,
                           )
-                      if "work-runtime-ktx" not in g:
-                          if "dependencies {" in g:
-                              g = g.replace(
-                                  "dependencies {",
-                                  'dependencies {\n    implementation("androidx.work:work-runtime-ktx:2.9.1")',
-                                  1,
-                              )
-                          else:
-                              g += '\ndependencies {\n    implementation("androidx.work:work-runtime-ktx:2.9.1")\n}\n'
                   else:
                       g = re.sub(r"compileSdk\s+[^\n]+", groovy_patch, g, count=1)
                       if has_keystore:
@@ -1913,29 +1832,13 @@ jobs:
                       if "minifyEnabled" not in g:
                           g = re.sub(
                               r"(release\s*\{)",
-                              r"\1\n            minifyEnabled true\n            shrinkResources true\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",
+                              r"\1\n            minifyEnabled true\n            shrinkResources true",
                               g,
                               count=1,
                           )
-                      if "work-runtime-ktx" not in g:
-                          if "dependencies {" in g:
-                              g = g.replace(
-                                  "dependencies {",
-                                  "dependencies {\n    implementation 'androidx.work:work-runtime-ktx:2.9.1'",
-                                  1,
-                              )
-                          else:
-                              g += "\ndependencies {\n    implementation 'androidx.work:work-runtime-ktx:2.9.1'\n}\n"
                   with open(gradle_path, "w", encoding="utf-8") as f:
                       f.write(g)
-                  print("Patched compileSdk = 37 + WorkManager + persistent signing + fast-install packaging in", gradle_path)
-          # Ensure R8 preserves AndroidX WorkManager Worker constructor
-          proguard_path = "android/app/proguard-rules.pro"
-          keep_rule = "\n-keep class * extends androidx.work.Worker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n"
-          existing_pro = open(proguard_path, "r", encoding="utf-8").read() if os.path.exists(proguard_path) else ""
-          if "androidx.work.Worker" not in existing_pro:
-              with open(proguard_path, "w", encoding="utf-8") as f:
-                  f.write(existing_pro + keep_rule)
+                  print("Patched compileSdk = 37 + persistent signing + fast-install packaging in", gradle_path)
           PY
 
           # Register every nested directory under assets/web in pubspec.yaml
