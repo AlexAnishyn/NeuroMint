@@ -311,7 +311,7 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-            <div className="rounded-2xl p-2.5 sm:p-3.5 bg-emerald-500/20 border border-emerald-400/40 backdrop-blur-sm min-w-0">
+            <div className="rounded-2xl p-2.5 sm:p-3.5 bg-emerald-500/20 border border-emerald-400/40 min-w-0">
               <div className="text-[10px] sm:text-xs font-bold uppercase tracking-wide text-emerald-200 flex items-center gap-1">
                 <span>↑</span>
                 <span className="whitespace-normal break-words leading-tight">{dict.incomes}</span>
@@ -325,7 +325,7 @@ export const HeroBalanceCard = React.memo(function HeroBalanceCard({
                   : formatMoney(0, lang, displayCurrency, rates, false)}
               </div>
             </div>
-            <div className="rounded-2xl p-2.5 sm:p-3.5 bg-rose-500/20 border border-rose-400/40 backdrop-blur-sm min-w-0">
+            <div className="rounded-2xl p-2.5 sm:p-3.5 bg-rose-500/20 border border-rose-400/40 min-w-0">
               <div className="text-[10px] sm:text-xs font-bold uppercase tracking-wide text-rose-200 flex items-center gap-1">
                 <span>↓</span>
                 <span className="whitespace-normal break-words leading-tight">{dict.expenses}</span>

@@ -47,6 +47,8 @@ export interface PicturesTabProps {
   customCategories?: CustomCategoryDef[];
   onDownloadBinary: (bytes: Uint8Array, fileName: string, mimeType: string, successToast: string) => void;
   onToast: (msg: string) => void;
+  onFullscreenChange?: (open: boolean) => void;
+  closeFullscreenSignal?: number;
 }
 
 type SnappedCoordsMap = Record<string, { xPct: number; yPct: number }>;
@@ -532,6 +534,8 @@ export const PicturesTab = React.memo(function PicturesTab({
   customCategories = [],
   onDownloadBinary,
   onToast,
+  onFullscreenChange,
+  closeFullscreenSignal = 0,
 }: PicturesTabProps) {
   const [deckState, setDeckState] = useState<ArtDeckSessionState>(() =>
     getOrInitArtDeckSession(uiStyle, tabVisitCount)
@@ -541,6 +545,24 @@ export const PicturesTab = React.memo(function PicturesTab({
   const [spotVisibleCount, setSpotVisibleCount] = useState(ART_DETAIL_INITIAL_VISIBLE);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [savingPng, setSavingPng] = useState(false);
+
+  // Inform App back-navigation handler whenever the fullscreen artwork viewer opens or closes
+  useEffect(() => {
+    onFullscreenChange?.(fullscreenOpen);
+  }, [fullscreenOpen, onFullscreenChange]);
+
+  useEffect(() => {
+    return () => {
+      onFullscreenChange?.(false);
+    };
+  }, [onFullscreenChange]);
+
+  // Collapse fullscreen artwork when hardware/system Back button fires from App.tsx
+  useEffect(() => {
+    if (closeFullscreenSignal > 0) {
+      setFullscreenOpen(false);
+    }
+  }, [closeFullscreenSignal]);
 
   // Reset pagination back to first 20 transactions whenever selected hotspot changes
   useEffect(() => {

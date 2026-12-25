@@ -125,10 +125,10 @@ const GUIDE_STYLE_THEMES: Record<UiStyle, GuideThemeConfig> = {
     toggleBadge: '💎',
     togglePillText: (lang) => pickLang(lang, 'Crystal guide', 'Гайд · 3 шага', 'Гайд · 3 кроки'),
     containerClass:
-      'rounded-2xl border border-cyan-300/35 bg-gradient-to-br from-cyan-400/15 via-indigo-400/10 to-fuchsia-400/10 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]',
+      'rounded-2xl border border-cyan-300/35 bg-gradient-to-br from-cyan-400/18 via-indigo-400/12 to-fuchsia-400/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]',
     headerAccentClass: 'text-cyan-700 dark:text-cyan-200',
     stepCardClass:
-      'rounded-xl border border-white/30 dark:border-cyan-200/20 bg-white/45 dark:bg-white/[0.06] backdrop-blur-sm px-2.5 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]',
+      'rounded-xl border border-white/30 dark:border-cyan-200/20 bg-white/75 dark:bg-slate-900/65 px-2.5 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]',
     stepBadgeClass:
       'rounded-full bg-gradient-to-tr from-cyan-500 via-sky-500 to-indigo-500 text-white shadow-sm',
     stepMarkers: ['1', '2', '3'],
@@ -138,7 +138,7 @@ const GUIDE_STYLE_THEMES: Record<UiStyle, GuideThemeConfig> = {
       'rounded-xl border border-cyan-400/30 bg-cyan-500/10 text-cyan-950 dark:text-cyan-100',
     ctaEmoji: '💎',
     ctaClass:
-      'rounded-full border border-white/40 bg-gradient-to-r from-cyan-500/90 via-sky-500/90 to-indigo-500/90 hover:brightness-110 text-white shadow-md backdrop-blur-sm',
+      'rounded-full border border-white/40 bg-gradient-to-r from-cyan-500/95 via-sky-500/95 to-indigo-500/95 hover:brightness-110 text-white shadow-md',
   },
   neomorph: {
     fontFamily: "'Balsamiq Sans', 'Comfortaa', sans-serif",

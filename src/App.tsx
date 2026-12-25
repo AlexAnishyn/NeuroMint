@@ -466,9 +466,11 @@ export default function App() {
   const [opsSelectionActive, setOpsSelectionActive] = useState<boolean>(false);
   const [utilSelectionActive, setUtilSelectionActive] = useState<boolean>(false);
   const [analyticsDrillActive, setAnalyticsDrillActive] = useState<boolean>(false);
+  const [pictureFullscreenOpen, setPictureFullscreenOpen] = useState<boolean>(false);
   const [opsClearSelSig, setOpsClearSelSig] = useState<number>(0);
   const [utilClearSelSig, setUtilClearSelSig] = useState<number>(0);
   const [analyticsCloseDrillSig, setAnalyticsCloseDrillSig] = useState<number>(0);
+  const [pictureCloseFullscreenSig, setPictureCloseFullscreenSig] = useState<number>(0);
   const lastBackPressRef = useRef<number | null>(null);
   const mountedTabs = useAppStore((s) => s.mountedTabs);
   const setMountedTabs = useAppStore((s) => s.setMountedTabs);
@@ -3154,6 +3156,7 @@ export default function App() {
     hasPendingDelete: false,
     hasDatePicker: false,
     hasFullscreenChart: false,
+    hasFullscreenPicture: false,
     calendarOpen: false,
     settingsOpen: false,
     voiceOpen: false,
@@ -3175,6 +3178,7 @@ export default function App() {
     hasPendingDelete: Boolean(pendingDelete),
     hasDatePicker: Boolean(datePickerReq),
     hasFullscreenChart: Boolean(fullscreenChart),
+    hasFullscreenPicture: activeTab === 'pictures' && pictureFullscreenOpen,
     calendarOpen,
     settingsOpen,
     voiceOpen,
@@ -3229,6 +3233,7 @@ export default function App() {
         hasPendingDelete: s.hasPendingDelete,
         hasDatePicker: s.hasDatePicker,
         hasFullscreenChart: s.hasFullscreenChart,
+        hasFullscreenPicture: s.hasFullscreenPicture,
         hasOpenModal,
         hasActiveSelection:
           (s.activeTab === 'operations' && s.opsSelectionActive) ||
@@ -3253,6 +3258,9 @@ export default function App() {
           return true;
         case 'close_fullscreen_chart':
           setFullscreenChart(null);
+          return true;
+        case 'close_fullscreen_picture':
+          setPictureCloseFullscreenSig((n) => n + 1);
           return true;
         case 'close_modal':
           if (s.gdriveHandoffOpen) setGdriveHandoffOpen(false);
@@ -3651,6 +3659,8 @@ export default function App() {
                   periodLabel={periodLabel}
                   onDownloadBinary={handleDownloadBinary}
                   onToast={showToast}
+                  onFullscreenChange={setPictureFullscreenOpen}
+                  closeFullscreenSignal={pictureCloseFullscreenSig}
                 />
               </Suspense>
             </div>

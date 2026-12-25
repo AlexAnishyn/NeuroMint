@@ -40,6 +40,7 @@ test('resolveBackAction respects strict priority order (modals > selection > dri
     hasPendingDelete: false,
     hasDatePicker: false,
     hasFullscreenChart: false,
+    hasFullscreenPicture: false,
     hasOpenModal: false,
     hasActiveSelection: false,
     hasAnalyticsDrill: false,
@@ -50,6 +51,8 @@ test('resolveBackAction respects strict priority order (modals > selection > dri
   assert.equal(resolveBackAction({ ...base, hasPendingDelete: true, hasOpenModal: true }), 'close_confirm_delete');
   assert.equal(resolveBackAction({ ...base, hasDatePicker: true, hasOpenModal: true }), 'close_date_picker');
   assert.equal(resolveBackAction({ ...base, hasFullscreenChart: true, hasAnalyticsDrill: true }), 'close_fullscreen_chart');
+  assert.equal(resolveBackAction({ ...base, hasFullscreenPicture: true, tabHistoryLength: 2 }), 'close_fullscreen_picture');
+  assert.equal(resolveBackAction({ ...base, hasFullscreenChart: true, hasFullscreenPicture: true }), 'close_fullscreen_chart');
   assert.equal(resolveBackAction({ ...base, hasOpenModal: true, hasActiveSelection: true }), 'close_modal');
   assert.equal(resolveBackAction({ ...base, hasActiveSelection: true, hasActiveSearch: true }), 'cancel_selection');
   assert.equal(resolveBackAction({ ...base, hasAnalyticsDrill: true, tabHistoryLength: 2 }), 'exit_analytics_drill');

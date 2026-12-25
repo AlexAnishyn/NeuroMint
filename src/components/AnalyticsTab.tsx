@@ -1074,7 +1074,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                   className="absolute top-2 right-2 z-10 flex items-center gap-1"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="inline-flex items-center rounded-lg bg-slate-900/12 dark:bg-white/12 backdrop-blur-xs border border-slate-500/20 overflow-hidden">
+                  <div className="inline-flex items-center rounded-lg bg-slate-900/15 dark:bg-slate-800/80 border border-slate-500/20 overflow-hidden">
                     <button
                       type="button"
                       data-testid="drill-zoom-out"

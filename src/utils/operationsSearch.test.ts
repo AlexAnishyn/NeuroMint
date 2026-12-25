@@ -266,5 +266,233 @@ describe('operationsSearch', () => {
       ['6']
     );
   });
+
+  it('expands broad semantic queries like "расходы на питание" across literal hits, groceries, cafes, and individual food items without false positives', () => {
+    const richTxs: Transaction[] = [
+      {
+        id: 'food_literal',
+        title: 'Питание в столовой',
+        amount: 260,
+        currency: 'UAH',
+        amountUAH: 260,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-12-02',
+      },
+      {
+        id: 'grocery_cat',
+        title: 'Сильпо',
+        amount: 1450,
+        currency: 'UAH',
+        amountUAH: 1450,
+        type: 'expense',
+        category: '🛒 Продукты',
+        date: '2026-12-03',
+      },
+      {
+        id: 'grocery_store_other',
+        title: 'АТБ вечерняя закупка',
+        amount: 640,
+        currency: 'UAH',
+        amountUAH: 640,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-12-04',
+      },
+      {
+        id: 'food_items_1',
+        title: 'Хлеб, молоко, сыр',
+        amount: 310,
+        currency: 'UAH',
+        amountUAH: 310,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-12-05',
+      },
+      {
+        id: 'food_items_2',
+        title: 'Курица и яйца на базаре',
+        amount: 420,
+        currency: 'UAH',
+        amountUAH: 420,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-12-06',
+      },
+      {
+        id: 'food_items_3',
+        title: 'Помидоры, огурцы, яблоки, гречка',
+        amount: 380,
+        currency: 'UAH',
+        amountUAH: 380,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-12-07',
+      },
+      {
+        id: 'cafe_cat',
+        title: 'Бизнес-ланч и кофе',
+        amount: 390,
+        currency: 'UAH',
+        amountUAH: 390,
+        type: 'expense',
+        category: '☕ Кафе',
+        date: '2026-12-08',
+      },
+      {
+        id: 'pizza_other',
+        title: 'Пицца доставка Glovo',
+        amount: 550,
+        currency: 'UAH',
+        amountUAH: 550,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-12-09',
+      },
+      // Must NOT match "расходы на питание"
+      {
+        id: 'income_salary',
+        title: 'Зарплата',
+        amount: 50000,
+        currency: 'UAH',
+        amountUAH: 50000,
+        type: 'income',
+        category: '💰 Зарплата',
+        date: '2026-12-01',
+      },
+      {
+        id: 'util_water',
+        title: 'Вода по счетчику',
+        amount: 480,
+        currency: 'UAH',
+        amountUAH: 480,
+        type: 'expense',
+        category: '💡 Коммуналка',
+        date: '2026-12-10',
+      },
+      {
+        id: 'car_oil',
+        title: 'Замена масла и фильтра',
+        amount: 3200,
+        currency: 'UAH',
+        amountUAH: 3200,
+        type: 'expense',
+        category: '🚗 Транспорт',
+        date: '2026-12-11',
+      },
+      {
+        id: 'metro_ride',
+        title: 'Поездка в метро',
+        amount: 16,
+        currency: 'UAH',
+        amountUAH: 16,
+        type: 'expense',
+        category: '🚗 Транспорт',
+        date: '2026-12-12',
+      },
+      {
+        id: 'health_pharmacy',
+        title: 'Аптека витамины и таблетки',
+        amount: 720,
+        currency: 'UAH',
+        amountUAH: 720,
+        type: 'expense',
+        category: '💊 Здоровье',
+        date: '2026-12-13',
+      },
+      {
+        id: 'health_dentist',
+        title: 'Стоматолог лечение зуба',
+        amount: 2500,
+        currency: 'UAH',
+        amountUAH: 2500,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-12-14',
+      },
+      {
+        id: 'lawyer_not_rice',
+        title: 'Консультация юриста',
+        amount: 1500,
+        currency: 'UAH',
+        amountUAH: 1500,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-12-15',
+      },
+    ];
+
+    const expectedAllFoodIds = [
+      'food_literal',
+      'grocery_cat',
+      'grocery_store_other',
+      'food_items_1',
+      'food_items_2',
+      'food_items_3',
+      'cafe_cat',
+      'pizza_other',
+    ];
+
+    // Broad RU query "расходы на питание" pulls literal "Питание", "🛒 Продукты", supermarkets,
+    // individual food items ("хлеб, молоко, сыр", "курица и яйца", "помидоры..."), AND cafes/pizza,
+    // while strictly excluding income, utility water, car oil, metro ride, health, and "юрист" (not "рис"!)
+    assert.deepEqual(
+      filterTransactionsBySearch(richTxs, 'расходы на питание', 'ru', 'UAH', RATES).map((t) => t.id),
+      expectedAllFoodIds
+    );
+
+    // Ukrainian broad query "витрати на харчування" & English "food" work identically
+    assert.deepEqual(
+      filterTransactionsBySearch(richTxs, 'витрати на харчування', 'uk', 'UAH', RATES).map((t) => t.id),
+      expectedAllFoodIds
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(richTxs, 'food', 'en', 'UAH', RATES).map((t) => t.id),
+      expectedAllFoodIds
+    );
+
+    // "продукты" pulls groceries category, supermarkets, and individual grocery items (excluding cafe-only)
+    const groceriesIds = filterTransactionsBySearch(richTxs, 'продукты', 'ru', 'UAH', RATES).map((t) => t.id);
+    assert.ok(groceriesIds.includes('grocery_cat'));
+    assert.ok(groceriesIds.includes('grocery_store_other'));
+    assert.ok(groceriesIds.includes('food_items_1'));
+    assert.ok(groceriesIds.includes('food_items_2'));
+    assert.ok(groceriesIds.includes('food_items_3'));
+    assert.ok(!groceriesIds.includes('cafe_cat'));
+    assert.ok(!groceriesIds.includes('util_water'));
+    assert.ok(!groceriesIds.includes('car_oil'));
+
+    // Combining broad + narrow ("питание в кафе" or "продукты сильпо") narrows accurately
+    const cafeOnlyIds = filterTransactionsBySearch(richTxs, 'питание в кафе', 'ru', 'UAH', RATES).map((t) => t.id);
+    assert.ok(cafeOnlyIds.includes('cafe_cat'));
+    assert.ok(cafeOnlyIds.includes('pizza_other'));
+    assert.ok(!cafeOnlyIds.includes('food_items_1'));
+
+    assert.deepEqual(
+      filterTransactionsBySearch(richTxs, 'продукты сильпо', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['grocery_cat']
+    );
+
+    // Specific item/store queries stay precise (do NOT over-expand to every grocery record)
+    assert.deepEqual(
+      filterTransactionsBySearch(richTxs, 'хлеб', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['food_items_1']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(richTxs, 'сильпо', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['grocery_cat']
+    );
+
+    // Other broad semantic domains work just as cleanly:
+    assert.deepEqual(
+      filterTransactionsBySearch(richTxs, 'расходы на здоровье', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['health_pharmacy', 'health_dentist']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(richTxs, 'расходы на транспорт', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['car_oil', 'metro_ride']
+    );
+  });
 });
+
 

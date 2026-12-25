@@ -82,150 +82,439 @@ function tokenMatchesWord(token: string, word: string): boolean {
 }
 
 /**
- * Semantic concept groups so vague spoken / descriptive queries
- * ("на машину", "поесть вкусного", "за квартиру", "лекарства", "на отдых", "получил за работу")
- * find relevant operations even when the exact word isn't written in the comment.
+ * Semantic concept groups so natural / descriptive queries
+ * ("расходы на питание", "продукты", "на машину", "поесть вкусного",
+ * "за квартиру", "здоровье", "лекарства", "на отдых", "получил за работу")
+ * semantically find ALL relevant categories, stores, and individual items
+ * even when the exact query word isn't written in the comment.
+ *
+ * - `broadTriggers`: umbrella/category words ("питание", "еда", "продукты", "транспорт", "здоровье")
+ *   that ALWAYS expand semantically across all matching concepts + direct literal hits.
+ * - `specificTriggers`: concrete stores/items/brands ("сильпо", "хлеб", "кофе", "окко", "спотифай")
+ *   that prefer direct literal/cross-script matches first when present, falling back to the
+ *   concept only when no direct match exists.
  */
 interface ConceptGroup {
   id: string;
-  triggers: string[];
-  targetTerms: string[];
+  broadTriggers: string[];
+  specificTriggers: string[];
+  /** Whole-word matches (especially short words like "сыр", "рис", "сок", "чай", "бар", "атб") */
+  exactTargetWords: string[];
+  /** Word-prefix stems (len >= 4) checked via `word.startsWith(stem)` — zero substring false positives */
+  prefixTargetStems: string[];
+  /** Multi-word phrases checked via `fullText.includes(phrase)` */
+  phraseTargets?: string[];
+  /** Category ids / normalized category stems that immediately assign this concept */
+  categoryStems?: string[];
+  /** Category stems where ambiguous item words should NOT falsely assign this concept */
+  excludeCategoryStems?: string[];
 }
 
 const SEMANTIC_CONCEPTS: ConceptGroup[] = [
   {
-    id: 'cafe_dining',
-    triggers: [
-      'поесть', 'покушать', 'перекус', 'перекусить', 'обед', 'обедал', 'ужин', 'ужинал',
-      'завтрак', 'завтракал', 'вкусн', 'вкусняшк', 'кофе', 'кофейн', 'капучин', 'латте',
-      'эспрессо', 'чай', 'ресторан', 'бар', 'паб', 'пицц', 'суши', 'ролл', 'бургер',
-      'шаурм', 'фастфуд', 'макдональд', 'кфс', 'десерт', 'торт', 'пирожн', 'булочк',
-      'выпечк', 'круассан', 'столов', 'кафе', 'кафешк', 'попил', 'поели', 'еда',
-      'поисти', 'ижа', 'вечеря', 'обид', 'сниданок', 'кава', 'кавярн', 'смачн',
-      'eat', 'eating', 'food', 'dinner', 'lunch', 'breakfast', 'coffee', 'cafe', 'restaurant', 'snack', 'pizza', 'sushi',
+    id: 'groceries',
+    broadTriggers: [
+      'питани', 'харчуван', 'харч', 'еда', 'еду', 'еды', 'еде', 'едой', 'ижа', 'ижу', 'ижи',
+      'провиз', 'продоволь', 'поест', 'покушат', 'кушат', 'поист', 'продукт', 'закупк',
+      'бакале', 'супермаркет', 'food', 'meal', 'meals', 'grocer', 'supermarket', 'nutrition',
     ],
-    targetTerms: [
-      'кафе', 'cafe', 'кофе', 'капучино', 'ужин', 'обед', 'завтрак', 'ресторан', 'пицца',
-      'суши', 'бургер', 'еда', 'круассан', 'чай', 'бар', 'доставка', 'coffee', 'dinner', 'lunch',
+    specificTriggers: [
+      'магазин', 'маркет', 'сильпо', 'атб', 'фора', 'ашан', 'новус', 'варус', 'таврия',
+      'пятерочк', 'магнит', 'перекресток', 'лент', 'вкусвил', 'овощ', 'фрукт', 'молок',
+      'хлеб', 'хлиб', 'мясо', 'сыр', 'сир', 'рыб', 'риб', 'куриц', 'курк', 'яйц', 'творог',
+      'колбас', 'ковбас', 'картош', 'картопл', 'помидор', 'огурц', 'базар', 'рынок', 'ринок',
+      'market', 'lidl', 'biedronk', 'auchan', 'silpo', 'atb', 'novus', 'varus', 'fora',
+    ],
+    categoryStems: ['продукт', 'grocer'],
+    excludeCategoryStems: ['коммунал', 'комунал', 'utilit', 'транспорт', 'transport', 'кафе', 'кав', 'cafe', 'dining'],
+    exactTargetWords: [
+      // Core food words & short items (whole-word only so "рис" never hits "турист", "сок" never hits "носок")
+      'еда', 'еду', 'еды', 'еде', 'едой', 'ижа', 'ижу', 'ижи', 'food', 'meal',
+      'атб', 'atb', 'фора', 'форы', 'форе', 'fora', 'lidl', 'aldi', 'spar', 'eko', 'эко',
+      'хлеб', 'хлеба', 'хлебу', 'хлиб', 'хлиба', 'батон', 'булка', 'булки', 'лаваш', 'багет', 'bread',
+      'сыр', 'сыра', 'сыры', 'сыру', 'сыром', 'сырок', 'сырки', 'сир', 'сиру', 'сири', 'cheese',
+      'мясо', 'мяса', 'мясу', 'мясом', 'мясной', 'фарш', 'филе', 'сало', 'сала', 'стейк', 'meat', 'beef', 'pork',
+      'рыба', 'рыбы', 'рыбу', 'рыбой', 'риба', 'риби', 'рибу', 'икра', 'икры', 'fish', 'tuna',
+      'яйца', 'яйцо', 'яиц', 'яйця', 'яйце', 'яец', 'egg', 'eggs',
+      'рис', 'риса', 'рису', 'рисом', 'rice',
+      'сок', 'сока', 'соки', 'соку', 'соком', 'juice',
+      'чай', 'чая', 'чаю', 'чаем', 'чаек', 'чайку', 'tea',
+      'мед', 'меда', 'меду', 'медом', 'honey',
+      'лук', 'лука', 'луку', 'лучок', 'onion',
+      'соль', 'соли', 'силь', 'salt',
+      'мука', 'муки', 'муку', 'flour',
+      'каша', 'каши', 'кашу', 'крупа', 'крупы', 'крупу',
+      'суп', 'супа', 'супы', 'борщ', 'борща', 'плов', 'плова', 'блины', 'блин',
+      'торт', 'торта', 'торты', 'кекс', 'кексы', 'пирог', 'пироги',
+      'орех', 'орехи', 'орехов', 'горих', 'nuts',
+      'квас', 'кола', 'колы', 'колу', 'pepsi', 'cola', 'вино', 'вина', 'пиво', 'пива',
+      'киви', 'лайм', 'дыня', 'дыни', 'груша', 'груши', 'слива', 'сливы', 'вишня', 'тыква', 'перец', 'перца',
+      'масло', 'масла', 'маслу', 'олия', 'олии', 'oil', 'butter',
+      'молоко', 'молока', 'кефир', 'йогурт', 'творог', 'сливки', 'milk',
+      'кура', 'куры', 'гусь', 'утка', 'утки', 'печень', 'паштет',
+      'сахар', 'цукор', 'sugar', 'какао', 'cocoa', 'чипсы', 'снеки', 'вафли', 'зефир', 'халва', 'изюм',
+      'грибы', 'гриб', 'укроп', 'салат', 'горох', 'пшено', 'манка', 'лапша', 'паста', 'pasta',
+      'томат', 'чеснок', 'свекла', 'буряк', 'редис', 'шпинат', 'манго', 'банан', 'арбуз', 'кавун', 'лимон', 'хурма',
+      'яблоко', 'яблоки', 'яблок', 'яблука', 'яблуко', 'apple', 'apples',
+      'бананы', 'огурец', 'огурцы', 'томаты', 'морковь', 'капуста', 'фасоль', 'гречка', 'овсянка',
+      'курица', 'курицы', 'курицу', 'курятина', 'говядина', 'свинина', 'индейка', 'колбаса', 'сосиски', 'ветчина', 'бекон',
+      'пельмени', 'вареники', 'сырники', 'котлеты', 'креветки', 'лосось', 'семга', 'форель', 'селедка', 'тунец',
+      'шоколад', 'печенье', 'конфеты', 'мороженое', 'сметана', 'ряженка', 'брынза', 'майонез', 'кетчуп', 'горчица',
+    ],
+    prefixTargetStems: [
+      'продукт', 'питани', 'харчуван', 'харч', 'провиз', 'продоволь', 'бакале', 'гастрон',
+      'супермаркет', 'магазин', 'маркет', 'закупк', 'закупил', 'базар', 'рынок', 'ринок', 'ярмарк',
+      // Supermarkets & chains (UA / EU / RU / US)
+      'сильп', 'silpo', 'новус', 'novus', 'варус', 'varus', 'ашан', 'auchan', 'таври', 'tavria',
+      'фоззи', 'fozzy', 'велмарт', 'velmart', 'welmart', 'мегамаркет', 'megamarket', 'билла', 'billa',
+      'лидл', 'бедронк', 'biedronk', 'кауфланд', 'kaufland', 'carrefour', 'tesco', 'walmart', 'costco',
+      'пятероч', 'магнит', 'перекрест', 'вкусвил', 'дикси', 'азбук', 'самокат', 'grocer', 'supermarket',
+      // Dairy & eggs
+      'молок', 'молоч', 'творог', 'творож', 'кефир', 'сметан', 'йогурт', 'ряженк', 'сливк', 'вершк',
+      'брынз', 'бринз', 'моцарел', 'пармез', 'сулугун', 'сырник', 'сирник', 'маргарин', 'сгущен', 'яичн',
+      // Meat, poultry, deli, fish, seafood
+      'куриц', 'курин', 'курят', 'курк', 'говяд', 'ялович', 'свинин', 'индейк', 'индич', 'баранин', 'телятин',
+      'кролик', 'колбас', 'ковбас', 'сосиск', 'сардел', 'ветчин', 'шинк', 'бекон', 'салями', 'хамон', 'балык',
+      'пельмен', 'вареник', 'хинкал', 'мант', 'котлет', 'наггет', 'фрикадел', 'тефтел', 'полуфабрик',
+      'лосос', 'семг', 'форел', 'селед', 'оселед', 'скумбр', 'хек', 'минта', 'кревет', 'кальмар', 'миди',
+      'морепрод', 'крабов', 'рыбн', 'рибн', 'мясн',
+      // Bakery & sweets
+      'хлеб', 'хлиб', 'батон', 'булоч', 'выпеч', 'випич', 'пекарн', 'пирож', 'круассан', 'маффин', 'пончик',
+      'вафл', 'печень', 'печив', 'пряник', 'сухар', 'сушк', 'баранк', 'шоколад', 'конфет', 'цукерк', 'зефир',
+      'мармелад', 'халв', 'морожен', 'морозив', 'сладост', 'солодощ', 'десерт', 'бисквит', 'рулет', 'эклер',
+      'тортик', 'варен', 'джем', 'повидл', 'нутелл', 'nutella', 'сгущенк',
+      // Vegetables & greens
+      'овощ', 'овоч', 'фрукт', 'ягод', 'зелен', 'картош', 'картопл', 'картофел', 'помидор', 'томат',
+      'огурц', 'огуре', 'огирк', 'капуст', 'морков', 'моркв', 'свекл', 'буряк', 'перец', 'перц', 'баклажан',
+      'кабач', 'тыкв', 'гарбуз', 'чеснок', 'часник', 'редис', 'броккол', 'шпинат', 'салат', 'укроп', 'петруш',
+      'базилик', 'кинз', 'руккол', 'цибул', 'гриб', 'шампиньон', 'вешенк', 'фасол', 'квасол', 'кукуруз',
+      // Fruits & berries
+      'яблок', 'яблук', 'банан', 'апельсин', 'мандарин', 'лимон', 'грейпфрут', 'груш', 'виноград', 'арбуз',
+      'кавун', 'клубник', 'полуниц', 'малин', 'черник', 'лохин', 'голубик', 'ежевик', 'вишн', 'черешн',
+      'персик', 'нектарин', 'абрикос', 'ананас', 'гранат', 'авокад', 'хурм', 'смородин', 'клюкв', 'облепих',
+      // Grains, pasta, pantry, oils, sauces
+      'гречк', 'гречан', 'овсян', 'вивс', 'макарон', 'спагет', 'лапш', 'вермишел', 'пшен', 'перлов',
+      'булгур', 'кускус', 'чечевиц', 'горох', 'хлопь', 'мюсл', 'гранол', 'сахар', 'цукор', 'специ', 'приправ',
+      'соус', 'майонез', 'кетчуп', 'горчиц', 'уксус', 'оливков', 'подсолнеч', 'соняшник', 'сливочн',
+      'консерв', 'тушенк', 'шпрот', 'паштет', 'оливк', 'маслин', 'чипс', 'снек', 'попкорн', 'сухофрукт',
+      'кураг', 'чернослив', 'финик', 'семечк', 'насиння', 'фисташ', 'миндал', 'кешью', 'арахис', 'фундук', 'орех',
+      // Beverages
+      'напит', 'напо', 'лимонад', 'пепси', 'фант', 'спрайт', 'минерал', 'моршин', 'боржом', 'бонакв',
+      'компот', 'морс', 'какао', 'энергет', 'питьев', 'бутилир',
+      // English groceries
+      'chicken', 'turkey', 'sausage', 'bacon', 'salmon', 'shrimp', 'yogurt', 'cream', 'vegetabl', 'fruit',
+      'tomato', 'potato', 'cucumber', 'carrot', 'cabbage', 'banana', 'orange', 'lemon', 'grape', 'berr',
+      'strawberr', 'avocado', 'bread', 'bakery', 'oatmeal', 'buckwheat', 'spaghetti', 'noodle', 'chocolat',
+      'cookie', 'candy', 'snack', 'cereal', 'sauce', 'ketchup', 'mayo', 'spice', 'olive', 'beverage', 'drink',
+    ],
+    phraseTargets: [
+      'zakaz ua', 'заказ юа', 'доставка продуктов', 'доставка еды', 'питьевая вода', 'бутылка воды',
+      'сливочное масло', 'подсолнечное масло', 'оливковое масло', 'масло сливоч', 'metro cash',
+      'whole foods', 'trader joe', 'продуктовый магазин', 'мясная лавка', 'овощная лавка',
     ],
   },
   {
-    id: 'groceries',
-    triggers: [
-      'супермаркет', 'магазин', 'маркет', 'сильпо', 'атб', 'фора', 'ашан', 'новус',
-      'метро', 'варус', 'таврия', 'пятерочк', 'магнит', 'перекресток', 'лента',
-      'продукт', 'овощ', 'фрукт', 'молок', 'хлеб', 'мясо', 'сыр', 'рыб', 'бакале',
-      'закупк', 'закупил', 'еда домой', 'домой ед', 'базар', 'рынок',
-      'продукти', 'сильпо', 'супермаркет', 'grocery', 'groceries', 'supermarket', 'market',
+    id: 'cafe_dining',
+    broadTriggers: [
+      'питани', 'харчуван', 'харч', 'еда', 'еду', 'еды', 'еде', 'едой', 'ижа', 'ижу', 'ижи',
+      'поест', 'покушат', 'кушат', 'поист', 'food', 'meal', 'meals', 'dining',
+      'кафе', 'кафешк', 'кавярн', 'cafe', 'ресторан', 'restaurant', 'общепит', 'заведен', 'фастфуд',
     ],
-    targetTerms: [
-      'продукты', 'продукти', 'groceries', 'супермаркет', 'сильпо', 'атб', 'фора', 'ашан', 'магазин', 'маркет', 'хлеб', 'молоко', 'овощи', 'фрукты',
+    specificTriggers: [
+      'перекус', 'перекусить', 'обед', 'обедал', 'ужин', 'ужинал', 'завтрак', 'завтракал', 'ланч',
+      'вкусн', 'вкусняшк', 'кофе', 'кофейн', 'капучин', 'латте', 'эспрессо', 'чай', 'бар', 'паб',
+      'пицц', 'суши', 'ролл', 'бургер', 'шаурм', 'кебаб', 'донер', 'макдональд', 'макдак', 'mcdonald',
+      'кфс', 'kfc', 'пузат', 'глово', 'glovo', 'десерт', 'торт', 'пирожн', 'булочк', 'выпечк',
+      'круассан', 'столов', 'попил', 'поели', 'вечеря', 'обид', 'сниданок', 'кава', 'смачн',
+      'eat', 'eating', 'dinner', 'lunch', 'breakfast', 'coffee', 'snack', 'pizza', 'sushi', 'burger',
+      'starbucks', 'dominos',
+    ],
+    categoryStems: ['кафе', 'кав', 'cafe', 'dining'],
+    exactTargetWords: [
+      'кафе', 'cafe', 'кофе', 'кава', 'кави', 'каву', 'coffee', 'латте', 'latte', 'раф', 'матча', 'чай', 'tea',
+      'обед', 'обеда', 'обид', 'ужин', 'ужина', 'вечеря', 'ланч', 'lunch', 'dinner', 'еда', 'еду', 'еды', 'food',
+      'бар', 'баре', 'бара', 'паб', 'пабе', 'pub', 'суши', 'sushi', 'ролл', 'роллы', 'пицца', 'pizza',
+      'кфс', 'kfc', 'мак', 'маке', 'вог кафе', 'фобо', 'рамен', 'ramen', 'стейк', 'steak', 'паста', 'салат',
+      'торт', 'десерт', 'булка', 'пиво', 'вино', 'коктейль', 'смузи', 'фреш', 'glovo', 'глово', 'wolt',
+    ],
+    prefixTargetStems: [
+      'кафе', 'кавярн', 'кофейн', 'ресторан', 'restaurant', 'столов', 'буфет', 'бистро', 'bistro',
+      'пекарн', 'кондитер', 'пиццери', 'суши', 'капучин', 'эспрессо', 'американо', 'круассан',
+      'завтрак', 'снидан', 'breakfast', 'обед', 'ужин', 'вечер', 'перекус', 'пицц', 'бургер', 'burger',
+      'шаурм', 'шаверм', 'кебаб', 'донер', 'хотдог', 'фастфуд', 'макдональд', 'макдак', 'mcdonald',
+      'старбакс', 'starbucks', 'доминос', 'dominos', 'пузат', 'челентан', 'мафия', 'еврази', 'сушия',
+      'хинкал', 'хачапур', 'шашлык', 'вареничн', 'блинн', 'чебуреч', 'пончик', 'пирожн', 'десерт',
+      'морожен', 'кальян', 'коктейл', 'питани', 'харчуван', 'dining', 'bakery', 'canteen', 'coffee',
+    ],
+    phraseTargets: [
+      'bolt food', 'болт фуд', 'uber eats', 'убер итс', 'aroma kava', 'арома кава', 'бизнес ланч',
+      'fast food', 'coffee shop', 'доставка еды', 'burger king', 'бургер кинг', 'papa johns',
+      'lviv croissants', 'львовские круассаны', 'львівські круасани',
     ],
   },
   {
     id: 'transport_car',
-    triggers: [
-      'машин', 'авто', 'автомобил', 'тачк', 'бензин', 'топлив', 'заправк', 'заправил',
-      'дизел', 'солярк', 'газ на авто', 'такси', 'убер', 'болт', 'уклон', 'метро',
-      'автобус', 'маршрутк', 'трамвай', 'троллейбус', 'поезд', 'электричк', 'билет',
-      'проезд', 'поездк', 'дорог', 'добирал', 'ездил', 'парковк', 'мойк', 'шиномонтаж',
-      'сто', 'окко', 'вог', 'wog', 'socar', 'транспорт', 'перелет', 'самолет', 'авиа',
-      'пальне', 'поиздк', 'дорога', 'car', 'auto', 'fuel', 'gas', 'petrol', 'taxi', 'uber', 'bolt', 'metro', 'bus', 'train', 'transport', 'commute', 'travel',
+    broadTriggers: [
+      'транспорт', 'машин', 'авто', 'автомобил', 'тачк', 'топлив', 'пальне', 'дорог', 'поездк',
+      'поиздк', 'проезд', 'произд', 'transport', 'car', 'auto', 'commute', 'fuel',
     ],
-    targetTerms: [
-      'транспорт', 'transport', 'бензин', 'окко', 'wog', 'заправка', 'такси', 'убер', 'болт', 'метро', 'авто', 'машина', 'проезд', 'билет', 'парковка', 'топливо', 'fuel',
+    specificTriggers: [
+      'бензин', 'бенз', 'заправк', 'заправил', 'дизел', 'солярк', 'такси', 'убер', 'болт', 'уклон',
+      'метро', 'автобус', 'маршрутк', 'трамвай', 'троллейбус', 'поезд', 'электричк', 'билет', 'квиток',
+      'добирал', 'ездил', 'парковк', 'мойк', 'шиномонтаж', 'сто', 'окко', 'вог', 'wog', 'socar', 'shell',
+      'брсм', 'brsm', 'укрнафт', 'азс', 'самолет', 'перелет', 'авиа',
+      'gas', 'petrol', 'taxi', 'uber', 'bolt', 'uklon', 'metro', 'bus', 'train', 'parking',
+    ],
+    categoryStems: ['транспорт', 'transport'],
+    exactTargetWords: [
+      'авто', 'auto', 'car', 'сто', 'азс', 'окко', 'okko', 'вог', 'wog', 'кло', 'klo', 'upg', 'брсм', 'brsm',
+      'shell', 'socar', 'uber', 'убер', 'bolt', 'болт', 'uklon', 'уклон', 'такси', 'taxi', 'метро', 'metro',
+      'bus', 'train', 'fuel', 'gas', 'petrol', 'уз', 'мойка', 'мойку', 'шины', 'шин', 'осаго', 'каско', 'пдд',
+    ],
+    prefixTargetStems: [
+      'транспорт', 'transport', 'машин', 'автомоб', 'бензин', 'дизел', 'солярк', 'топлив', 'пальне',
+      'заправк', 'такси', 'автобус', 'маршрут', 'трамва', 'троллейбус', 'поезд', 'потяг', 'электрич',
+      'билет', 'квиток', 'проезд', 'произд', 'парков', 'parking', 'мойк', 'автомой', 'шиномонтаж',
+      'автосервис', 'техосмотр', 'запчаст', 'резин', 'колес', 'антифриз', 'незамерз', 'эвакуатор',
+      'укрзализ', 'блаблакар', 'blablacar', 'flixbus', 'укрнафт', 'дорог', 'перелет', 'авиа', 'самолет',
+    ],
+    phraseTargets: [
+      'замена масла', 'газ на авто', 'штраф пдд', 'страховка авто', 'ремонт авто', 'ремонт машины',
     ],
   },
   {
     id: 'housing_home',
-    triggers: [
-      'квартир', 'дом', 'жиль', 'житл', 'аренд', 'оренд', 'съем', 'снимал', 'снимаю',
-      'коммуналк', 'коммунальн', 'комуналк', 'свет', 'электричеств', 'вода', 'водоканал',
-      'отоплен', 'жкх', 'осбб', 'ремонт', 'мебел', 'хозяйств', 'бытов', 'квартплат',
-      'rent', 'apartment', 'flat', 'house', 'home', 'housing', 'utilities', 'bills', 'electricity', 'water',
+    broadTriggers: [
+      'жиль', 'житл', 'квартир', 'аренд', 'оренд', 'коммунал', 'комунал', 'жкх', 'ремонт',
+      'дом', 'хозяйств', 'бытов', 'housing', 'rent', 'utilities', 'apartment', 'home',
     ],
-    targetTerms: [
-      'жилье', 'житло', 'housing', 'аренда', 'оренда', 'квартира', 'дом', 'коммуналка', 'коммунальные', 'свет', 'вода', 'ремонт', 'rent',
+    specificTriggers: [
+      'съем', 'снимал', 'снимаю', 'свет', 'свитло', 'электричеств', 'электроэнерг', 'вода', 'водоканал',
+      'отоплен', 'опален', 'газ', 'осбб', 'жэк', 'жек', 'квартплат', 'мебел', 'посуд', 'бытхим',
+      'порошок', 'стирк', 'уборк', 'сантехник', 'электрик', 'эпицентр', 'икеа', 'ikea', 'jysk', 'юск',
+      'flat', 'house', 'bills', 'electricity', 'water', 'heating', 'furniture',
+    ],
+    categoryStems: ['жиль', 'житл', 'housing', 'коммунал', 'комунал', 'utilit'],
+    exactTargetWords: [
+      'дом', 'дома', 'дому', 'home', 'rent', 'flat', 'house', 'свет', 'света', 'свитло', 'вода', 'воды', 'воду',
+      'газ', 'газа', 'газу', 'жкх', 'жэк', 'жек', 'осбб', 'осб', 'дтек', 'дтэк', 'dtek', 'yasno', 'ясно',
+      'ikea', 'икеа', 'jysk', 'юск', 'лифт', 'мусор', 'bills', 'water',
+    ],
+    prefixTargetStems: [
+      'жиль', 'житл', 'housing', 'квартир', 'аренд', 'оренд', 'коммунал', 'комунал', 'utilit',
+      'электрич', 'электроэн', 'облэнерг', 'водоканал', 'отоплен', 'опален', 'теплоэн', 'теплосет',
+      'нафтогаз', 'облгаз', 'квартплат', 'домофон', 'ремонт', 'строймат', 'эпицентр', 'epicentr',
+      'леруа', 'leroy', 'мебел', 'посуд', 'порошок', 'стирк', 'уборк', 'клининг', 'сантехн', 'бытхим',
+      'хозяйств', 'electricity', 'heating', 'furniture', 'apartment',
+    ],
+    phraseTargets: [
+      'бытовая химия', 'вывоз мусора', 'горячая вода', 'холодная вода', 'съем квартиры',
     ],
   },
   {
     id: 'health_med',
-    triggers: [
-      'аптек', 'лекарств', 'таблетк', 'врач', 'доктор', 'больниц', 'клиник', 'анализ',
-      'стоматолог', 'зуб', 'витамин', 'здоров', 'лечен', 'медицин', 'лики', 'ликар',
-      'pharmacy', 'medicine', 'pills', 'doctor', 'hospital', 'clinic', 'dentist', 'health', 'vitamins',
+    broadTriggers: [
+      'здоров', 'медицин', 'лечен', 'ликуван', 'лекарств', 'лики', 'аптек',
+      'health', 'medical', 'medicine', 'pharmacy',
     ],
-    targetTerms: [
-      'здоровье', 'здоровя', 'health', 'аптека', 'лекарства', 'врач', 'клиника', 'витамины', 'стоматолог', 'pharmacy',
+    specificTriggers: [
+      'таблетк', 'врач', 'доктор', 'ликар', 'больниц', 'клиник', 'поликлиник', 'анализ', 'узи', 'мрт',
+      'рентген', 'стоматолог', 'зуб', 'витамин', 'бад', 'прививк', 'вакцин', 'массаж', 'терапевт',
+      'хирург', 'окулист', 'оптика', 'линз', 'очки', 'синево', 'дила', 'инвитро', 'анц', 'подорожник',
+      'pills', 'doctor', 'hospital', 'clinic', 'dentist', 'vitamins',
+    ],
+    categoryStems: ['здоров', 'health'],
+    exactTargetWords: [
+      'врач', 'врача', 'врачу', 'зуб', 'зубы', 'зубов', 'зуба', 'узи', 'мрт', 'кт', 'бад', 'бады',
+      'анц', 'anc', 'дила', 'dila', 'лики', 'мазь', 'бинт', 'очки', 'линзы', 'pills', 'lab',
+    ],
+    prefixTargetStems: [
+      'здоров', 'health', 'аптек', 'аптеч', 'лекарств', 'лечен', 'ликуван', 'медицин', 'медцентр',
+      'таблет', 'витамин', 'доктор', 'ликар', 'клиник', 'больниц', 'поликлиник', 'стоматолог', 'анализ',
+      'синево', 'synevo', 'инвитро', 'invitro', 'добробут', 'медиком', 'рентген', 'массаж', 'терапевт',
+      'хирург', 'окулист', 'оптик', 'линз', 'антибиот', 'сироп', 'капл', 'спрей', 'пластыр', 'градусн',
+      'тонометр', 'подорожн', 'бажаемо', 'прививк', 'вакцин', 'pharmacy', 'doctor', 'dentist', 'clinic', 'hospital', 'medical', 'medicine',
     ],
   },
   {
     id: 'entertainment',
-    triggers: [
-      'кино', 'фильм', 'театр', 'концерт', 'игр', 'подписк', 'нетфликс', 'netflix',
-      'спотифай', 'spotify', 'ютуб', 'youtube', 'отдых', 'прогулк', 'клуб', 'развлеч',
-      'розваг', 'музык', 'досуг', 'вечеринк', 'боулинг', 'бильярд', 'квест',
-      'cinema', 'movie', 'concert', 'games', 'gaming', 'subscription', 'music', 'entertainment', 'fun', 'leisure',
+    broadTriggers: [
+      'развлеч', 'розваг', 'отдых', 'видпочин', 'досуг', 'хобби', 'подписк',
+      'entertainment', 'leisure', 'fun', 'hobby', 'subscription',
     ],
-    targetTerms: [
-      'развлечения', 'розваги', 'entertainment', 'кино', 'концерт', 'подписка', 'spotify', 'netflix', 'игры', 'отдых',
+    specificTriggers: [
+      'кино', 'кинотеатр', 'фильм', 'театр', 'концерт', 'игр', 'стим', 'steam', 'playstation', 'xbox',
+      'нетфликс', 'netflix', 'спотифай', 'spotify', 'ютуб', 'youtube', 'megogo', 'мегого',
+      'прогулк', 'клуб', 'музык', 'вечеринк', 'боулинг', 'бильярд', 'квест', 'музей', 'выставк',
+      'аквапарк', 'книг', 'cinema', 'movie', 'concert', 'games', 'gaming', 'music',
+    ],
+    categoryStems: ['развлеч', 'розваг', 'leisure', 'entertain'],
+    exactTargetWords: [
+      'кино', 'киношку', 'клуб', 'игра', 'игры', 'игр', 'игру', 'steam', 'стим', 'xbox', 'psn',
+      'книга', 'книги', 'книгу', 'музей', 'цирк', 'квест', 'fun', 'game', 'games', 'movie', 'music',
+    ],
+    prefixTargetStems: [
+      'развлеч', 'розваг', 'отдых', 'видпочин', 'досуг', 'хобби', 'подписк', 'кинотеатр', 'фильм',
+      'театр', 'концерт', 'игров', 'playstation', 'nintendo', 'нетфликс', 'netflix', 'спотифай', 'spotify',
+      'ютуб', 'youtube', 'megogo', 'мегого', 'музык', 'вечерин', 'боулинг', 'бильярд', 'выставк',
+      'аттракцион', 'аквапарк', 'зоопарк', 'книжн', 'entertainment', 'leisure', 'cinema', 'concert', 'gaming', 'subscription',
     ],
   },
   {
     id: 'shopping_clothes',
-    triggers: [
-      'одежд', 'обув', 'куртк', 'кроссовк', 'джинс', 'футболк', 'плать', 'шопинг',
-      'вещ', 'косметик', 'парфюм', 'одяг', 'взутт', 'покупк', 'техник', 'гаджет',
-      'clothes', 'clothing', 'shoes', 'shopping', 'fashion', 'cosmetics', 'electronics',
+    broadTriggers: [
+      'одежд', 'одяг', 'обув', 'взутт', 'гардероб', 'шопинг', 'покупк', 'техник', 'электроник',
+      'гаджет', 'красот', 'уход', 'косметик',
+      'clothes', 'clothing', 'shoes', 'shopping', 'fashion', 'electronics', 'beauty', 'cosmetics',
     ],
-    targetTerms: [
-      'одежда', 'одяг', 'clothes', 'покупки', 'shopping', 'обувь', 'кроссовки', 'косметика', 'техника',
+    specificTriggers: [
+      'куртк', 'кроссовк', 'ботинк', 'туфл', 'джинс', 'брюк', 'футболк', 'рубашк', 'свитер', 'худи',
+      'кофт', 'плать', 'юбк', 'пальт', 'шапк', 'носк', 'белье', 'сумк', 'рюкзак', 'вещ',
+      'парфюм', 'духи', 'шампун', 'крем', 'стрижк', 'парикмах', 'барбер', 'маникюр', 'педикюр', 'салон',
+      'розетк', 'rozetka', 'comfy', 'комфи', 'фокстрот', 'алло', 'цитрус', 'зара', 'zara', 'найк', 'nike',
+      'адидас', 'adidas', 'eva', 'ева', 'простор', 'watsons', 'makeup', 'брокард', 'смартфон', 'айфон',
+      'ноутбук', 'наушник', 'чехол', 'зарядк',
+    ],
+    exactTargetWords: [
+      'zara', 'зара', 'nike', 'найк', 'puma', 'пума', 'eva', 'ева', 'алло', 'allo', 'худи', 'крем', 'духи',
+      'сумка', 'сумку', 'шапка', 'носки', 'туфли', 'юбка', 'кофта', 'обувь', 'вещи', 'вещей', 'чехол', 'shoes',
+    ],
+    prefixTargetStems: [
+      'одежд', 'одяг', 'обув', 'взутт', 'гардероб', 'шопинг', 'покупк', 'куртк', 'кроссов', 'ботинк',
+      'джинс', 'брюк', 'футболк', 'рубашк', 'свитер', 'плать', 'пальт', 'белье', 'рюкзак', 'косметик',
+      'парфюм', 'шампун', 'стрижк', 'парикмах', 'барбер', 'маникюр', 'педикюр', 'салон', 'красот',
+      'розетк', 'rozetka', 'comfy', 'комфи', 'фокстрот', 'цитрус', 'адидас', 'adidas', 'простор',
+      'watsons', 'makeup', 'брокард', 'техник', 'электрон', 'гаджет', 'смартфон', 'айфон', 'iphone',
+      'ноутбук', 'наушник', 'зарядк', 'clothes', 'clothing', 'shopping', 'fashion', 'cosmetic', 'beauty',
     ],
   },
   {
-    id: 'income_work',
-    triggers: [
-      'работ', 'зарплат', 'зп', 'аванс', 'преми', 'бонус', 'фриланс', 'проект',
-      'клиент', 'заказ', 'подработк', 'дивиденд', 'кэшбэк', 'кешбек', 'заработ',
-      'пришл', 'поступлен', 'робот', 'заробиток', 'salary', 'paycheck', 'wage', 'bonus', 'freelance', 'income', 'earned',
-    ],
-    targetTerms: [
-      'зарплата', 'salary', 'фриланс', 'freelance', 'бонус', 'премия', 'аванс', 'бизнес', 'доход', 'дохід', 'income', 'проект',
-    ],
+    id: 'sport_fitness',
+    broadTriggers: ['спорт', 'фитнес', 'тренировк', 'sport', 'fitness', 'gym', 'workout'],
+    specificTriggers: ['зал', 'спортзал', 'абонемент', 'бассейн', 'йог', 'пилатес', 'велосипед', 'тренер', 'протеин', 'спортпит', 'sportlife'],
+    exactTargetWords: ['зал', 'зала', 'зале', 'йога', 'йогу', 'бег', 'gym', 'sport', 'pool'],
+    prefixTargetStems: ['спорт', 'фитнес', 'трениров', 'абонемент', 'бассейн', 'пилатес', 'велосипед', 'тренер', 'протеин', 'sportlife', 'fitness', 'workout'],
   },
   {
     id: 'telecom_internet',
-    triggers: [
-      'интернет', 'вайфай', 'wifi', 'связ', 'мобильн', 'телефон', 'тариф',
-      'киевстар', 'водафон', 'лайф', 'звязок', 'internet', 'mobile', 'phone', 'telecom',
+    broadTriggers: ['связ', 'звязок', 'интернет', 'мобильн', 'телеком', 'telecom', 'internet', 'mobile'],
+    specificTriggers: [
+      'вайфай', 'wifi', 'телефон', 'тариф', 'пополнен', 'симк', 'роуминг', 'киевстар', 'kyivstar',
+      'водафон', 'vodafone', 'лайф', 'lifecell', 'триолан', 'воля', 'ланет', 'укртелеком', 'старлинк', 'starlink', 'phone',
     ],
-    targetTerms: [
-      'связь', 'интернет', 'телефон', 'мобильный', 'тариф', 'internet', 'phone', 'mobile',
+    exactTargetWords: ['wifi', 'лайф', 'воля', 'phone', 'связь', 'связи'],
+    prefixTargetStems: [
+      'интернет', 'вайфай', 'связ', 'звязок', 'мобильн', 'телефон', 'тариф', 'симк', 'роуминг',
+      'киевстар', 'kyivstar', 'водафон', 'vodafone', 'lifecell', 'триолан', 'ланет', 'укртелеком',
+      'старлинк', 'starlink', 'internet', 'mobile', 'telecom',
     ],
   },
   {
-    id: 'gifts_family',
-    triggers: [
-      'подарк', 'подарок', 'цвет', 'букет', 'день рожден', 'праздник', 'семь', 'дет',
-      'ребенк', 'маме', 'папе', 'жене', 'мужу', 'подарунок', 'квити', 'gift', 'flowers', 'family', 'kids',
+    id: 'gifts_family_edu',
+    broadTriggers: [
+      'подарк', 'подарок', 'подарун', 'семь', 'дет', 'дит', 'образован', 'учеб', 'обучен', 'освит', 'навчан',
+      'gift', 'gifts', 'family', 'kids', 'education',
     ],
-    targetTerms: [
-      'подарки', 'подарунки', 'gifts', 'цветы', 'семья', 'дети', 'праздник',
+    specificTriggers: [
+      'цвет', 'букет', 'квит', 'день рожден', 'праздник', 'свято', 'ребенк', 'маме', 'папе', 'жене', 'мужу',
+      'садик', 'школ', 'кружок', 'репетитор', 'курс', 'универ', 'игрушк', 'подгузник', 'памперс', 'flowers', 'birthday', 'school', 'course',
     ],
+    categoryStems: ['подар', 'gift'],
+    exactTargetWords: ['дети', 'детям', 'маме', 'папе', 'жене', 'мужу', 'цветы', 'букет', 'курс', 'курсы', 'gift', 'gifts', 'kids'],
+    prefixTargetStems: [
+      'подар', 'букет', 'квит', 'праздник', 'свято', 'семь', 'ребенк', 'садик', 'школ', 'кружок',
+      'репетитор', 'образован', 'учеб', 'обучен', 'освит', 'навчан', 'универ', 'игрушк', 'подгузник', 'памперс',
+      'flower', 'birthday', 'family', 'school', 'course', 'education',
+    ],
+  },
+  {
+    id: 'pets',
+    broadTriggers: ['питомц', 'питомец', 'животн', 'тварин', 'pets', 'pet'],
+    specificTriggers: ['кот', 'кошк', 'кишк', 'собак', 'пес', 'щенк', 'корм', 'наполнител', 'ветклиник', 'ветеринар', 'груминг', 'зоомагазин', 'masterzoo', 'cat', 'dog', 'vet'],
+    exactTargetWords: ['кот', 'кота', 'коту', 'пес', 'пса', 'корм', 'корма', 'cat', 'dog', 'pet', 'pets', 'vet'],
+    prefixTargetStems: ['питом', 'животн', 'тварин', 'кошк', 'кишк', 'собак', 'щенк', 'наполнител', 'ветклин', 'ветерин', 'груминг', 'зоомаг', 'зоомарк', 'masterzoo'],
+  },
+  {
+    id: 'travel',
+    broadTriggers: ['путешеств', 'подорож', 'отпуск', 'видпустк', 'туризм', 'travel', 'vacation', 'trip'],
+    specificTriggers: ['отел', 'гостиниц', 'хостел', 'airbnb', 'booking', 'букинг', 'авиабилет', 'виза', 'чемодан', 'курорт', 'экскурси', 'hotel', 'flight'],
+    exactTargetWords: ['виза', 'визу', 'trip', 'tour', 'hotel', 'тур'],
+    prefixTargetStems: ['путешеств', 'подорож', 'отпуск', 'видпуст', 'туризм', 'отел', 'гостиниц', 'хостел', 'airbnb', 'booking', 'букинг', 'авиабил', 'чемодан', 'курорт', 'экскурс', 'travel', 'vacation', 'flight'],
+  },
+  {
+    id: 'charity_debt',
+    broadTriggers: ['донат', 'благотворит', 'волонтер', 'долг', 'борг', 'одолжил', 'позичив', 'займ', 'кредит', 'donation', 'charity', 'debt', 'loan'],
+    specificTriggers: ['зсу', 'всу', 'фонд', 'сбор', 'збир', 'притул', 'рассрочк', 'ипотек'],
+    categoryStems: ['донат', 'donat', 'одолж', 'позич', 'долг', 'борг', 'lent', 'borrow'],
+    exactTargetWords: ['зсу', 'всу', 'фонд', 'сбор', 'збир', 'долг', 'долга', 'долги', 'борг', 'займ', 'loan', 'debt'],
+    prefixTargetStems: ['донат', 'donat', 'благотворит', 'волонтер', 'одолж', 'позич', 'кредит', 'рассроч', 'ипотек', 'притул', 'charity', 'borrow'],
+  },
+  {
+    id: 'income_work',
+    broadTriggers: ['работ', 'робот', 'зарплат', 'заработ', 'заробит', 'фриланс', 'инвестиц', 'salary', 'freelance', 'investment'],
+    specificTriggers: ['зп', 'аванс', 'преми', 'бонус', 'проект', 'клиент', 'заказ', 'подработк', 'дивиденд', 'депозит', 'кэшбэк', 'кешбек', 'акци', 'крипт', 'paycheck', 'wage', 'bonus', 'dividend'],
+    categoryStems: ['зарплат', 'salary', 'фриланс', 'freelance', 'инвестиц', 'invest'],
+    exactTargetWords: ['зп', 'аванс', 'бонус', 'доход', 'дохид', 'wage', 'bonus'],
+    prefixTargetStems: ['зарплат', 'salary', 'фриланс', 'freelance', 'преми', 'проект', 'подработ', 'дивиденд', 'депозит', 'кэшбэк', 'кешбек', 'инвестиц', 'invest', 'бизнес', 'доход', 'дохид', 'income', 'paycheck'],
   },
 ];
 
-// Precompute phonetic trigger lists once at module load for O(1) cross-script concept lookups
-const SEMANTIC_CONCEPTS_INDEXED = SEMANTIC_CONCEPTS.map((group) => ({
-  ...group,
-  phoneticTriggers: Array.from(
+interface IndexedConceptGroup extends ConceptGroup {
+  allTriggers: string[];
+  broadPhoneticTriggers: string[];
+  specificPhoneticTriggers: string[];
+  exactTargetSet: Set<string>;
+  prefixByFirstChar: Map<string, string[]>;
+  phoneticTargetSet: Set<string>;
+}
+
+// Precompute fast lookup tables once at module load so per-transaction concept tagging is O(words)
+const SEMANTIC_CONCEPTS_INDEXED: IndexedConceptGroup[] = SEMANTIC_CONCEPTS.map((group) => {
+  const exactTargetSet = new Set(group.exactTargetWords.map((w) => normalizeSearchText(w)).filter(Boolean));
+  const prefixByFirstChar = new Map<string, string[]>();
+  for (const rawStem of group.prefixTargetStems) {
+    const stem = normalizeSearchText(rawStem);
+    if (!stem) continue;
+    const ch = stem[0];
+    const bucket = prefixByFirstChar.get(ch);
+    if (bucket) bucket.push(stem);
+    else prefixByFirstChar.set(ch, [stem]);
+  }
+
+  // Phonetic keys for cross-script target terms (e.g. "Silpo" in Latin matches "сильп", "McDonalds" matches "макдональд")
+  const phoneticTargetSet = new Set<string>();
+  for (const w of [...group.exactTargetWords, ...group.prefixTargetStems]) {
+    const pk = toPhoneticKey(w);
+    if (pk.length >= 4 && !pk.includes(' ')) {
+      phoneticTargetSet.add(pk);
+    }
+  }
+
+  const broadPhoneticTriggers = Array.from(
     new Set(
-      group.triggers
+      group.broadTriggers
         .map((tr) => toPhoneticKey(tr))
         .filter((k) => k.length >= 3 && !k.includes(' '))
     )
-  ),
-}));
+  );
+  const specificPhoneticTriggers = Array.from(
+    new Set(
+      group.specificTriggers
+        .map((tr) => toPhoneticKey(tr))
+        .filter((k) => k.length >= 3 && !k.includes(' '))
+    )
+  );
+
+  return {
+    ...group,
+    allTriggers: [...group.broadTriggers, ...group.specificTriggers],
+    broadPhoneticTriggers,
+    specificPhoneticTriggers,
+    exactTargetSet,
+    prefixByFirstChar,
+    phoneticTargetSet,
+  };
+});
 
 // Spoken filler / conversational noise words that should NOT block descriptive voice queries
 const CONVERSATIONAL_STOP_WORDS = new Set([
@@ -355,6 +644,8 @@ interface ParsedDescriptiveIntent {
   monthPart: 'start' | 'mid' | 'end' | null;
   weekdayFilter: number[] | null; // 0=Sun..6=Sat
   matchedConceptIds: string[];
+  hasBroadConceptTrigger: boolean;
+  broadQueryTokens: string[];
   residualTokens: string[];
   rawTokens: string[];
 }
@@ -377,6 +668,34 @@ function parseNumericComparison(token: string): { op: '>' | '>=' | '<' | '<='; v
   const val = Number(m[2].replace(',', '.'));
   if (!Number.isFinite(val)) return null;
   return { op: m[1] as '>' | '>=' | '<' | '<=', value: val };
+}
+
+function tokenMatchesTriggerList(
+  tok: string,
+  tokPhonetic: string,
+  triggers: string[],
+  phoneticTriggers: string[],
+  allowTypo: boolean
+): boolean {
+  for (let i = 0; i < triggers.length; i += 1) {
+    const tr = triggers[i];
+    if (tok === tr || (tr.length >= 4 && tok.startsWith(tr)) || (tok.length >= 4 && tr.startsWith(tok))) {
+      return true;
+    }
+    if (allowTypo && tok.length >= 6 && tr.length >= 5) {
+      const prefix = tok.slice(0, tr.length);
+      if (boundedEditDistance(prefix, tr, 1) <= 1) return true;
+    }
+  }
+  if (tokPhonetic.length >= 4) {
+    for (let i = 0; i < phoneticTriggers.length; i += 1) {
+      const tr = phoneticTriggers[i];
+      if (tokPhonetic === tr || (tr.length >= 4 && tokPhonetic.startsWith(tr))) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function parseDescriptiveQuery(rawQuery: string): ParsedDescriptiveIntent {
@@ -528,11 +847,14 @@ function parseDescriptiveQuery(rawQuery: string): ParsedDescriptiveIntent {
     }
   }
 
-  // 8. Tokenize remaining terms and detect semantic concepts
+  // 8. Tokenize remaining terms and detect semantic concepts (broad umbrella vs specific item/brand)
   const rawTokens = expanded.split(/\s+/).filter(Boolean);
   const workingTokens = working.split(/\s+/).filter(Boolean);
 
-  const matchedConceptIds = new Set<string>();
+  const broadSetsPerToken: Set<string>[] = [];
+  const specificConceptIds = new Set<string>();
+  const broadQueryTokens: string[] = [];
+  const specificQueryTokens: string[] = [];
   const residualTokens: string[] = [];
 
   for (const tok of workingTokens) {
@@ -543,29 +865,62 @@ function parseDescriptiveQuery(rawQuery: string): ParsedDescriptiveIntent {
     }
     if (CONVERSATIONAL_STOP_WORDS.has(tok)) continue;
 
-    // Check semantic concept match (direct or cross-script phonetic, e.g. "kofe" -> cafe_dining)
-    let matchedConcept = false;
+    // Pure numbers always remain as residual tokens
+    if (/^\d+(?:[.,]\d+)?$/.test(tok)) {
+      residualTokens.push(tok);
+      continue;
+    }
+
     const tokPhonetic = toPhoneticKey(tok);
+    const tokenBroadHits = new Set<string>();
+    const tokenSpecificHits = new Set<string>();
+
     for (const group of SEMANTIC_CONCEPTS_INDEXED) {
-      const directHit = group.triggers.some(
-        (tr) => tok === tr || (tr.length >= 4 && tok.startsWith(tr)) || (tok.length >= 4 && tr.startsWith(tok))
-      );
-      const phoneticHit =
-        !directHit &&
-        tokPhonetic.length >= 4 &&
-        group.phoneticTriggers.some(
-          (tr) => tokPhonetic === tr || (tr.length >= 4 && tokPhonetic.startsWith(tr))
-        );
-      if (directHit || phoneticHit) {
-        matchedConceptIds.add(group.id);
-        matchedConcept = true;
+      if (
+        tokenMatchesTriggerList(tok, tokPhonetic, group.broadTriggers, group.broadPhoneticTriggers, true)
+      ) {
+        tokenBroadHits.add(group.id);
+      } else if (
+        tokenMatchesTriggerList(tok, tokPhonetic, group.specificTriggers, group.specificPhoneticTriggers, false)
+      ) {
+        tokenSpecificHits.add(group.id);
       }
     }
 
-    // Keep numeric tokens or words that didn't purely resolve into a concept trigger
-    if (/^\d+(?:[.,]\d+)?$/.test(tok) || !matchedConcept) {
+    if (tokenBroadHits.size > 0) {
+      broadSetsPerToken.push(tokenBroadHits);
+      broadQueryTokens.push(tok);
+    } else if (tokenSpecificHits.size > 0) {
+      tokenSpecificHits.forEach((id) => specificConceptIds.add(id));
+      specificQueryTokens.push(tok);
+    } else {
       residualTokens.push(tok);
     }
+  }
+
+  const hasBroadConceptTrigger = broadSetsPerToken.length > 0;
+  let finalConceptIds: string[] = [];
+
+  if (hasBroadConceptTrigger) {
+    // When multiple broad triggers appear ("питание в кафе", "питание продукты"),
+    // intersect them if non-empty so "питание в кафе" narrows to cafe_dining instead of widening;
+    // otherwise union them ("продукты и транспорт").
+    let narrowed = new Set(broadSetsPerToken[0]);
+    for (let i = 1; i < broadSetsPerToken.length; i += 1) {
+      const next = broadSetsPerToken[i];
+      const inter = new Set([...narrowed].filter((id) => next.has(id)));
+      narrowed = inter.size > 0 ? inter : new Set([...narrowed, ...next]);
+    }
+    finalConceptIds = Array.from(narrowed);
+
+    // If the user combined a broad concept with a specific brand/item (e.g. "продукты в сильпо",
+    // "питание хлеб", "вкусное поесть"), keep the specific token as a residual so strict match
+    // narrows to that item/brand when present, while still falling back softly on vague phrases!
+    for (const st of specificQueryTokens) {
+      residualTokens.push(st);
+    }
+  } else if (specificConceptIds.size > 0) {
+    finalConceptIds = Array.from(specificConceptIds);
   }
 
   return {
@@ -576,7 +931,9 @@ function parseDescriptiveQuery(rawQuery: string): ParsedDescriptiveIntent {
     approxAmount,
     monthPart,
     weekdayFilter,
-    matchedConceptIds: Array.from(matchedConceptIds),
+    matchedConceptIds: finalConceptIds,
+    hasBroadConceptTrigger,
+    broadQueryTokens,
     residualTokens,
     rawTokens,
   };
@@ -586,6 +943,7 @@ interface SearchFields {
   fullText: string;
   words: string[];
   crossScript: CrossScriptIndex;
+  conceptIds: Set<string>;
   origAmount: number;
   displayAmount: number;
   amountUAH: number;
@@ -595,6 +953,99 @@ interface SearchFields {
 }
 
 const txSearchFieldsCache = new WeakMap<Transaction, { sig: string; fields: SearchFields }>();
+
+/**
+ * Tags a transaction with all semantic concept domains it belongs to
+ * (based strictly on title, utilityService, and localized category names — never typeHints).
+ * Precomputed once per transaction and cached in `txSearchFieldsCache` for O(1) lookup per query.
+ */
+function computeTxConcepts(
+  tx: Transaction,
+  semanticText: string,
+  categoryNormalized: string,
+  semanticWords: string[],
+  semanticPhoneticWords: string[]
+): Set<string> {
+  const matched = new Set<string>();
+
+  for (let g = 0; g < SEMANTIC_CONCEPTS_INDEXED.length; g += 1) {
+    const group = SEMANTIC_CONCEPTS_INDEXED[g];
+
+    if (group.id === 'income_work' && tx.type === 'income') {
+      matched.add(group.id);
+      continue;
+    }
+
+    // 1. Direct category stem match (e.g. "🛒 Продукты" -> groceries, "☕ Кафе" -> cafe_dining)
+    if (
+      group.categoryStems &&
+      group.categoryStems.some((cs) => categoryNormalized.includes(cs))
+    ) {
+      matched.add(group.id);
+      continue;
+    }
+
+    // Prevent ambiguous item words from falsely matching unrelated explicit categories
+    // (e.g. "Вода" in "💡 Коммуналка" or "Замена масла" in "🚗 Транспорт" must NOT match groceries)
+    if (
+      group.excludeCategoryStems &&
+      group.excludeCategoryStems.some((ex) => categoryNormalized.includes(ex))
+    ) {
+      continue;
+    }
+
+    let hit = false;
+
+    // 2. Whole-word & first-letter-bucketed prefix stem match
+    for (let i = 0; i < semanticWords.length; i += 1) {
+      const w = semanticWords[i];
+      if (!w) continue;
+      if (group.exactTargetSet.has(w)) {
+        hit = true;
+        break;
+      }
+      if (w.length >= 4) {
+        const stems = group.prefixByFirstChar.get(w[0]);
+        if (stems) {
+          for (let j = 0; j < stems.length; j += 1) {
+            if (w.startsWith(stems[j])) {
+              hit = true;
+              break;
+            }
+          }
+          if (hit) break;
+        }
+      }
+    }
+
+    // 3. Multi-word phrase targets (e.g. "bolt food", "доставка еды", "сливочное масло")
+    if (!hit && group.phraseTargets) {
+      for (let i = 0; i < group.phraseTargets.length; i += 1) {
+        if (semanticText.includes(group.phraseTargets[i])) {
+          hit = true;
+          break;
+        }
+      }
+    }
+
+    // 4. Cross-script phonetic exact match (e.g. "Sylpo" / "Kofe" / "Glovo")
+    if (!hit && group.phoneticTargetSet.size > 0) {
+      for (let i = 0; i < semanticPhoneticWords.length; i += 1) {
+        const pw = semanticPhoneticWords[i];
+        if (pw.length >= 4 && group.phoneticTargetSet.has(pw)) {
+          hit = true;
+          break;
+        }
+      }
+    }
+
+    if (hit) {
+      matched.add(group.id);
+    }
+  }
+
+  return matched;
+}
 
 function getCachedSearchFields(
   tx: Transaction,
@@ -651,14 +1102,18 @@ function getCachedSearchFields(
     displayAmount.toFixed(2).replace(/\.00$/, ''),
   ];
 
+  const categoryRaw = [tx.category || '', catActive, catRu, catUk, catEn].join(' ');
+  const semanticRaw = [tx.title || '', tx.utilityService || '', categoryRaw].join(' ');
+  const semanticText = normalizeSearchText(semanticRaw);
+  const semanticWords = semanticText
+    .split(/[\s.,/+\-]+/)
+    .map((w) => w.trim())
+    .filter(Boolean);
+  const categoryNormalized = normalizeSearchText(categoryRaw);
+  const semanticPhoneticWords = toPhoneticKey(semanticRaw).split(/\s+/).filter(Boolean);
+
   const rawCombined = [
-    tx.title || '',
-    tx.utilityService || '',
-    tx.category || '',
-    catActive,
-    catRu,
-    catUk,
-    catEn,
+    semanticRaw,
     tx.currency,
     currSymbol,
     displayCurrency,
@@ -674,11 +1129,19 @@ function getCachedSearchFields(
     .map((w) => w.trim())
     .filter(Boolean);
   const crossScript = buildCrossScriptIndex(rawCombined);
+  const conceptIds = computeTxConcepts(
+    tx,
+    semanticText,
+    categoryNormalized,
+    semanticWords,
+    semanticPhoneticWords
+  );
 
   const fields: SearchFields = {
     fullText,
     words,
     crossScript,
+    conceptIds,
     origAmount,
     displayAmount,
     amountUAH,
@@ -690,19 +1153,8 @@ function getCachedSearchFields(
   return fields;
 }
 
-function txMatchesConcept(
-  tx: Transaction,
-  fields: SearchFields,
-  conceptId: string
-): boolean {
-  const group = SEMANTIC_CONCEPTS_INDEXED.find((g) => g.id === conceptId);
-  if (!group) return false;
-  if (conceptId === 'income_work' && tx.type === 'income') return true;
-  return group.targetTerms.some(
-    (term) =>
-      fields.fullText.includes(term) ||
-      fields.words.some((w) => tokenMatchesWord(term, w))
-  );
+function txMatchesConcept(fields: SearchFields, conceptId: string): boolean {
+  return fields.conceptIds.has(conceptId);
 }
 
 function tokenMatchesFields(
@@ -747,8 +1199,8 @@ let lastSearchCache: {
 /**
  * Filters transactions (already scoped to the active calendar period) using BOTH:
  * 1) Precise multi-token, cross-script (Cyrillic <-> Latin), phonetic, keyboard-layout, typo-tolerant & numeric search;
- * 2) Descriptive / conversational voice search ("что-то вкусное поесть", "на машину",
- *    "самый большой расход", "примерно две тысячи", "в начале месяца", "на выходных").
+ * 2) Semantic & conversational search ("расходы на питание" -> продукты + кафе + отдельные продукты питания,
+ *    "на машину", "поесть вкусного", "самый большой расход", "примерно две тысячи", "в начале месяца", "на выходных").
  */
 export function filterTransactionsBySearch(
   transactions: Transaction[],
@@ -774,6 +1226,10 @@ export function filterTransactionsBySearch(
   const contextSig = `${lang}|${displayCurrency}|${rates.USD}|${rates.EUR}|${rates.RUB}`;
   const intent = parseDescriptiveQuery(rawQuery);
   const residualPairs = intent.residualTokens.map((tok) => ({
+    tok,
+    variants: buildQueryTokenVariants(tok),
+  }));
+  const broadPairs = intent.broadQueryTokens.map((tok) => ({
     tok,
     variants: buildQueryTokenVariants(tok),
   }));
@@ -839,10 +1295,12 @@ export function filterTransactionsBySearch(
   const hasConcepts = intent.matchedConceptIds.length > 0;
   const hasResiduals = intent.residualTokens.length > 0;
 
-  // Step 1b: If the user typed specific store/brand/keyword terms (e.g. "silpo", "okko", "спотифай"),
+  // Step 1b: If the user typed ONLY specific store/brand/item terms (e.g. "silpo", "okko", "спотифай", "хлеб")
+  // WITHOUT a broad semantic umbrella trigger ("питание", "еда", "продукты", "транспорт", "здоровье"),
   // prefer direct/cross-script matches over broad semantic concept expansion so "silpo" returns
-  // ONLY Silpo records instead of every grocery receipt. Conversational queries with no direct
-  // hit (e.g. "на машину", "поесть вкусного") seamlessly fall through to semantic concepts below.
+  // ONLY Silpo records instead of every grocery receipt.
+  // Broad semantic queries ("расходы на питание", "продукты", "на машину") ALWAYS skip Step 1b
+  // so they include ALL semantically related records even if one record literally contains the word "питание".
   const meaningfulTokens = intent.rawTokens.filter(
     (t) =>
       !CONVERSATIONAL_STOP_WORDS.has(t) &&
@@ -851,6 +1309,7 @@ export function filterTransactionsBySearch(
   );
   if (
     hasConcepts &&
+    !intent.hasBroadConceptTrigger &&
     !hasResiduals &&
     meaningfulTokens.length > 0 &&
     intent.minAmount === null &&
@@ -875,11 +1334,24 @@ export function filterTransactionsBySearch(
   }
 
   if (hasConcepts || hasResiduals) {
-    // First try strict match: matches at least one detected concept (if any) AND all residual tokens
-    const strictMatches = pool.filter(({ tx, fields }) => {
-      const conceptOk =
-        !hasConcepts ||
-        intent.matchedConceptIds.some((cid) => txMatchesConcept(tx, fields, cid));
+    const matchesSemanticOrDirectBroad = (fields: SearchFields) => {
+      if (!hasConcepts) return true;
+      if (intent.matchedConceptIds.some((cid) => txMatchesConcept(fields, cid))) return true;
+      // Also include any transaction that directly contains the broad query term(s)
+      // (e.g. a custom record titled "Питание" in "📦 Прочие расходы")
+      if (
+        intent.hasBroadConceptTrigger &&
+        broadPairs.length > 0 &&
+        broadPairs.every(({ tok, variants }) => tokenMatchesFields(tok, variants, fields))
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    // First try strict match: matches at least one detected concept (or direct broad word) AND all residual tokens
+    const strictMatches = pool.filter(({ fields }) => {
+      const conceptOk = matchesSemanticOrDirectBroad(fields);
       const residualsOk =
         !hasResiduals ||
         residualPairs.every(({ tok, variants }) => tokenMatchesFields(tok, variants, fields));
@@ -892,9 +1364,7 @@ export function filterTransactionsBySearch(
       // Soft descriptive fallback: in natural voice queries a user may add extra descriptive
       // words not present verbatim in the title — keep concept matches and rank by residual overlap
       const conceptOnly = pool
-        .filter(({ tx, fields }) =>
-          intent.matchedConceptIds.some((cid) => txMatchesConcept(tx, fields, cid))
-        )
+        .filter(({ fields }) => matchesSemanticOrDirectBroad(fields))
         .map((item) => {
           const residualHits = residualPairs.reduce(
             (acc, { tok, variants }) => acc + (tokenMatchesFields(tok, variants, item.fields) ? 1 : 0),

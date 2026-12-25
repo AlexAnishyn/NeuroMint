@@ -401,7 +401,7 @@ export const SettingsModal = React.memo(function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="app-surface w-full max-w-md max-h-[92svh] overflow-y-auto overscroll-contain [contain:layout_paint] p-4 pb-28 space-y-3.5">
+      <div className="app-surface w-full max-w-md max-h-[92svh] overflow-y-auto overscroll-contain touch-pan-y [transform:translateZ(0)] [-webkit-overflow-scrolling:touch] p-4 pb-28 space-y-3.5">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-500/15">
           <h2 className="font-black text-lg tracking-tight truncate">⚙️ {dict.settings}</h2>

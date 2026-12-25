@@ -336,33 +336,36 @@ export const OperationsTab = React.memo(function OperationsTab({
 
   useLayoutEffect(() => {
     if (!isActive) return;
+    let rafId = 0;
     const updateOffset = () => {
       const el = listContainerRef.current;
       if (!el || el.offsetParent === null) return;
       const top = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY));
-      setListOffsetTop((prev) => (Math.abs(prev - top) > 1 ? top : prev));
+      setListOffsetTop((prev) => (Math.abs(prev - top) > 2 ? top : prev));
     };
     updateOffset();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateOffset) : null;
-    if (ro && listContainerRef.current) {
-      ro.observe(listContainerRef.current);
-      if (listContainerRef.current.parentElement) {
-        ro.observe(listContainerRef.current.parentElement);
-      }
-    }
-    window.addEventListener('resize', updateOffset, { passive: true });
+    const scheduleUpdate = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        updateOffset();
+      });
+    };
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
     return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', updateOffset);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', scheduleUpdate);
     };
   }, [isActive, visible.length, selectionMode, hasActiveSearch]);
 
   const estimateRowSize = useCallback(
     (index: number) => {
       const row = virtualRows[index];
-      if (!row) return 72;
-      if (row.kind === 'day-header' || row.kind === 'flat-header') return 46;
-      return row.isLastInGroup ? 86 : 70;
+      if (!row) return 68;
+      if (row.kind === 'day-header' || row.kind === 'flat-header') return 44;
+      const isLongTitle = (row.tx.title || '').length > 28;
+      if (isLongTitle) return row.isLastInGroup ? 102 : 88;
+      return row.isLastInGroup ? 82 : 66;
     },
     [virtualRows]
   );
@@ -375,21 +378,25 @@ export const OperationsTab = React.memo(function OperationsTab({
     measureElement: (el, _entry, instance) => {
       const idx = Number(el?.getAttribute('data-index'));
       if (!el || (el as HTMLElement).offsetParent === null) {
-        return Number.isFinite(idx) ? estimateRowSize(idx) : 72;
+        return Number.isFinite(idx) ? estimateRowSize(idx) : 68;
       }
-      const h = el.getBoundingClientRect().height;
+      const h = (el as HTMLElement).offsetHeight;
       if (h > 1) return h;
       const cached = Number.isFinite(idx) ? instance.measurementsCache[idx]?.size : undefined;
-      return cached && cached > 1 ? cached : Number.isFinite(idx) ? estimateRowSize(idx) : 72;
+      return cached && cached > 1 ? cached : Number.isFinite(idx) ? estimateRowSize(idx) : 68;
     },
-    overscan: 8,
+    overscan: 14,
     scrollMargin: listOffsetTop,
   });
+
+  // Suppress micro-pixel scroll snaps while flick-scrolling downward; only adjust for real shifts above viewport
+  rowVirtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, delta, instance) =>
+    item.start < (instance.scrollOffset ?? 0) && Math.abs(delta) > 6;
 
   const measureRowRef = useCallback(
     (node: HTMLDivElement | null) => {
       if (!isActive || !node || node.offsetParent === null) return;
-      if (node.getBoundingClientRect().height <= 1) return;
+      if (node.offsetHeight <= 1) return;
       rowVirtualizer.measureElement(node);
     },
     [isActive, rowVirtualizer]
@@ -999,6 +1006,7 @@ export const OperationsTab = React.memo(function OperationsTab({
                         left: 0,
                         width: '100%',
                         transform: `translate3d(0, ${topPx}px, 0)`,
+                        contain: 'layout style',
                       }}
                     >
                       {row.kind === 'flat-header' ? (

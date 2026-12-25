@@ -45,6 +45,7 @@ export interface BackNavSnapshot {
   hasPendingDelete: boolean;
   hasDatePicker: boolean;
   hasFullscreenChart: boolean;
+  hasFullscreenPicture?: boolean;
   hasOpenModal: boolean;
   hasActiveSelection: boolean;
   hasAnalyticsDrill: boolean;
@@ -56,6 +57,7 @@ export type BackNavAction =
   | 'close_confirm_delete'
   | 'close_date_picker'
   | 'close_fullscreen_chart'
+  | 'close_fullscreen_picture'
   | 'close_modal'
   | 'cancel_selection'
   | 'exit_analytics_drill'
@@ -67,6 +69,7 @@ export function resolveBackAction(state: BackNavSnapshot): BackNavAction {
   if (state.hasPendingDelete) return 'close_confirm_delete';
   if (state.hasDatePicker) return 'close_date_picker';
   if (state.hasFullscreenChart) return 'close_fullscreen_chart';
+  if (state.hasFullscreenPicture) return 'close_fullscreen_picture';
   if (state.hasOpenModal) return 'close_modal';
   if (state.hasActiveSelection) return 'cancel_selection';
   if (state.hasAnalyticsDrill) return 'exit_analytics_drill';
