@@ -47,12 +47,20 @@ export interface NativeMonobankDrainResponse {
   lastApiCallAt?: number;
 }
 
+export interface NativeMonobankBgStatus {
+  notificationsGranted: boolean;
+  batteryOptIgnored: boolean;
+  exactAlarmsAllowed: boolean;
+  enabled: boolean;
+}
+
 declare global {
   interface Window {
     NeuroMintAutoBackup?: NativeAutoBackupBridge;
     NeuroMintMonobankBg?: NativeMonobankBgBridge;
     __nmAutoBackupResolve?: (reqId: string, res: { ok?: boolean; path?: string; content?: string }) => void;
     __nmMonoPendingResolve?: (reqId: string, res: NativeMonobankDrainResponse | string) => void;
+    __nmMonoBgStatusResolve?: (reqId: string, res: NativeMonobankBgStatus | string | null) => void;
     __nmOnAppResume?: () => void;
   }
 }
@@ -374,7 +382,7 @@ export function syncNativeMonobankBackground(
     const enabled = Boolean(
       config &&
         config.connected &&
-        config.autoSync &&
+        (config.autoSync || notificationsEnabled) &&
         config.token &&
         config.selectedAccountIds.length > 0
     );
@@ -462,6 +470,100 @@ export function drainNativeMonobankPending(): Promise<NativeMonobankDrainRespons
       resolve({ items: [] });
     }
   });
+}
+
+const pendingBgStatusResolvers = new Map<string, (res: NativeMonobankBgStatus | null) => void>();
+
+function ensureNativeBgStatusResolver(): void {
+  if (typeof window === 'undefined') return;
+  if (!window.__nmMonoBgStatusResolve) {
+    window.__nmMonoBgStatusResolve = (
+      reqId: string,
+      rawRes: NativeMonobankBgStatus | string | null
+    ) => {
+      const fn = pendingBgStatusResolvers.get(reqId);
+      if (!fn) return;
+      pendingBgStatusResolvers.delete(reqId);
+      if (!rawRes) {
+        fn(null);
+        return;
+      }
+      try {
+        const parsed =
+          typeof rawRes === 'string'
+            ? (JSON.parse(rawRes) as Partial<NativeMonobankBgStatus>)
+            : rawRes;
+        if (!parsed || typeof parsed !== 'object') {
+          fn(null);
+          return;
+        }
+        fn({
+          notificationsGranted: parsed.notificationsGranted !== false,
+          batteryOptIgnored: parsed.batteryOptIgnored !== false,
+          exactAlarmsAllowed: parsed.exactAlarmsAllowed !== false,
+          enabled: parsed.enabled === true,
+        });
+      } catch {
+        fn(null);
+      }
+    };
+  }
+}
+
+/**
+ * Queries Android native background permission health (OS notifications, battery optimization
+ * exemption, exact alarms). Returns `null` on web browsers where the Android bridge is absent.
+ */
+export function getNativeMonobankBgStatus(): Promise<NativeMonobankBgStatus | null> {
+  if (!isNativeMonobankBgAvailable()) {
+    return Promise.resolve(null);
+  }
+  ensureNativeBgStatusResolver();
+  const reqId = `bs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      if (pendingBgStatusResolvers.has(reqId)) {
+        pendingBgStatusResolvers.delete(reqId);
+        resolve(null);
+      }
+    }, 2000);
+
+    pendingBgStatusResolvers.set(reqId, (res) => {
+      window.clearTimeout(timer);
+      resolve(res);
+    });
+
+    try {
+      window.NeuroMintMonobankBg?.postMessage?.(
+        JSON.stringify({
+          action: 'getBgStatus',
+          reqId,
+        })
+      );
+    } catch {
+      window.clearTimeout(timer);
+      pendingBgStatusResolvers.delete(reqId);
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Opens Android's appropriate permission dialog (Notifications / Unrestricted Battery / Exact Alarms)
+ * so closed-app Monobank notifications are never blocked by OEM power saving.
+ */
+export function openNativeMonobankBgSettings(): boolean {
+  if (!isNativeMonobankBgAvailable()) return false;
+  try {
+    window.NeuroMintMonobankBg?.postMessage?.(
+      JSON.stringify({
+        action: 'openBgSettings',
+      })
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

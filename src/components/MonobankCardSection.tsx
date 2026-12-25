@@ -18,10 +18,14 @@ import {
 import { pickLang } from '../data/constants';
 import type { ExchangeRates, LangCode, Transaction, UiStyle } from '../types';
 import {
+  getNativeMonobankBgStatus,
+  isNativeMonobankBgAvailable,
   loadMonobankNotificationsEnabled,
+  openNativeMonobankBgSettings,
   saveMonobankNotificationsEnabled,
   sendMonobankAlertsEnabledNotification,
   syncNativeMonobankBackground,
+  type NativeMonobankBgStatus,
 } from '../utils/autoBackup';
 import { tryOpenNativeExternalUrl } from '../utils/googleSheetsTemplate';
 import {
@@ -231,6 +235,32 @@ export function MonobankCardSection({
   const [notifEnabled, setNotifEnabled] = useState<boolean>(() =>
     loadMonobankNotificationsEnabled()
   );
+  const [nativeBgStatus, setNativeBgStatus] = useState<NativeMonobankBgStatus | null>(null);
+
+  useEffect(() => {
+    if (!notifEnabled || !isNativeMonobankBgAvailable()) {
+      setNativeBgStatus(null);
+      return;
+    }
+    let cancelled = false;
+    const refreshStatus = () => {
+      void getNativeMonobankBgStatus().then((st) => {
+        if (!cancelled) setNativeBgStatus(st);
+      });
+    };
+    refreshStatus();
+    const onFocus = () => refreshStatus();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refreshStatus();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [notifEnabled]);
 
   const connecting = connectPhase !== 'idle';
   const isAnySyncing = syncing || externalSyncing;
@@ -1113,6 +1143,49 @@ export function MonobankCardSection({
                   />
                 </button>
               </div>
+              {notifEnabled &&
+                nativeBgStatus &&
+                (!nativeBgStatus.notificationsGranted ||
+                  !nativeBgStatus.batteryOptIgnored ||
+                  !nativeBgStatus.exactAlarmsAllowed) && (
+                  <div className="mt-2 pt-2 border-t border-amber-500/20 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 leading-snug">
+                      {!nativeBgStatus.notificationsGranted
+                        ? pickLang(
+                            lang,
+                            'Android notifications are blocked for this app',
+                            'Уведомления заблокированы в настройках Android',
+                            'Сповіщення заблоковані в налаштуваннях Android'
+                          )
+                        : !nativeBgStatus.batteryOptIgnored
+                        ? pickLang(
+                            lang,
+                            'Battery saver may block closed-app alerts',
+                            'Энергосбережение Android блокирует фоновые уведомления',
+                            'Енергозбереження Android блокує фонові сповіщення'
+                          )
+                        : pickLang(
+                            lang,
+                            'Allow exact background schedule for instant alerts',
+                            'Разрешите точное расписание для уведомлений в фоне',
+                            'Дозвольте точний розклад для сповіщень у фоні'
+                          )}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="monobank-fix-bg-perm-btn"
+                      onClick={() => {
+                        openNativeMonobankBgSettings();
+                        window.setTimeout(() => {
+                          void getNativeMonobankBgStatus().then((st) => setNativeBgStatus(st));
+                        }, 1200);
+                      }}
+                      className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[10px] font-extrabold text-amber-700 dark:text-amber-300 transition cursor-pointer"
+                    >
+                      {pickLang(lang, 'Allow', 'Разрешить', 'Дозволити')}
+                    </button>
+                  </div>
+                )}
             </div>
 
             {/* Optional Historical Pull — compact past-days dropdown + optional button */}

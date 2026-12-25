@@ -171,6 +171,9 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _monobankBgChannel
+        .invokeMethod<bool>('setAppForeground', <String, dynamic>{'inForeground': true})
+        .catchError((_) => false);
     _initApp();
   }
 
@@ -531,12 +534,31 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
         );
       } else if (action == 'requestPermission') {
         await _monobankBgChannel.invokeMethod<bool>('requestPermission');
+      } else if (action == 'getBgStatus') {
+        final Map<dynamic, dynamic>? raw =
+            await _monobankBgChannel.invokeMethod<Map<dynamic, dynamic>>('getBgStatus');
+        final String payload = jsonEncode(<String, dynamic>{
+          'notificationsGranted': raw?['notificationsGranted'] != false,
+          'batteryOptIgnored': raw?['batteryOptIgnored'] != false,
+          'exactAlarmsAllowed': raw?['exactAlarmsAllowed'] != false,
+          'enabled': raw?['enabled'] == true,
+        });
+        if (controller != null && reqId.isNotEmpty) {
+          await controller.runJavaScript(
+            'window.__nmMonoBgStatusResolve && window.__nmMonoBgStatusResolve(${jsonEncode(reqId)}, $payload);',
+          );
+        }
+      } else if (action == 'openBgSettings') {
+        await _monobankBgChannel.invokeMethod<bool>('openBgSettings');
       }
     } catch (_) {
       if (controller != null && reqId.isNotEmpty) {
         try {
           await controller.runJavaScript(
             'window.__nmMonoPendingResolve && window.__nmMonoPendingResolve(${jsonEncode(reqId)}, {"items":[]});',
+          );
+          await controller.runJavaScript(
+            'window.__nmMonoBgStatusResolve && window.__nmMonoBgStatusResolve(${jsonEncode(reqId)}, null);',
           );
         } catch (_) {}
       }

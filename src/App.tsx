@@ -391,6 +391,12 @@ export default function App() {
         if (hydrated.utilities) skipHydratedUtilSaveRef.current = true;
       }
       applyDbHydration(hydrated);
+      const hydratedTxs = hydrated.transactions ?? snap.transactions;
+      syncNativeMonobankBackground(
+        loadMonobankConfig(),
+        langRef.current,
+        hydratedTxs.map((t) => t.id)
+      );
     });
 
     const onFlush = () => {
@@ -3106,7 +3112,20 @@ export default function App() {
     const onVisChange = () => {
       if (document.visibilityState === 'visible') {
         void handleWakeAndSync(0);
+      } else if (document.visibilityState === 'hidden') {
+        syncNativeMonobankBackground(
+          loadMonobankConfig(),
+          langRef.current,
+          transactionsRef.current.map((t) => t.id)
+        );
       }
+    };
+    const onPageHide = () => {
+      syncNativeMonobankBackground(
+        loadMonobankConfig(),
+        langRef.current,
+        transactionsRef.current.map((t) => t.id)
+      );
     };
     const onWindowFocus = () => {
       void handleWakeAndSync(0);
@@ -3129,6 +3148,7 @@ export default function App() {
     };
 
     document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('pagehide', onPageHide);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('online', onOnline);
     window.addEventListener(MONOBANK_CONFIG_EVENT, onConfigChanged);
@@ -3139,6 +3159,7 @@ export default function App() {
       if (monoAlertTimerRef.current) {
         window.clearTimeout(monoAlertTimerRef.current);
       }
+      window.removeEventListener('pagehide', onPageHide);
       if (window.__nmOnAppResume) {
         delete window.__nmOnAppResume;
       }

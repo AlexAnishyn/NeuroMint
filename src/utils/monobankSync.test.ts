@@ -33,6 +33,8 @@ import {
 } from './monobankSync';
 import {
   STORAGE_KEY_MONO_NOTIF_ENABLED,
+  getNativeMonobankBgStatus,
+  openNativeMonobankBgSettings,
   syncNativeMonobankBackground,
 } from './autoBackup';
 
@@ -778,6 +780,95 @@ test('buildMonobankAlertsEnabledNotificationPayload builds authentic confirmatio
   const ru = buildMonobankAlertsEnabledNotificationPayload('ru');
   assert.equal(ru.title, 'Уведомления о новых операциях подключены');
 });
+
+test('syncNativeMonobankBackground keeps background polling armed when notifications are enabled even if autoSync is toggled off', () => {
+  const posted: string[] = [];
+  const origWindow = (globalThis as unknown as { window?: unknown }).window;
+  const origLocalStorage = (globalThis as unknown as { localStorage?: unknown }).localStorage;
+
+  const store = new Map<string, string>([[STORAGE_KEY_MONO_NOTIF_ENABLED, '1']]);
+  (globalThis as unknown as { localStorage: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+  };
+  (globalThis as unknown as { window: unknown }).window = {
+    NeuroMintMonobankBg: {
+      postMessage: (msg: string) => posted.push(msg),
+    },
+  };
+
+  try {
+    const sorted = filterAndSortMonobankAccounts(SAMPLE_ACCOUNTS);
+    const cfg: MonobankSavedConfig = {
+      connected: true,
+      clientName: 'User',
+      accounts: sorted,
+      selectedAccountIds: ['acc_black_uah'],
+      autoSync: false,
+      syncDays: 7,
+      liveSinceSec: 1_765_000_000,
+      rememberToken: true,
+      token: 'uX9kL2mN8pQ4rS7tV1wY5zA3bC6dE9fG2hJ4kM8n',
+    };
+
+    syncNativeMonobankBackground(cfg, 'ru', ['mono_tx_1']);
+    assert.equal(posted.length, 1);
+    const payload = JSON.parse(posted[0]);
+    assert.equal(payload.enabled, true, 'Background polling must remain enabled whenever OS notifications are active');
+    assert.equal(payload.notificationsEnabled, true);
+  } finally {
+    (globalThis as unknown as { window?: unknown }).window = origWindow;
+    (globalThis as unknown as { localStorage?: unknown }).localStorage = origLocalStorage;
+  }
+});
+
+test('getNativeMonobankBgStatus and openNativeMonobankBgSettings gracefully bridge Android status and return null/false on web', async () => {
+  const origWindow = (globalThis as unknown as { window?: unknown }).window;
+
+  // Web fallback (no Android bridge)
+  (globalThis as unknown as { window: unknown }).window = {};
+  try {
+    const webStatus = await getNativeMonobankBgStatus();
+    assert.equal(webStatus, null);
+    assert.equal(openNativeMonobankBgSettings(), false);
+
+    // Simulated Android WebView bridge
+    const messages: string[] = [];
+    const mockWin: Record<string, unknown> = {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      NeuroMintMonobankBg: {
+        postMessage: (msg: string) => {
+          messages.push(msg);
+          const parsed = JSON.parse(msg);
+          if (parsed.action === 'getBgStatus' && typeof mockWin.__nmMonoBgStatusResolve === 'function') {
+            (mockWin.__nmMonoBgStatusResolve as (reqId: string, res: unknown) => void)(parsed.reqId, {
+              notificationsGranted: true,
+              batteryOptIgnored: false,
+              exactAlarmsAllowed: true,
+              enabled: true,
+            });
+          }
+        },
+      },
+    };
+    (globalThis as unknown as { window: unknown }).window = mockWin;
+
+    const status = await getNativeMonobankBgStatus();
+    assert.deepEqual(status, {
+      notificationsGranted: true,
+      batteryOptIgnored: false,
+      exactAlarmsAllowed: true,
+      enabled: true,
+    });
+    assert.equal(openNativeMonobankBgSettings(), true);
+    assert.equal(JSON.parse(messages[messages.length - 1]).action, 'openBgSettings');
+  } finally {
+    (globalThis as unknown as { window?: unknown }).window = origWindow;
+  }
+});
+
 
 
 
