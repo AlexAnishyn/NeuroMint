@@ -1,8 +1,10 @@
 import type { CategoryLimit, LangCode, SavingsGoal, Transaction, UtilityRecord } from '../types';
 import type { CategoryCustomizationState, CustomCategoryDef } from './customCategories';
 import {
+  buildMonobankAlertsEnabledNotificationPayload,
   buildMonobankNotificationPayload,
   formatMonobankAccountLabel,
+  type MonobankNotificationPayload,
   type MonobankSavedConfig,
   type NativeMonobankPendingItem,
 } from './monobankSync';
@@ -569,4 +571,61 @@ export function sendTestMonobankNotification(lang: LangCode): boolean {
     }
   }
   return false;
+}
+
+/**
+ * Fires a single authentic confirmation notification once when the user enables Monobank
+ * new-operation alerts so they immediately see how real notifications look (without "test" wording).
+ */
+export function sendMonobankAlertsEnabledNotification(lang: LangCode): {
+  payload: MonobankNotificationPayload;
+  deliveredNatively: boolean;
+} {
+  const payload = buildMonobankAlertsEnabledNotificationPayload(lang);
+  const dedupeKey = `mono_alerts_enabled_${Date.now()}`;
+
+  if (isNativeMonobankBgAvailable()) {
+    try {
+      const sendNative = () => {
+        try {
+          window.NeuroMintMonobankBg?.postMessage?.(
+            JSON.stringify({
+              action: 'notify',
+              title: payload.title,
+              body: payload.body,
+              subText: payload.subText,
+              amountText: payload.amountText,
+              merchant: payload.merchant,
+              category: payload.category,
+              isIncome: payload.isIncome,
+              count: 1,
+              dedupeKey,
+            })
+          );
+        } catch {
+          // ignore
+        }
+      };
+      // Brief tick so Android ensureNotificationChannel() from requestPermission finishes first
+      window.setTimeout(sendNative, 160);
+      return { payload, deliveredNatively: true };
+    } catch {
+      return { payload, deliveredNatively: false };
+    }
+  }
+
+  if (typeof window !== 'undefined' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    try {
+      new Notification(payload.title, {
+        body: payload.body,
+        icon: '/app-icon.png',
+        badge: '/app-icon.png',
+        tag: 'neuromint-mono-enabled',
+      });
+    } catch {
+      // ignore notification errors in restricted iframes
+    }
+  }
+
+  return { payload, deliveredNatively: false };
 }

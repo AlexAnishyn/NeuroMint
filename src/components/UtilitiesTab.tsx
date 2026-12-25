@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import {
   Calendar as CalendarIcon,
@@ -99,6 +99,7 @@ export interface UtilitiesTabProps {
   utilitiesSheetsBusy?: boolean;
   createdUtilitiesSheet?: CreatedGoogleSheetResult | null;
   googleHasToken?: boolean;
+  isActive?: boolean;
 }
 
 const LONG_PRESS_MS = 400;
@@ -141,6 +142,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   utilitiesSheetsBusy = false,
   createdUtilitiesSheet = null,
   googleHasToken = false,
+  isActive = true,
 }: UtilitiesTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -452,7 +454,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   );
 
   const virtualRows = useMemo<UtilVirtualRow[]>(() => {
-    if (visible.length === 0) return [];
+    if (!isActive || visible.length === 0) return [];
     if (useFlatSortedList) {
       const activeSortLabel =
         getSearchSortOptions(lang).find((o) => o.id === activeSortMode)?.label || '';
@@ -497,9 +499,10 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
       }
     });
     return rows;
-  }, [visible, useFlatSortedList, lang, activeSortMode, displayCurrency, rates]);
+  }, [isActive, visible, useFlatSortedList, lang, activeSortMode, displayCurrency, rates]);
 
   useLayoutEffect(() => {
+    if (!isActive) return;
     const updateOffset = () => {
       const el = listContainerRef.current;
       if (!el || el.offsetParent === null) return;
@@ -519,19 +522,45 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
       ro?.disconnect();
       window.removeEventListener('resize', updateOffset);
     };
-  }, [visible.length, ioOpen, Boolean(importPreview), selectionMode]);
+  }, [isActive, visible.length, ioOpen, Boolean(importPreview), selectionMode]);
 
-  const rowVirtualizer = useWindowVirtualizer({
-    count: virtualRows.length,
-    estimateSize: (index) => {
+  const estimateRowSize = useCallback(
+    (index: number) => {
       const row = virtualRows[index];
       if (!row) return 72;
       if (row.kind === 'day-header' || row.kind === 'flat-header') return 46;
       return row.isLastInGroup ? 86 : 70;
     },
+    [virtualRows]
+  );
+
+  const rowVirtualizer = useWindowVirtualizer({
+    count: isActive ? virtualRows.length : 0,
+    enabled: isActive,
+    getItemKey: (index) => virtualRows[index]?.key ?? index,
+    estimateSize: estimateRowSize,
+    measureElement: (el, _entry, instance) => {
+      const idx = Number(el?.getAttribute('data-index'));
+      if (!el || (el as HTMLElement).offsetParent === null) {
+        return Number.isFinite(idx) ? estimateRowSize(idx) : 72;
+      }
+      const h = el.getBoundingClientRect().height;
+      if (h > 1) return h;
+      const cached = Number.isFinite(idx) ? instance.measurementsCache[idx]?.size : undefined;
+      return cached && cached > 1 ? cached : Number.isFinite(idx) ? estimateRowSize(idx) : 72;
+    },
     overscan: 8,
     scrollMargin: listOffsetTop,
   });
+
+  const measureRowRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!isActive || !node || node.offsetParent === null) return;
+      if (node.getBoundingClientRect().height <= 1) return;
+      rowVirtualizer.measureElement(node);
+    },
+    [isActive, rowVirtualizer]
+  );
 
   const formatDayHeader = (iso: string): string => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
@@ -1336,7 +1365,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
                     <div
                       key={row.key}
                       data-index={vItem.index}
-                      ref={rowVirtualizer.measureElement}
+                      ref={measureRowRef}
                       style={{
                         position: 'absolute',
                         top: 0,

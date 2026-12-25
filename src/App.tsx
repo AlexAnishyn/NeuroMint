@@ -2825,9 +2825,7 @@ export default function App() {
   const [monoLiveAlert, setMonoLiveAlert] = useState<MonobankNotificationPayload | null>(null);
   const monoAlertTimerRef = useRef<number | null>(null);
 
-  const triggerMonoLiveAlert = useCallback((addedTxs: Transaction[], currentLang: LangCode) => {
-    const payload = buildMonobankNotificationPayload(addedTxs, currentLang);
-    if (!payload) return;
+  const showMonoLiveAlertPayload = useCallback((payload: MonobankNotificationPayload) => {
     setMonoLiveAlert(payload);
     if (monoAlertTimerRef.current) {
       window.clearTimeout(monoAlertTimerRef.current);
@@ -2837,6 +2835,15 @@ export default function App() {
       monoAlertTimerRef.current = null;
     }, 6500);
   }, []);
+
+  const triggerMonoLiveAlert = useCallback(
+    (addedTxs: Transaction[], currentLang: LangCode) => {
+      const payload = buildMonobankNotificationPayload(addedTxs, currentLang);
+      if (!payload) return;
+      showMonoLiveAlertPayload(payload);
+    },
+    [showMonoLiveAlertPayload]
+  );
 
   // Keep native Android background Monobank poller synced with active config, language & known tx IDs
   useEffect(() => {
@@ -3553,6 +3560,7 @@ export default function App() {
                 onBulkUpdateTransactions={handleBulkUpdateTransactions}
                 onPickDate={openUnifiedDatePicker}
                 onToast={showToast}
+                isActive={activeTab === 'operations'}
               />
             </div>
           )}
@@ -3692,6 +3700,7 @@ export default function App() {
                   createdUtilitiesSheet={createdUtilitiesSheet}
                   googleHasToken={googleAuth.hasToken}
                   periodKey={periodKey}
+                  isActive={activeTab === 'utilities'}
                 />
               </Suspense>
             </div>
@@ -3930,6 +3939,7 @@ export default function App() {
             onToggleAutoBackup={handleToggleAutoBackup}
             onRunAutoBackupNow={handleRunAutoBackupNow}
             onOpenAutoBackupFolder={handleOpenAutoBackupFolder}
+            onPreviewMonobankNotification={showMonoLiveAlertPayload}
             onToast={showToast}
             onClose={() => setSettingsOpen(false)}
           />
@@ -4167,10 +4177,10 @@ export default function App() {
                 {monoLiveAlert.count === 1 ? monoLiveAlert.amountText : `+${monoLiveAlert.count}`}
               </span>
             </div>
-            <div className="text-xs font-extrabold text-white truncate mt-0.5">
+            <div className="text-xs font-extrabold text-white line-clamp-2 leading-snug mt-0.5">
               {monoLiveAlert.count === 1 ? monoLiveAlert.merchant : monoLiveAlert.title}
             </div>
-            <div className="text-[0.7rem] text-slate-300/90 truncate">
+            <div className="text-[0.7rem] text-slate-300/90 line-clamp-2 leading-snug mt-0.5">
               {monoLiveAlert.body}
             </div>
           </div>

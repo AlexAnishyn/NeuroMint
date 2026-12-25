@@ -794,6 +794,38 @@ export function buildMonobankNotificationPayload(
   };
 }
 
+/**
+ * Builds the one-time real-style confirmation notification shown immediately when the user
+ * turns ON Monobank new-operation alerts (intentionally free of any "test" wording).
+ */
+export function buildMonobankAlertsEnabledNotificationPayload(
+  lang: LangCode
+): MonobankNotificationPayload {
+  const title = pickLang(
+    lang,
+    'New operation alerts enabled',
+    'Уведомления о новых операциях подключены',
+    'Сповіщення про нові операції підключено'
+  );
+  const body = pickLang(
+    lang,
+    'New card operations will arrive here',
+    'Новые операции по карте будут приходить сюда',
+    'Нові операції за карткою приходитимуть сюди'
+  );
+  const amountText = pickLang(lang, 'Active', 'Активно', 'Активно');
+  return {
+    title,
+    body,
+    subText: 'Monobank',
+    amountText,
+    merchant: title,
+    category: '',
+    isIncome: true,
+    count: 1,
+  };
+}
+
 export function loadMonobankConfig(): MonobankSavedConfig | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_MONOBANK);

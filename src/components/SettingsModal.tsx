@@ -51,6 +51,7 @@ import {
 import { PinSetupModal, type PinModalFlow } from './PinSetupModal';
 import { MonobankCardSection } from './MonobankCardSection';
 import type { AutoBackupMeta } from '../utils/autoBackup';
+import type { MonobankNotificationPayload } from '../utils/monobankSync';
 import {
   ALL_LANGUAGES,
   describeRegionalFeatures,
@@ -92,6 +93,7 @@ export interface SettingsModalProps {
   onToggleAutoBackup: (enabled: boolean) => void;
   onRunAutoBackupNow: () => void;
   onOpenAutoBackupFolder: () => void;
+  onPreviewMonobankNotification?: (payload: MonobankNotificationPayload) => void;
   onToast: (msg: string) => void;
   onClose: () => void;
 }
@@ -173,6 +175,7 @@ export const SettingsModal = React.memo(function SettingsModal({
   onToggleAutoBackup,
   onRunAutoBackupNow,
   onOpenAutoBackupFolder,
+  onPreviewMonobankNotification,
   onToast,
   onClose,
 }: SettingsModalProps) {
@@ -858,6 +861,7 @@ export const SettingsModal = React.memo(function SettingsModal({
                     uiStyle={uiStyle}
                     rates={rates}
                     onMergeBankTransactions={onMergeBankTransactions}
+                    onPreviewNotification={onPreviewMonobankNotification}
                     onToast={onToast}
                   />
                 </div>

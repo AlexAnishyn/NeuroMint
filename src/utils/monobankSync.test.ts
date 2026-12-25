@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   MONOBANK_AUTOSYNC_CARD_INTERVAL_MS,
   MONOBANK_RATE_LIMIT_MS,
+  buildMonobankAlertsEnabledNotificationPayload,
   buildMonobankNotificationPayload,
   computeAutoSyncFromSec,
   computeMonobankOwnBalance,
@@ -760,6 +761,24 @@ test('isValidMonobankWebhookUrl validates https URLs and registerMonobankWebhook
     globalThis.fetch = originalFetch;
   }
 });
+
+test('buildMonobankAlertsEnabledNotificationPayload builds authentic confirmation alert without test wording', () => {
+  for (const lang of ['ru', 'uk', 'en'] as const) {
+    const payload = buildMonobankAlertsEnabledNotificationPayload(lang);
+    assert.equal(payload.subText, 'Monobank');
+    assert.equal(payload.count, 1);
+    assert.equal(payload.isIncome, true);
+    assert.equal(payload.merchant, payload.title);
+    assert.ok(payload.title.length > 10);
+    assert.ok(payload.body.length > 10);
+    const combined = `${payload.title} ${payload.body} ${payload.amountText} ${payload.subText}`.toLowerCase();
+    assert.equal(combined.includes('тест'), false, `Must not contain Russian/Ukrainian test label (${lang})`);
+    assert.equal(combined.includes('test'), false, `Must not contain English test label (${lang})`);
+  }
+  const ru = buildMonobankAlertsEnabledNotificationPayload('ru');
+  assert.equal(ru.title, 'Уведомления о новых операциях подключены');
+});
+
 
 
 
