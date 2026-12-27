@@ -299,7 +299,11 @@ function singleKeyMatchesWord(queryKey: string, targetWord: string): boolean {
   }
 
   // Phonetic / typo edit-distance tolerance for words >= 4 chars
+  // (For short 4-char keys, require the same leading character so "olya" never matches "dlya".)
   if (queryKey.length >= 4 && targetWord.length >= 4) {
+    if (queryKey.length === 4 && queryKey[0] !== targetWord[0]) {
+      return false;
+    }
     const maxDist = queryKey.length >= 7 ? 2 : 1;
     if (boundedLevenshtein(queryKey, targetWord, maxDist) <= maxDist) return true;
     if (targetWord.length > queryKey.length + 1) {

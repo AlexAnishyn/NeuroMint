@@ -57,6 +57,12 @@ function boundedEditDistance(a: string, b: string, maxDist: number): number {
   return prev[b.length];
 }
 
+const SHORT_CYRILLIC_WORD_RE = /^[а-я]+$/;
+const CYRILLIC_VOWEL_ENDING_RE = /[аяеуюыи]$/;
+const CYRILLIC_CASE_SUFFIX_4_RE = /^(?:а|я|е|у|ю|ы|и|ой|ей|ою|ею|ом|ем|ам|ям|ах|ях)$/;
+const CYRILLIC_CASE_SUFFIX_3_RE = /^(?:а|я|е|у|ю|ы|и|ой|ей|ою|ею)$/;
+const HAS_CYRILLIC_CONSONANT_RE = /[бвгджзйклмнпрстфхцчшщ]/;
+
 function tokenMatchesWord(token: string, word: string): boolean {
   if (!token || !word) return false;
   if (word.includes(token)) return true;
@@ -66,6 +72,28 @@ function tokenMatchesWord(token: string, word: string): boolean {
     const stemLen = token.length >= 7 ? token.length - 2 : token.length - 1;
     const stem = token.slice(0, stemLen);
     if (stem.length >= 4 && word.startsWith(stem)) return true;
+  }
+
+  // Short Cyrillic nouns & personal names (e.g. "дима" <-> "диме"/"димой"/"димы"/"диму",
+  // "оля" <-> "оле"/"олей"/"олю", "мама" <-> "маме"/"мамой")
+  if (
+    SHORT_CYRILLIC_WORD_RE.test(token) &&
+    SHORT_CYRILLIC_WORD_RE.test(word) &&
+    CYRILLIC_VOWEL_ENDING_RE.test(token)
+  ) {
+    if (token.length === 4 && word.length >= 4 && word.length <= 6) {
+      const stem = token.slice(0, 3);
+      if (word.startsWith(stem)) {
+        const suffix = word.slice(3);
+        if (CYRILLIC_CASE_SUFFIX_4_RE.test(suffix)) return true;
+      }
+    } else if (token.length === 3 && word.length >= 3 && word.length <= 5) {
+      const stem = token.slice(0, 2);
+      if (HAS_CYRILLIC_CONSONANT_RE.test(stem) && word.startsWith(stem)) {
+        const suffix = word.slice(2);
+        if (CYRILLIC_CASE_SUFFIX_3_RE.test(suffix)) return true;
+      }
+    }
   }
 
   // Tolerate 1-2 character typos for words >= 4 chars

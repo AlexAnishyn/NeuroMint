@@ -493,6 +493,95 @@ describe('operationsSearch', () => {
       ['car_oil', 'metro_ride']
     );
   });
+
+  it('matches Russian/Ukrainian personal name declensions like "Дима" -> "Диме"/"Димой"/"Димы"/"Диму" and "Оля" -> "Оле"', () => {
+    const nameTxs: Transaction[] = [
+      {
+        id: 'd1',
+        title: 'Перевод Диме на карту',
+        amount: 1500,
+        currency: 'UAH',
+        amountUAH: 1500,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-01-10',
+      },
+      {
+        id: 'd2',
+        title: 'Расчет с Димой за ремонт',
+        amount: 3200,
+        currency: 'UAH',
+        amountUAH: 3200,
+        type: 'expense',
+        category: '🏠 Жильё',
+        date: '2026-02-14',
+      },
+      {
+        id: 'd3',
+        title: 'Подарок для Димы',
+        amount: 900,
+        currency: 'UAH',
+        amountUAH: 900,
+        type: 'expense',
+        category: '🎁 Подарки',
+        date: '2026-03-08',
+      },
+      {
+        id: 'd4',
+        title: 'Отдал Диму долг',
+        amount: 2000,
+        currency: 'UAH',
+        amountUAH: 2000,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-04-02',
+      },
+      {
+        id: 'd5',
+        title: 'Transfer Dima',
+        amount: 500,
+        currency: 'UAH',
+        amountUAH: 500,
+        type: 'expense',
+        category: '📦 Прочие расходы',
+        date: '2026-04-12',
+      },
+      {
+        id: 'o1',
+        title: 'Перевод Оле за билеты',
+        amount: 800,
+        currency: 'UAH',
+        amountUAH: 800,
+        type: 'expense',
+        category: '🎬 Развлечения',
+        date: '2026-04-15',
+      },
+      {
+        id: 'unrelated',
+        title: 'Диван в гостиную',
+        amount: 12000,
+        currency: 'UAH',
+        amountUAH: 12000,
+        type: 'expense',
+        category: '🏠 Жильё',
+        date: '2026-04-16',
+      },
+    ];
+
+    assert.deepEqual(
+      filterTransactionsBySearch(nameTxs, 'Дима', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['d1', 'd2', 'd3', 'd4', 'd5']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(nameTxs, 'расходы Дима', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['d1', 'd2', 'd3', 'd4', 'd5']
+    );
+    assert.deepEqual(
+      filterTransactionsBySearch(nameTxs, 'Оля', 'ru', 'UAH', RATES).map((t) => t.id),
+      ['o1']
+    );
+  });
 });
+
 
 

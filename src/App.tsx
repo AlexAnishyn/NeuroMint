@@ -3626,6 +3626,9 @@ export default function App() {
                   onConsumeDrillRequest={handleConsumeDrillRequest}
                   closeDrillSignal={analyticsCloseDrillSig}
                   onDrillActiveChange={setAnalyticsDrillActive}
+                  onSelectAllTime={handleApplyCalendarAllTime}
+                  onEditTransaction={handleEditTransactionFromTab}
+                  onToast={showToast}
                 />
               </Suspense>
             </div>

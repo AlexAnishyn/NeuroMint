@@ -1,5 +1,21 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Calendar as CalendarIcon, ChevronDown, ChevronRight, Eye, EyeOff, Hash, Maximize2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Calendar as CalendarIcon,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Hash,
+  Maximize2,
+  Mic,
+  MicOff,
+  RotateCcw,
+  Search,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import {
   extractCategoryEmojiAndText,
   I18N,
@@ -58,6 +74,10 @@ import {
   utilityAmountUAH,
 } from '../utils/utilities';
 
+import { buildAnalyticsSearchReport } from '../utils/analyticsSearch';
+import { startSpeechRecognition, type SpeechSessionHandle } from '../utils/speechInput';
+import { AnalyticsSearchView } from './AnalyticsSearchView';
+
 export interface AnalyticsTabProps {
   lang: LangCode;
   uiStyle: UiStyle;
@@ -88,6 +108,9 @@ export interface AnalyticsTabProps {
   onConsumeDrillRequest?: () => void;
   closeDrillSignal?: number;
   onDrillActiveChange?: (active: boolean) => void;
+  onSelectAllTime?: () => void;
+  onEditTransaction?: (tx: Transaction) => void;
+  onToast?: (msg: string) => void;
 }
 
 interface DrillVisualTheme {
@@ -198,12 +221,20 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   onConsumeDrillRequest,
   closeDrillSignal,
   onDrillActiveChange,
+  onSelectAllTime,
+  onEditTransaction,
+  onToast,
 }: AnalyticsTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [txType, setTxType] = useState<TxType>('expense');
   const [mode, setMode] = useState<AnalyticsMode>('categories');
   const [grouping, setGrouping] = useState<PeriodGrouping>('day');
   const [chartStyle, setChartStyle] = useState<ChartStyle>('bars');
+  const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [searchGrouping, setSearchGrouping] = useState<PeriodGrouping | 'auto'>('auto');
+  const [isVoiceListening, setIsVoiceListening] = useState(false);
+  const speechRecRef = useRef<SpeechSessionHandle | null>(null);
   const [drill, setDrill] = useState<AnalyticsDrillState | null>(null);
   const [drillPayerFilter, setDrillPayerFilter] = useState<UtilityPayerFilter>('all');
   const pendingPayerFilterRef = useRef<UtilityPayerFilter | null>(null);
@@ -211,6 +242,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   const [excludedIds, setExcludedIds] = useState<string[]>([]);
   const [drillZoom, setDrillZoom] = useState<number>(FULLSCREEN_MIN_ZOOM);
   const [anim, setAnim] = useState<{ raw: number; ease: number }>({ raw: 0, ease: 0 });
+  const hasActiveSearch = searchQuery.trim().length > 0;
 
   // Measure actual scroll container widths so charts fill 100% of available card width with zero letterboxing
   const drillScrollRef = useRef<HTMLDivElement | null>(null);
@@ -237,17 +269,73 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
 
   useEffect(() => {
     if (closeDrillSignal && closeDrillSignal > 0) {
-      setDrill((prev) =>
-        prev?.subGroupId
-          ? { ...prev, subGroupId: null, subGroupName: null, focus: null }
-          : null
-      );
+      if (drill) {
+        setDrill((prev) =>
+          prev?.subGroupId
+            ? { ...prev, subGroupId: null, subGroupName: null, focus: null }
+            : null
+        );
+      } else if (searchQuery.trim().length > 0) {
+        setSearchQuery('');
+      }
     }
   }, [closeDrillSignal]);
 
   useEffect(() => {
-    onDrillActiveChange?.(Boolean(drill));
-  }, [drill, onDrillActiveChange]);
+    onDrillActiveChange?.(Boolean(drill || hasActiveSearch));
+  }, [drill, hasActiveSearch, onDrillActiveChange]);
+
+  // Reset auto grouping for search chart whenever period changes
+  useEffect(() => {
+    setSearchGrouping('auto');
+  }, [isAllTime, activeYear, activeMonth, activeRangeStart, activeRangeEnd]);
+
+  // Clean up voice search on unmount
+  useEffect(() => {
+    return () => {
+      if (speechRecRef.current) {
+        speechRecRef.current.stop();
+        speechRecRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleToggleVoiceSearch = () => {
+    if (isVoiceListening && speechRecRef.current) {
+      speechRecRef.current.stop();
+      speechRecRef.current = null;
+      setIsVoiceListening(false);
+      return;
+    }
+
+    setIsVoiceListening(true);
+    const session = startSpeechRecognition({
+      lang,
+      continuous: false,
+      prompt: pickLang(
+        lang,
+        'Search analytics by comment or topic...',
+        'Поиск в аналитике по комментарию или теме...',
+        'Пошук в аналітиці за коментарем або темою...'
+      ),
+      onResult: (text) => {
+        const cleaned = text.trim();
+        if (cleaned) setSearchQuery(cleaned);
+      },
+      onError: (msg) => {
+        if (msg) onToast?.(msg);
+      },
+      onEnd: () => {
+        setIsVoiceListening(false);
+        speechRecRef.current = null;
+      },
+    });
+    if (session) {
+      speechRecRef.current = session;
+    } else {
+      setIsVoiceListening(false);
+    }
+  };
 
   useEffect(() => {
     const el = drill ? drillScrollRef.current : periodScrollRef.current;
@@ -363,6 +451,41 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     () => typePeriodTx.reduce((acc, tx) => acc + txAmountUAH(tx, rates), 0),
     [typePeriodTx, rates]
   );
+
+  const searchReport = useMemo(() => {
+    if (!deferredSearchQuery.trim()) return null;
+    return buildAnalyticsSearchReport({
+      query: deferredSearchQuery,
+      txType,
+      periodTransactions,
+      allTransactions,
+      periodTypeTotalUAH: totalTypeUAH,
+      lang,
+      displayCurrency,
+      rates,
+      grouping: searchGrouping,
+      isAllTime,
+      activeRangeStart,
+      activeRangeEnd,
+      customCategories,
+      categoryPrefs,
+    });
+  }, [
+    deferredSearchQuery,
+    txType,
+    periodTransactions,
+    allTransactions,
+    totalTypeUAH,
+    lang,
+    displayCurrency,
+    rates,
+    searchGrouping,
+    isAllTime,
+    activeRangeStart,
+    activeRangeEnd,
+    customCategories,
+    categoryPrefs,
+  ]);
 
   // Category breakdown (strictly personal expenses/incomes; still shows 💡 Коммуналка entry if relatives have utilities so user can open Подробнее)
   const categoryRows = useMemo(() => {
@@ -1174,7 +1297,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                         drillYAxisScrollRef.current.scrollTop = e.currentTarget.scrollTop;
                       }
                     }}
-                    className="flex-1 min-w-0 h-full overflow-auto overscroll-contain touch-pan-x touch-pan-y"
+                    className={`${isDrillZoomed ? 'chart-scroll-area-zoomed' : 'chart-scroll-area'} flex-1 min-w-0 h-full`}
                   >
                     <svg
                       data-testid="drill-chart-svg"
@@ -1799,9 +1922,12 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
           <div className="grid grid-cols-2 gap-1 p-1 app-subsurface rounded-2xl">
             <button
               type="button"
-              onClick={() => setMode('categories')}
+              onClick={() => {
+                setMode('categories');
+                if (hasActiveSearch) setSearchQuery('');
+              }}
               className={`py-1.5 px-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all ${
-                mode === 'categories'
+                !hasActiveSearch && mode === 'categories'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-muted hover:opacity-90'
               }`}
@@ -1810,9 +1936,12 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
             </button>
             <button
               type="button"
-              onClick={() => setMode('period')}
+              onClick={() => {
+                setMode('period');
+                if (hasActiveSearch) setSearchQuery('');
+              }}
               className={`py-1.5 px-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all ${
-                mode === 'period'
+                !hasActiveSearch && mode === 'period'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-muted hover:opacity-90'
               }`}
@@ -1822,30 +1951,133 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
           </div>
         </div>
 
-        {/* Period total summary + All-Incomes "Подробнее" trigger */}
-        <div className="flex items-center justify-between gap-2 pt-0.5">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-muted truncate">{periodLabel}</div>
-            <div data-testid="analytics-period-total" className="font-black text-lg tabular-nums leading-tight">
-              {formatAnimatedMoney(totalTypeUAH, anim.ease, lang, displayCurrency, rates, false)}
-            </div>
+        {/* Semantic Comment & Topic Search Bar (builds dynamic linear chart + metrics for active tab & period) */}
+        <div
+          data-testid="analytics-search-bar"
+          className="flex items-center gap-1.5"
+        >
+          <div className="app-input flex-1 flex items-center gap-2 px-2.5 py-1.5 min-w-0">
+            <Search className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+            <input
+              type="text"
+              role="searchbox"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              data-testid="analytics-search-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && hasActiveSearch) {
+                  setSearchQuery('');
+                }
+              }}
+              placeholder={
+                isVoiceListening
+                  ? pickLang(
+                      lang,
+                      'Listening... say a name, comment, or topic',
+                      'Говорите: имя, комментарий или тему...',
+                      'Говоріть: імʼя, коментар або тему...'
+                    )
+                  : pickLang(
+                      lang,
+                      'Chart by comment or topic: "coffee", "food"...',
+                      'График по комментарию или слову: «кофе», «питание»...',
+                      'Графік за коментарем або словом: «кава», «харчування»...'
+                    )
+              }
+              aria-label={pickLang(
+                lang,
+                'Build chart by comment or semantic search',
+                'Построить график по комментарию или смыслу',
+                'Побудувати графік за коментарем або змістом'
+              )}
+              className="w-full min-w-0 bg-transparent border-0 outline-none text-xs font-bold placeholder:text-muted/75"
+            />
+            {hasActiveSearch && (
+              <button
+                type="button"
+                data-testid="analytics-search-clear-btn"
+                onClick={() => setSearchQuery('')}
+                aria-label={pickLang(lang, 'Clear search', 'Очистить поиск', 'Очистити пошук')}
+                className="w-5 h-5 rounded-full app-subsurface flex items-center justify-center text-muted hover:opacity-85 shrink-0 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
 
-          {mode === 'categories' && canDrillAllIncomes && (
-            <button
-              type="button"
-              data-testid="income-all-details-btn"
-              onClick={() => setDrill({ category: null, type: 'income', focus: null })}
-              className="px-3 py-1.5 rounded-full text-xs font-extrabold bg-emerald-600 text-white shadow-sm hover:opacity-95 shrink-0 transition-transform active:scale-95"
-            >
-              {dict.details} →
-            </button>
-          )}
+          <button
+            type="button"
+            data-testid="analytics-search-voice-btn"
+            aria-pressed={isVoiceListening}
+            onClick={handleToggleVoiceSearch}
+            aria-label={
+              isVoiceListening
+                ? pickLang(lang, 'Stop voice search', 'Остановить голосовой поиск', 'Зупинити голосовий пошук')
+                : pickLang(lang, 'Voice search', 'Голосовой поиск', 'Голосовий пошук')
+            }
+            className={`w-9 h-9 rounded-[var(--radius-input)] flex items-center justify-center shrink-0 transition-all active:scale-92 cursor-pointer border ${
+              isVoiceListening
+                ? 'bg-rose-600 text-white border-rose-500 shadow-md animate-pulse'
+                : 'app-subsurface text-muted hover:text-indigo-500'
+            }`}
+          >
+            {isVoiceListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
         </div>
+
+        {/* Period total summary + All-Incomes "Подробнее" trigger (hidden when active search view shows its own KPI grid) */}
+        {!hasActiveSearch && (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-muted truncate">{periodLabel}</div>
+              <div data-testid="analytics-period-total" className="font-black text-lg tabular-nums leading-tight">
+                {formatAnimatedMoney(totalTypeUAH, anim.ease, lang, displayCurrency, rates, false)}
+              </div>
+            </div>
+
+            {mode === 'categories' && canDrillAllIncomes && (
+              <button
+                type="button"
+                data-testid="income-all-details-btn"
+                onClick={() => setDrill({ category: null, type: 'income', focus: null })}
+                className="px-3 py-1.5 rounded-full text-xs font-extrabold bg-emerald-600 text-white shadow-sm hover:opacity-95 shrink-0 transition-transform active:scale-95"
+              >
+                {dict.details} →
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
+      {/* MODE 0: SEMANTIC SEARCH DYNAMIC LINE CHART & METRICS */}
+      {hasActiveSearch && searchReport && (
+        <AnalyticsSearchView
+          report={searchReport}
+          lang={lang}
+          uiStyle={uiStyle}
+          displayCurrency={displayCurrency}
+          rates={rates}
+          periodLabel={periodLabel}
+          isAllTime={isAllTime}
+          grouping={searchGrouping}
+          onChangeGrouping={(g) => setSearchGrouping(g)}
+          showChartNumbers={showChartNumbers}
+          onToggleChartNumbers={onToggleChartNumbers}
+          onOpenCalendar={onOpenCalendar}
+          onSelectAllTime={onSelectAllTime}
+          onSwitchTxType={(nextType) => setTxType(nextType)}
+          onOpenFullscreen={onOpenFullscreen}
+          onEditTransaction={onEditTransaction}
+          customCategories={customCategories}
+          categoryPrefs={categoryPrefs}
+        />
+      )}
+
       {/* MODE 1: CATEGORIES */}
-      {mode === 'categories' && (
+      {!hasActiveSearch && mode === 'categories' && (
         <div className="app-surface p-3.5 space-y-2.5">
           {categoryRows.length === 0 ? (
             <div className="py-8 text-center">
@@ -1927,7 +2159,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       )}
 
       {/* MODE 2: ПЕРИОД (Stage 7 + 8 + 9) */}
-      {mode === 'period' && (
+      {!hasActiveSearch && mode === 'period' && (
         <div className="app-surface p-3.5 space-y-3">
           {/* Grouping Switcher: По дням / По неделям / По месяцам / По годам */}
           <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={dict.periodMode}>

@@ -1094,12 +1094,23 @@ html.high-zoom-layout #main-tabs button {
   animation: goalHourglassTilt 2.8s ease-in-out infinite;
 }
 
-/* Smooth horizontal chart scroll (native touch momentum without CSS scroll-behavior drag) */
+/* Smooth horizontal chart scroll (native touch momentum, NEVER blocks vertical page scrolling) */
 .chart-scroll-area {
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
+  touch-action: pan-x pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(99, 102, 241, 0.35) transparent;
+}
+.chart-scroll-area-zoomed {
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
+  touch-action: pan-x pan-y;
   scrollbar-width: thin;
   scrollbar-color: rgba(99, 102, 241, 0.35) transparent;
 }
