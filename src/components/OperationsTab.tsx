@@ -111,7 +111,8 @@ export const OperationsTab = React.memo(function OperationsTab({
   const useFlatSortedList = !isDateGroupedSort(activeSortMode);
 
   const visible = useMemo(() => {
-    const byType = transactions.filter((tx) => (filter === 'all' ? true : tx.type === filter));
+    if (!isActive) return [];
+    const byType = filter === 'all' ? transactions : transactions.filter((tx) => tx.type === filter);
     const filtered = deferredSearchQuery.trim()
       ? filterTransactionsBySearch(byType, deferredSearchQuery, lang, displayCurrency, rates)
       : byType;
@@ -121,11 +122,15 @@ export const OperationsTab = React.memo(function OperationsTab({
       getTitle: (tx) => tx.title || extractCategoryEmojiAndText(tx.category, lang).label,
       getId: (tx) => tx.id,
     });
-  }, [transactions, filter, deferredSearchQuery, searchSort, lang, displayCurrency, rates]);
+  }, [isActive, transactions, filter, deferredSearchQuery, searchSort, lang, displayCurrency, rates]);
 
   const visibleIds = useMemo(() => visible.map((tx) => tx.id), [visible]);
   const selectionMode = selectedIds.size > 0;
-  const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+  const allSelected =
+    selectionMode &&
+    visibleIds.length > 0 &&
+    selectedIds.size >= visibleIds.length &&
+    visibleIds.every((id) => selectedIds.has(id));
 
   // Reset selection when filter, calendar period, search query, or sort mode changes
   useEffect(() => {
@@ -385,7 +390,7 @@ export const OperationsTab = React.memo(function OperationsTab({
       const cached = Number.isFinite(idx) ? instance.measurementsCache[idx]?.size : undefined;
       return cached && cached > 1 ? cached : Number.isFinite(idx) ? estimateRowSize(idx) : 68;
     },
-    overscan: 14,
+    overscan: 8,
     scrollMargin: listOffsetTop,
   });
 

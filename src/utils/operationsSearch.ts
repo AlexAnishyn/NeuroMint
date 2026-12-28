@@ -1075,6 +1075,35 @@ function computeTxConcepts(
   return matched;
 }
 
+const categorySearchMetaCache = new Map<
+  string,
+  { categoryRaw: string; categoryNormalized: string }
+>();
+const isoDayOfWeekCache = new Map<string, number>();
+
+function getCategorySearchMeta(category: string, lang: LangCode): {
+  categoryRaw: string;
+  categoryNormalized: string;
+} {
+  const key = `${lang}|${category}`;
+  const hit = categorySearchMetaCache.get(key);
+  if (hit) return hit;
+  const catRu = getCategoryDisplayName(category, 'ru');
+  const catUk = getCategoryDisplayName(category, 'uk');
+  const catEn = getCategoryDisplayName(category, 'en');
+  const { label: catActive } = extractCategoryEmojiAndText(category, lang);
+  const categoryRaw = `${category || ''} ${catActive} ${catRu} ${catUk} ${catEn}`;
+  const meta = {
+    categoryRaw,
+    categoryNormalized: normalizeSearchText(categoryRaw),
+  };
+  if (categorySearchMetaCache.size > 400) {
+    categorySearchMetaCache.clear();
+  }
+  categorySearchMetaCache.set(key, meta);
+  return meta;
+}
+
 function getCachedSearchFields(
   tx: Transaction,
   lang: LangCode,
@@ -1087,10 +1116,7 @@ function getCachedSearchFields(
     return hit.fields;
   }
 
-  const catRu = getCategoryDisplayName(tx.category, 'ru');
-  const catUk = getCategoryDisplayName(tx.category, 'uk');
-  const catEn = getCategoryDisplayName(tx.category, 'en');
-  const { label: catActive } = extractCategoryEmojiAndText(tx.category, lang);
+  const { categoryRaw, categoryNormalized } = getCategorySearchMeta(tx.category, lang);
 
   const origAmount = Math.abs(Number(tx.amount) || 0);
   const amountUAH = txAmountUAH(tx, rates);
@@ -1104,24 +1130,32 @@ function getCachedSearchFields(
   const currSymbol = getCurrencySymbol(tx.currency);
   const displaySymbol = getCurrencySymbol(displayCurrency);
 
-  // Date variations: YYYY-MM-DD, DD.MM.YYYY, DD.MM
-  const dateParts = (tx.date || '').split('-');
+  // Date variations: YYYY-MM-DD, DD.MM.YYYY, DD.MM (cached dayOfWeek per ISO date)
+  const iso = tx.date || '';
   let dayOfMonth: number | null = null;
   let dayOfWeek: number | null = null;
-  if (dateParts.length === 3) {
-    const y = Number(dateParts[0]);
-    const m = Number(dateParts[1]);
-    const d = Number(dateParts[2]);
+  let dateAliases = iso;
+  if (iso.length >= 10 && iso[4] === '-' && iso[7] === '-') {
+    const yStr = iso.slice(0, 4);
+    const mStr = iso.slice(5, 7);
+    const dStr = iso.slice(8, 10);
+    const y = Number(yStr);
+    const m = Number(mStr);
+    const d = Number(dStr);
     if (Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d)) {
       dayOfMonth = d;
-      dayOfWeek = new Date(y, m - 1, d).getDay();
+      const dayKey = iso.slice(0, 10);
+      const cachedDow = isoDayOfWeekCache.get(dayKey);
+      if (cachedDow !== undefined) {
+        dayOfWeek = cachedDow;
+      } else {
+        dayOfWeek = new Date(y, m - 1, d).getDay();
+        if (isoDayOfWeekCache.size > 4000) isoDayOfWeekCache.clear();
+        isoDayOfWeekCache.set(dayKey, dayOfWeek);
+      }
+      dateAliases = `${dayKey} ${dStr}.${mStr}.${yStr} ${dStr}.${mStr}`;
     }
   }
-
-  const dateAliases =
-    dateParts.length === 3
-      ? `${tx.date} ${dateParts[2]}.${dateParts[1]}.${dateParts[0]} ${dateParts[2]}.${dateParts[1]}`
-      : tx.date || '';
 
   const amountStrings = [
     String(Math.round(origAmount)),
@@ -1130,40 +1164,24 @@ function getCachedSearchFields(
     displayAmount.toFixed(2).replace(/\.00$/, ''),
   ];
 
-  const categoryRaw = [tx.category || '', catActive, catRu, catUk, catEn].join(' ');
-  const semanticRaw = [tx.title || '', tx.utilityService || '', categoryRaw].join(' ');
+  const semanticRaw = `${tx.title || ''} ${tx.utilityService || ''} ${categoryRaw}`;
   const semanticText = normalizeSearchText(semanticRaw);
-  const semanticWords = semanticText
-    .split(/[\s.,/+\-]+/)
-    .map((w) => w.trim())
-    .filter(Boolean);
-  const categoryNormalized = normalizeSearchText(categoryRaw);
-  const semanticPhoneticWords = toPhoneticKey(semanticRaw).split(/\s+/).filter(Boolean);
+  const semanticWords = semanticText.split(/[\s.,/+\-]+/).filter(Boolean);
 
-  const rawCombined = [
-    semanticRaw,
-    tx.currency,
-    currSymbol,
-    displayCurrency,
-    displaySymbol,
-    typeHints,
-    dateAliases,
-    ...amountStrings,
-  ].join(' ');
-
-  const fullText = normalizeSearchText(rawCombined);
-  const words = fullText
-    .split(/[\s.,/+\-]+/)
-    .map((w) => w.trim())
-    .filter(Boolean);
-  const crossScript = buildCrossScriptIndex(rawCombined);
+  // Build crossScript index strictly on meaningful user/category text (skipping repetitive typeHints/dates)
+  // and reuse its phoneticWords directly for concept tagging (eliminates double phonetic pass!).
+  const crossScript = buildCrossScriptIndex(semanticRaw);
   const conceptIds = computeTxConcepts(
     tx,
     semanticText,
     categoryNormalized,
     semanticWords,
-    semanticPhoneticWords
+    crossScript.phoneticWords
   );
+
+  const rawCombined = `${semanticText} ${tx.currency} ${currSymbol} ${displayCurrency} ${displaySymbol} ${typeHints} ${dateAliases} ${amountStrings.join(' ')}`;
+  const fullText = normalizeSearchText(rawCombined);
+  const words = fullText.split(/[\s.,/+\-]+/).filter(Boolean);
 
   const fields: SearchFields = {
     fullText,

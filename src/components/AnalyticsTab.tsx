@@ -111,6 +111,7 @@ export interface AnalyticsTabProps {
   onSelectAllTime?: () => void;
   onEditTransaction?: (tx: Transaction) => void;
   onToast?: (msg: string) => void;
+  isActive?: boolean;
 }
 
 interface DrillVisualTheme {
@@ -224,11 +225,14 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   onSelectAllTime,
   onEditTransaction,
   onToast,
+  isActive = true,
 }: AnalyticsTabProps) {
   const dict = I18N[lang] || I18N.ru;
   const [txType, setTxType] = useState<TxType>('expense');
   const [mode, setMode] = useState<AnalyticsMode>('categories');
   const [grouping, setGrouping] = useState<PeriodGrouping>('day');
+  const [userForcedAllTimeDay, setUserForcedAllTimeDay] = useState(false);
+  const [showAllPeriodRows, setShowAllPeriodRows] = useState(false);
   const [chartStyle, setChartStyle] = useState<ChartStyle>('bars');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -285,9 +289,13 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     onDrillActiveChange?.(Boolean(drill || hasActiveSearch));
   }, [drill, hasActiveSearch, onDrillActiveChange]);
 
-  // Reset auto grouping for search chart whenever period changes
+  // Reset auto grouping for search chart and All-Time period row pagination whenever period changes
   useEffect(() => {
     setSearchGrouping('auto');
+    setShowAllPeriodRows(false);
+    if (!isAllTime) {
+      setUserForcedAllTimeDay(false);
+    }
   }, [isAllTime, activeYear, activeMonth, activeRangeStart, activeRangeEnd]);
 
   // Clean up voice search on unmount
@@ -369,18 +377,25 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   }, [initialDrillRequest?.nonce]);
 
   const hasAnyRelativesUtilities = allUtilities.length > 0;
+  const isDrillOpen = Boolean(drill);
+  const isUtilitiesDrill = Boolean(
+    drill && drill.type === 'expense' && drill.category && isUtilityCategory(drill.category)
+  );
 
   const syntheticAllUtilities = useMemo(
-    () => (hasAnyRelativesUtilities ? toSyntheticUtilityTransactions(allUtilities, rates) : []),
-    [hasAnyRelativesUtilities, allUtilities, rates]
+    () => (isActive && isUtilitiesDrill && hasAnyRelativesUtilities ? toSyntheticUtilityTransactions(allUtilities, rates) : []),
+    [isActive, isUtilitiesDrill, hasAnyRelativesUtilities, allUtilities, rates]
   );
   const syntheticPeriodUtilities = useMemo(
-    () => (periodUtilities.length > 0 ? toSyntheticUtilityTransactions(periodUtilities, rates) : []),
-    [periodUtilities, rates]
+    () => (isActive && isUtilitiesDrill && periodUtilities.length > 0 ? toSyntheticUtilityTransactions(periodUtilities, rates) : []),
+    [isActive, isUtilitiesDrill, periodUtilities, rates]
   );
 
   // Split totals for 💡 Коммуналка in the active period (My part vs Relatives' part)
   const utilitiesPeriodSplit = useMemo(() => {
+    if (!isActive) {
+      return { mineUAH: 0, relativesUAH: 0, totalUAH: 0 };
+    }
     let mineUAH = 0;
     for (let i = 0; i < periodTransactions.length; i += 1) {
       const tx = periodTransactions[i];
@@ -397,24 +412,20 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       relativesUAH,
       totalUAH: mineUAH + relativesUAH,
     };
-  }, [periodTransactions, periodUtilities, rates]);
+  }, [isActive, periodTransactions, periodUtilities, rates]);
 
   // Main Analytics overview (Expenses / Incomes total, categories & period chart) reflects ONLY MY transactions.
   // Relatives' utilities remain viewable inside 💡 Коммуналка → Подробнее.
   const typePeriodTx = useMemo(
-    () => periodTransactions.filter((tx) => tx.type === txType),
-    [periodTransactions, txType]
+    () => (isActive ? periodTransactions.filter((tx) => tx.type === txType) : []),
+    [isActive, periodTransactions, txType]
   );
 
-  // Auto-switch grouping from "day" to "month" when All Time spans many days to prevent massive SVG lag
-  useEffect(() => {
-    if (!isAllTime || grouping !== 'day') return;
-    if (typePeriodTx.length > 60) {
-      setGrouping('month');
-    }
-  }, [isAllTime, grouping, typePeriodTx.length]);
-
-  const isDrillOpen = Boolean(drill);
+  // Synchronously default All Time with many records to 'month' on frame 1 (never build 1,500 daily bars first!)
+  const effectivePeriodGrouping: PeriodGrouping =
+    isAllTime && grouping === 'day' && !userForcedAllTimeDay && typePeriodTx.length > 60
+      ? 'month'
+      : grouping;
 
   // Reset drill-specific sub-controls whenever drill target changes or closes
   useEffect(() => {
@@ -447,13 +458,17 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     }
   }, [drill?.category, drill?.type, drill?.subGroupId, isDrillOpen, periodLabel, drillPayerFilter]);
 
-  const totalTypeUAH = useMemo(
-    () => typePeriodTx.reduce((acc, tx) => acc + txAmountUAH(tx, rates), 0),
-    [typePeriodTx, rates]
-  );
+  const totalTypeUAH = useMemo(() => {
+    if (!isActive) return 0;
+    let acc = 0;
+    for (let i = 0; i < typePeriodTx.length; i += 1) {
+      acc += txAmountUAH(typePeriodTx[i], rates);
+    }
+    return acc;
+  }, [isActive, typePeriodTx, rates]);
 
   const searchReport = useMemo(() => {
-    if (!deferredSearchQuery.trim()) return null;
+    if (!isActive || isDrillOpen || !deferredSearchQuery.trim()) return null;
     return buildAnalyticsSearchReport({
       query: deferredSearchQuery,
       txType,
@@ -471,6 +486,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       categoryPrefs,
     });
   }, [
+    isActive,
+    isDrillOpen,
     deferredSearchQuery,
     txType,
     periodTransactions,
@@ -487,8 +504,9 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     categoryPrefs,
   ]);
 
-  // Category breakdown (strictly personal expenses/incomes; still shows 💡 Коммуналка entry if relatives have utilities so user can open Подробнее)
+  // Category breakdown (only computed when Analytics tab is active and viewing Categories mode)
   const categoryRows = useMemo(() => {
+    if (!isActive || isDrillOpen || hasActiveSearch || mode !== 'categories') return [];
     const map = new Map<string, number>();
     for (let i = 0; i < typePeriodTx.length; i += 1) {
       const tx = typePeriodTx[i];
@@ -516,6 +534,10 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
         };
       });
   }, [
+    isActive,
+    isDrillOpen,
+    hasActiveSearch,
+    mode,
     typePeriodTx,
     txType,
     rates,
@@ -528,20 +550,29 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
 
   // All-incomes breakdown availability strictly for the selected calendar period
   const canDrillAllIncomes = useMemo(() => {
-    if (txType !== 'income') return false;
+    if (!isActive || txType !== 'income') return false;
     return typePeriodTx.length > 0;
-  }, [txType, typePeriodTx]);
+  }, [isActive, txType, typePeriodTx]);
 
-  // Period buckets (Stage 7: day / week / month / year)
+  // Period buckets (only computed when Analytics tab is active and viewing Period mode)
   const periodBuckets = useMemo(
-    () => groupTransactionsByPeriod(typePeriodTx, grouping, lang, rates),
-    [typePeriodTx, grouping, lang, rates]
+    () =>
+      isActive && !isDrillOpen && !hasActiveSearch && mode === 'period'
+        ? groupTransactionsByPeriod(typePeriodTx, effectivePeriodGrouping, lang, rates)
+        : [],
+    [isActive, isDrillOpen, hasActiveSearch, mode, typePeriodTx, effectivePeriodGrouping, lang, rates]
   );
 
-  // Silky 60fps 0→1 bar/line reveal + real-number counter animation on every tab/mode/period/drill open
+  // Silky 60fps 0→1 bar/line reveal animation — skipped while tab is hidden or on ultra-dense All-Time charts (>45 bars)
+  const isDensePeriodChart = mode === 'period' && !isDrillOpen && periodBuckets.length > 45;
   useEffect(() => {
+    if (!isActive) return;
+    if (isDensePeriodChart) {
+      setAnim({ raw: 1, ease: 1 });
+      return;
+    }
     let rafId = 0;
-    const duration = 680;
+    const duration = 420;
     const t0 = performance.now();
     setAnim({ raw: 0, ease: 0 });
 
@@ -555,14 +586,24 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [txType, mode, grouping, chartStyle, drill?.category, drill?.type, drill?.subGroupId, isDrillOpen, drillPayerFilter, periodLabel]);
+  }, [
+    isActive,
+    isDensePeriodChart,
+    txType,
+    mode,
+    effectivePeriodGrouping,
+    chartStyle,
+    drill?.category,
+    drill?.type,
+    drill?.subGroupId,
+    isDrillOpen,
+    drillPayerFilter,
+    periodLabel,
+  ]);
 
   // Drilldown series (Stage 6 + hybrid Utilities All / Mine / Relatives switcher inside Подробнее!)
-  const isUtilitiesDrill = Boolean(
-    drill && drill.type === 'expense' && drill.category && isUtilityCategory(drill.category)
-  );
-
   const drillSourceAllTx = useMemo(() => {
+    if (!isActive || !isDrillOpen) return [];
     if (!isUtilitiesDrill) return allTransactions;
     const normalizedMine = allTransactions.map((tx) =>
       tx.type === 'expense' && isUtilityCategory(tx.category)
@@ -577,9 +618,10 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       ];
     }
     return [...normalizedMine, ...syntheticAllUtilities];
-  }, [isUtilitiesDrill, allTransactions, syntheticAllUtilities, drillPayerFilter]);
+  }, [isActive, isDrillOpen, isUtilitiesDrill, allTransactions, syntheticAllUtilities, drillPayerFilter]);
 
   const drillSourcePeriodTx = useMemo(() => {
+    if (!isActive || !isDrillOpen) return [];
     if (!isUtilitiesDrill) return periodTransactions;
     const normalizedMine = periodTransactions.map((tx) =>
       tx.type === 'expense' && isUtilityCategory(tx.category)
@@ -595,6 +637,8 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
     }
     return [...normalizedMine, ...syntheticPeriodUtilities];
   }, [
+    isActive,
+    isDrillOpen,
     isUtilitiesDrill,
     periodTransactions,
     syntheticPeriodUtilities,
@@ -636,7 +680,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
   ]);
 
   const drillData = useMemo(() => {
-    if (!drill) return null;
+    if (!isActive || !drill) return null;
     return buildDrilldownData(
       drillSourceAllTx,
       drillSourcePeriodTx,
@@ -653,6 +697,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
       drill.subGroupId || null
     );
   }, [
+    isActive,
     drill,
     drillSourceAllTx,
     drillSourcePeriodTx,
@@ -1845,7 +1890,7 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
 
   // Main Analytics View (strictly scaled to visible period & slice max, filling full card width)
   const maxBucketUAH = computeVisiblePeriodMax(periodBuckets.map((b) => b.valueUAH));
-  const minStep = grouping === 'week' ? 78 : grouping === 'month' ? 68 : 54;
+  const minStep = effectivePeriodGrouping === 'week' ? 78 : effectivePeriodGrouping === 'month' ? 68 : 54;
   const pPadL = 44;
   const pPadR = 28;
   const periodSvgW = Math.max(periodContainerW, periodBuckets.length * minStep + pPadL + pPadR);
@@ -2174,8 +2219,14 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
               <button
                 key={gKey}
                 type="button"
-                onClick={() => setGrouping(gKey)}
-                className={`period-group-chip ${grouping === gKey ? 'active' : ''}`}
+                onClick={() => {
+                  setGrouping(gKey);
+                  setShowAllPeriodRows(false);
+                  if (isAllTime) {
+                    setUserForcedAllTimeDay(gKey === 'day');
+                  }
+                }}
+                className={`period-group-chip ${effectivePeriodGrouping === gKey ? 'active' : ''}`}
               >
                 {gLabel}
               </button>
@@ -2433,9 +2484,9 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                 </div>
               </div>
 
-              {/* Period breakdown list with real-number smooth counters */}
+              {/* Period breakdown list with pagination for large All-Time ranges */}
               <div className="space-y-1.5">
-                {periodBuckets.map((b) => (
+                {(showAllPeriodRows ? periodBuckets : periodBuckets.slice(0, 24)).map((b) => (
                   <div
                     key={b.key}
                     className="app-subsurface px-3 py-2 flex items-center justify-between gap-2 text-xs"
@@ -2446,6 +2497,22 @@ export const AnalyticsTab = React.memo(function AnalyticsTab({
                     </span>
                   </div>
                 ))}
+                {periodBuckets.length > 24 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllPeriodRows((prev) => !prev)}
+                    className="w-full py-2 px-3 rounded-xl app-subsurface text-xs font-extrabold text-indigo-600 dark:text-indigo-400 hover:opacity-90 transition-opacity"
+                  >
+                    {showAllPeriodRows
+                      ? pickLang(lang, 'Collapse list', 'Свернуть список', 'Згорнути список')
+                      : pickLang(
+                          lang,
+                          `Show all (${periodBuckets.length})`,
+                          `Показать все (${periodBuckets.length})`,
+                          `Показати всі (${periodBuckets.length})`
+                        )}
+                  </button>
+                )}
               </div>
             </>
           )}

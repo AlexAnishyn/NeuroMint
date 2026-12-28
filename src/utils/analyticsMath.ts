@@ -171,46 +171,80 @@ export function groupTransactionsByPeriod(
 ): PeriodBucket[] {
   const dict = I18N[lang] || I18N.ru;
   const map = new Map<string, { label: string; fullLabel: string; valueUAH: number }>();
+  const weekCache = grouping === 'week' ? new Map<string, { key: string; startIso: string; endIso: string }>() : null;
 
-  filteredTx.forEach((tx) => {
-    if (!tx.date) return;
+  for (let i = 0; i < filteredTx.length; i += 1) {
+    const tx = filteredTx[i];
+    const iso = tx.date;
+    if (!iso || iso.length < 10) continue;
     const uah = txAmountUAH(tx, rates);
-    const [y, m, d] = tx.date.split('-').map(Number);
-    if (!y || !m || !d) return;
 
-    let key = tx.date;
-    let label = `${pad2(d)}.${pad2(m)}`;
-    let fullLabel = `${pad2(d)}.${pad2(m)}.${y}`;
-
-    if (grouping === 'week') {
-      const wk = isoWeekKey(tx.date);
-      key = wk.key;
-      const [, sm, sd] = wk.startIso.split('-').map(Number);
-      const [, em, ed] = wk.endIso.split('-').map(Number);
-      label = `${pad2(sd)}.${pad2(sm)}–${pad2(ed)}.${pad2(em)}`;
-      fullLabel = `${pad2(sd)}.${pad2(sm)} – ${pad2(ed)}.${pad2(em)}.${y}`;
-    } else if (grouping === 'month') {
-      key = `${y}-${pad2(m)}`;
-      const nom = dict.monthsNomLower[m - 1] || dict.months[m - 1] || key;
-      label = nom;
-      fullLabel = `${dict.months[m - 1]} ${y}`;
+    let key: string;
+    let wk: { key: string; startIso: string; endIso: string } | undefined;
+    if (grouping === 'month') {
+      key = iso.slice(0, 7);
     } else if (grouping === 'year') {
-      key = String(y);
-      label = String(y);
-      fullLabel = String(y);
+      key = iso.slice(0, 4);
+    } else if (grouping === 'day') {
+      key = iso.slice(0, 10);
+    } else {
+      const dayIso = iso.slice(0, 10);
+      wk = weekCache!.get(dayIso);
+      if (!wk) {
+        wk = isoWeekKey(dayIso);
+        weekCache!.set(dayIso, wk);
+      }
+      key = wk.key;
     }
 
     const existing = map.get(key);
     if (existing) {
       existing.valueUAH += uah;
-    } else {
-      map.set(key, { label, fullLabel, valueUAH: uah });
+      continue;
     }
-  });
+
+    const y = Number(iso.slice(0, 4));
+    const m = Number(iso.slice(5, 7));
+    const d = Number(iso.slice(8, 10));
+    if (!y || !m || !d) continue;
+
+    let label: string;
+    let fullLabel: string;
+    if (grouping === 'week' && wk) {
+      const sm = wk.startIso.slice(5, 7);
+      const sd = wk.startIso.slice(8, 10);
+      const em = wk.endIso.slice(5, 7);
+      const ed = wk.endIso.slice(8, 10);
+      label = `${sd}.${sm}–${ed}.${em}`;
+      fullLabel = `${sd}.${sm} – ${ed}.${em}.${y}`;
+    } else if (grouping === 'month') {
+      const nom = dict.monthsNomLower[m - 1] || dict.months[m - 1] || key;
+      label = nom;
+      fullLabel = `${dict.months[m - 1]} ${y}`;
+    } else if (grouping === 'year') {
+      label = key;
+      fullLabel = key;
+    } else {
+      const dd = iso.slice(8, 10);
+      const mm = iso.slice(5, 7);
+      label = `${dd}.${mm}`;
+      fullLabel = `${dd}.${mm}.${y}`;
+    }
+
+    map.set(key, { label, fullLabel, valueUAH: uah });
+  }
 
   const keys = [...map.keys()].sort();
-  const hasMultipleYears =
-    grouping === 'month' && new Set(keys.map((k) => k.slice(0, 4))).size > 1;
+  let hasMultipleYears = false;
+  if (grouping === 'month' && keys.length > 1) {
+    const firstYear = keys[0].slice(0, 4);
+    for (let i = 1; i < keys.length; i += 1) {
+      if (keys[i].slice(0, 4) !== firstYear) {
+        hasMultipleYears = true;
+        break;
+      }
+    }
+  }
 
   return keys.map((key) => {
     const item = map.get(key)!;

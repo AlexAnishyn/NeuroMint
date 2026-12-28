@@ -927,24 +927,26 @@ export default function App() {
     [utilities, periodScope]
   );
 
-  // Unified combined utilities stream: personal 💡 Коммуналка operations + relatives' utility bills
+  // Unified combined utilities stream: computed only while Utilities tab is active
+  const isUtilitiesTabActive = activeTab === 'utilities';
   const combinedAllUtilities = useMemo(
-    () => buildCombinedUtilityEntries(transactions, utilities, rates),
-    [transactions, utilities, rates]
+    () => (isUtilitiesTabActive ? buildCombinedUtilityEntries(transactions, utilities, rates) : []),
+    [isUtilitiesTabActive, transactions, utilities, rates]
   );
   const combinedPeriodUtilities = useMemo(
-    () => filterCombinedUtilitiesByPeriod(combinedAllUtilities, periodScope),
-    [combinedAllUtilities, periodScope]
+    () => (isUtilitiesTabActive ? filterCombinedUtilitiesByPeriod(combinedAllUtilities, periodScope) : []),
+    [isUtilitiesTabActive, combinedAllUtilities, periodScope]
   );
 
   const { totalIncomeUAH, totalExpenseUAH } = useMemo(() => {
     let inc = 0;
     let exp = 0;
-    periodTransactions.forEach((tx) => {
+    for (let i = 0; i < periodTransactions.length; i += 1) {
+      const tx = periodTransactions[i];
       const u = txAmountUAH(tx, rates);
       if (tx.type === 'income') inc += u;
       else exp += u;
-    });
+    }
     return { totalIncomeUAH: inc, totalExpenseUAH: exp };
   }, [periodTransactions, rates]);
 
@@ -957,9 +959,11 @@ export default function App() {
     if (activeTab !== 'operations' || !deferredOpsSearchQuery.trim()) {
       return { heroIncomeUAH: totalIncomeUAH, heroExpenseUAH: totalExpenseUAH };
     }
-    const byType = periodTransactions.filter((tx) =>
-      opsFilter === 'all' ? true : tx.type === opsFilter
-    );
+    // Preserve exact array reference when opsFilter === 'all' so MiniSearch WeakMap cache hits O(1)
+    const byType =
+      opsFilter === 'all'
+        ? periodTransactions
+        : periodTransactions.filter((tx) => tx.type === opsFilter);
     const matched = filterTransactionsBySearch(
       byType,
       deferredOpsSearchQuery,
@@ -990,27 +994,31 @@ export default function App() {
   // Dynamic Utilities Hero entries during Utilities search
   const heroUtilitiesAll = useMemo(
     () =>
-      deferredUtilSearchQuery.trim()
-        ? filterCombinedUtilitiesBySearch(
-            combinedAllUtilities,
-            deferredUtilSearchQuery,
-            displayCurrency,
-            rates
-          )
-        : combinedAllUtilities,
-    [combinedAllUtilities, deferredUtilSearchQuery, displayCurrency, rates]
+      !isUtilitiesTabActive
+        ? combinedAllUtilities
+        : deferredUtilSearchQuery.trim()
+          ? filterCombinedUtilitiesBySearch(
+              combinedAllUtilities,
+              deferredUtilSearchQuery,
+              displayCurrency,
+              rates
+            )
+          : combinedAllUtilities,
+    [isUtilitiesTabActive, combinedAllUtilities, deferredUtilSearchQuery, displayCurrency, rates]
   );
   const heroUtilitiesScoped = useMemo(
     () =>
-      deferredUtilSearchQuery.trim()
-        ? filterCombinedUtilitiesBySearch(
-            combinedPeriodUtilities,
-            deferredUtilSearchQuery,
-            displayCurrency,
-            rates
-          )
-        : combinedPeriodUtilities,
-    [combinedPeriodUtilities, deferredUtilSearchQuery, displayCurrency, rates]
+      !isUtilitiesTabActive
+        ? combinedPeriodUtilities
+        : deferredUtilSearchQuery.trim()
+          ? filterCombinedUtilitiesBySearch(
+              combinedPeriodUtilities,
+              deferredUtilSearchQuery,
+              displayCurrency,
+              rates
+            )
+          : combinedPeriodUtilities,
+    [isUtilitiesTabActive, combinedPeriodUtilities, deferredUtilSearchQuery, displayCurrency, rates]
   );
 
   // Stable refs & memoized callbacks for keep-alive tabs so React.memo prevents hidden tabs from re-rendering
@@ -1160,11 +1168,12 @@ export default function App() {
     []
   );
 
-  const handleCycleCurrency = () => {
-    const idx = availableCurrencies.indexOf(displayCurrency);
-    const next = availableCurrencies[(idx + 1) % availableCurrencies.length] || defaultCurrency;
-    setDisplayCurrency(next);
-  };
+  const handleCycleCurrency = useCallback(() => {
+    setDisplayCurrency((prev) => {
+      const idx = availableCurrencies.indexOf(prev);
+      return availableCurrencies[(idx + 1) % availableCurrencies.length] || defaultCurrency;
+    });
+  }, [availableCurrencies, defaultCurrency]);
 
   const handleSaveTransaction = (tx: Transaction, isEdit: boolean) => {
     setTransactions((prev) =>
@@ -3629,6 +3638,7 @@ export default function App() {
                   onSelectAllTime={handleApplyCalendarAllTime}
                   onEditTransaction={handleEditTransactionFromTab}
                   onToast={showToast}
+                  isActive={activeTab === 'analytics'}
                 />
               </Suspense>
             </div>
@@ -3660,6 +3670,7 @@ export default function App() {
                   onAddGoal={handleAddGoal}
                   onEditGoal={handleEditGoal}
                   onTopUpGoal={handleTopUpGoal}
+                  isActive={activeTab === 'plan'}
                 />
               </Suspense>
             </div>
@@ -3685,6 +3696,7 @@ export default function App() {
                   onToast={showToast}
                   onFullscreenChange={setPictureFullscreenOpen}
                   closeFullscreenSignal={pictureCloseFullscreenSig}
+                  isActive={activeTab === 'pictures'}
                 />
               </Suspense>
             </div>

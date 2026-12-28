@@ -96,10 +96,10 @@ export function planMonthStats(
   let inc = 0;
   let exp = 0;
   const byCat: Record<string, number> = {};
-  transactions.forEach((tx) => {
-    if (!tx.date) return;
-    const parts = tx.date.split('-').map(Number);
-    if (parts[0] !== year || parts[1] - 1 !== month0) return;
+  const ymPrefix = `${year}-${String(month0 + 1).padStart(2, '0')}-`;
+  for (let i = 0; i < transactions.length; i += 1) {
+    const tx = transactions[i];
+    if (!tx.date || !tx.date.startsWith(ymPrefix)) continue;
     const u = txAmountUAH(tx, rates);
     if (tx.type === 'income') {
       inc += u;
@@ -107,7 +107,7 @@ export function planMonthStats(
       exp += u;
       byCat[tx.category] = (byCat[tx.category] || 0) + u;
     }
-  });
+  }
   return { inc, exp, byCat };
 }
 

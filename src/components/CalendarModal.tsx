@@ -265,8 +265,11 @@ export const CalendarModal = React.memo(function CalendarModal({
     applyTrackTransformImmediate(0);
   }, [open, viewYear, viewMonth, applyTrackTransformImmediate]);
 
-  // WeakMap-cached daily green/red dot lookup (O(1) when re-opening calendar)
-  const txDayFlags = useMemo(() => getTxDayFlagsCached(transactions), [transactions]);
+  // WeakMap-cached daily green/red dot lookup (O(1) when re-opening calendar; skipped while closed)
+  const txDayFlags = useMemo(
+    () => (open ? getTxDayFlagsCached(transactions) : new Map<string, TxDayFlag>()),
+    [open, transactions]
+  );
 
   // Render [prevMonth, currentMonth, nextMonth] side by side for continuous 60fps GPU slide
   const panelDates = useMemo(() => {

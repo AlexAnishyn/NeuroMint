@@ -227,11 +227,16 @@ export const AnalyticsSearchView = React.memo(function AnalyticsSearchView({
     setShowAllTxs(false);
   }, [report.trimmedQuery, report.txType, report.effectiveGrouping, periodLabel]);
 
-  // Smooth chart reveal animation
+  // Smooth chart reveal animation (skipped on ultra-dense All-Time charts for instant zero-jank paint)
+  const isDenseSearchChart = report.buckets.length > 45;
   useEffect(() => {
+    if (isDenseSearchChart) {
+      setAnim({ raw: 1, ease: 1 });
+      return;
+    }
     let rafId = 0;
     const start = performance.now();
-    const duration = 520;
+    const duration = 420;
     const tick = (now: number) => {
       const raw = Math.min(1, (now - start) / duration);
       setAnim({ raw, ease: easeOutCubic(raw) });
@@ -244,7 +249,7 @@ export const AnalyticsSearchView = React.memo(function AnalyticsSearchView({
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [report.trimmedQuery, report.txType, report.effectiveGrouping, report.entryCount, periodLabel]);
+  }, [isDenseSearchChart, report.trimmedQuery, report.txType, report.effectiveGrouping, report.entryCount, periodLabel]);
 
   // Measure horizontal scroll container so SVG fills card width cleanly
   useEffect(() => {

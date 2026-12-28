@@ -166,6 +166,29 @@ function normalizeIndicatorLabel(
   };
 }
 
+const typePartitionsCache = new WeakMap<
+  Transaction[],
+  { expense: Transaction[]; income: Transaction[] }
+>();
+
+function getTypePartitions(transactions: Transaction[]): {
+  expense: Transaction[];
+  income: Transaction[];
+} {
+  const cached = typePartitionsCache.get(transactions);
+  if (cached) return cached;
+  const expense: Transaction[] = [];
+  const income: Transaction[] = [];
+  for (let i = 0; i < transactions.length; i += 1) {
+    const tx = transactions[i];
+    if (tx.type === 'income') income.push(tx);
+    else expense.push(tx);
+  }
+  const built = { expense, income };
+  typePartitionsCache.set(transactions, built);
+  return built;
+}
+
 /**
  * Pure semantic analytics report builder for custom comment/topic search.
  * Reuses the exact same semantic search engine as OperationsTab (`filterTransactionsBySearch`),
@@ -220,9 +243,11 @@ export function buildAnalyticsSearchReport(
     };
   }
 
-  const periodTypeOnly = periodTransactions.filter((tx) => tx.type === txType);
-  const periodOppositeOnly = periodTransactions.filter((tx) => tx.type === oppositeType);
-  const allTypeOnly = allTransactions.filter((tx) => tx.type === txType);
+  const periodParts = getTypePartitions(periodTransactions);
+  const periodTypeOnly = txType === 'expense' ? periodParts.expense : periodParts.income;
+  const periodOppositeOnly = oppositeType === 'expense' ? periodParts.expense : periodParts.income;
+  const allParts = allTransactions === periodTransactions ? periodParts : getTypePartitions(allTransactions);
+  const allTypeOnly = txType === 'expense' ? allParts.expense : allParts.income;
 
   const matchedRaw = filterTransactionsBySearch(
     periodTypeOnly,
@@ -232,11 +257,14 @@ export function buildAnalyticsSearchReport(
     rates
   );
 
-  // Sort matched operations newest-first for clean inspection under the chart
+  // Sort matched operations newest-first using fast ASCII comparison on ISO dates/IDs
   const matchedTransactions = [...matchedRaw].sort((a, b) => {
-    const cmp = String(b.date || '').localeCompare(String(a.date || ''));
-    if (cmp !== 0) return cmp;
-    return String(b.id || '').localeCompare(String(a.id || ''));
+    const da = a.date || '';
+    const db = b.date || '';
+    if (da !== db) return db < da ? -1 : 1;
+    const ia = a.id || '';
+    const ib = b.id || '';
+    return ia === ib ? 0 : ib < ia ? -1 : 1;
   });
 
   const allTimeMatched = isAllTime

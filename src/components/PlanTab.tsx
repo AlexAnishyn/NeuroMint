@@ -40,6 +40,7 @@ export interface PlanTabProps {
   onAddGoal: () => void;
   onEditGoal: (goal: SavingsGoal) => void;
   onTopUpGoal: (goalId: string, amountInDisplayCurr: number) => boolean;
+  isActive?: boolean;
 }
 
 function toneStyles(tone: MetricTone): {
@@ -378,6 +379,7 @@ export const PlanTab = React.memo(function PlanTab({
   onAddGoal,
   onEditGoal,
   onTopUpGoal,
+  isActive = true,
 }: PlanTabProps) {
   const [activeHelpId, setActiveHelpId] = useState<ForecastMetricCard['id'] | null>(null);
 
@@ -388,22 +390,25 @@ export const PlanTab = React.memo(function PlanTab({
 
   const forecast = useMemo(
     () =>
-      buildForecastVisualModel(
-        transactions,
-        planMonth.year,
-        planMonth.month,
-        lang,
-        displayCurrency,
-        rates,
-        undefined,
-        {
-          isAllTime,
-          rangeStart: activeRangeStart,
-          rangeEnd: activeRangeEnd,
-          periodLabel,
-        }
-      ),
+      isActive
+        ? buildForecastVisualModel(
+            transactions,
+            planMonth.year,
+            planMonth.month,
+            lang,
+            displayCurrency,
+            rates,
+            undefined,
+            {
+              isAllTime,
+              rangeStart: activeRangeStart,
+              rangeEnd: activeRangeEnd,
+              periodLabel,
+            }
+          )
+        : null,
     [
+      isActive,
       transactions,
       planMonth.year,
       planMonth.month,
@@ -418,9 +423,13 @@ export const PlanTab = React.memo(function PlanTab({
   );
 
   const monthStats = useMemo(
-    () => planMonthStats(transactions, planMonth.year, planMonth.month, rates),
-    [transactions, planMonth.year, planMonth.month, rates]
+    () => (isActive ? planMonthStats(transactions, planMonth.year, planMonth.month, rates) : null),
+    [isActive, transactions, planMonth.year, planMonth.month, rates]
   );
+
+  if (!isActive || !forecast || !monthStats) {
+    return null;
+  }
 
   const activeHelpMetric = forecast.metrics.find((m) => m.id === activeHelpId) || null;
 

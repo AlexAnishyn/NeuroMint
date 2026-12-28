@@ -49,6 +49,7 @@ export interface PicturesTabProps {
   onToast: (msg: string) => void;
   onFullscreenChange?: (open: boolean) => void;
   closeFullscreenSignal?: number;
+  isActive?: boolean;
 }
 
 type SnappedCoordsMap = Record<string, { xPct: number; yPct: number }>;
@@ -536,6 +537,7 @@ export const PicturesTab = React.memo(function PicturesTab({
   onToast,
   onFullscreenChange,
   closeFullscreenSignal = 0,
+  isActive = true,
 }: PicturesTabProps) {
   const [deckState, setDeckState] = useState<ArtDeckSessionState>(() =>
     getOrInitArtDeckSession(uiStyle, tabVisitCount)
@@ -606,22 +608,28 @@ export const PicturesTab = React.memo(function PicturesTab({
       customCategories
     );
 
-  const scene = useMemo(
-    () => buildSceneForDeck(deckState),
+  const lastSceneRef = useRef<ArtSceneModel | null>(null);
+  const scene = useMemo(() => {
+    if (!isActive && lastSceneRef.current) {
+      return lastSceneRef.current;
+    }
+    const built = buildSceneForDeck(deckState);
+    lastSceneRef.current = built;
+    return built;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      periodTransactions,
-      periodLabel,
-      lang,
-      displayCurrency,
-      rates,
-      deckState.currentPlateKey,
-      deckState.cycle,
-      deckState.stepCount,
-      uiStyle,
-      customCategories,
-    ]
-  );
+  }, [
+    isActive,
+    periodTransactions,
+    periodLabel,
+    lang,
+    displayCurrency,
+    rates,
+    deckState.currentPlateKey,
+    deckState.cycle,
+    deckState.stepCount,
+    uiStyle,
+    customCategories,
+  ]);
 
   // Active image & object-snapped coordinates for the currently displayed scene
   const [displayedUrl, setDisplayedUrl] = useState<string>(scene.imageUrl);

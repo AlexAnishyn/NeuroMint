@@ -180,6 +180,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
   const useFlatSortedList = !isDateGroupedSort(activeSortMode);
 
   const visible = useMemo(() => {
+    if (!isActive) return [];
     const byPayer = filterCombinedUtilitiesByPayer(entries, payerFilter);
     const byService = selectedServiceKey
       ? byPayer.filter(
@@ -193,13 +194,16 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
       getTitle: (u) => u.title || u.service || '',
       getId: (u) => u.id,
     });
-  }, [entries, payerFilter, selectedServiceKey, services, deferredSearchQuery, searchSort, displayCurrency, rates]);
+  }, [isActive, entries, payerFilter, selectedServiceKey, services, deferredSearchQuery, searchSort, displayCurrency, rates]);
 
   // ALL visible utility entries (both relatives' bills and personal linked operations) support multi-select
   const selectableIds = useMemo(() => visible.map((u) => u.id), [visible]);
   const selectionMode = selectedIds.size > 0;
   const allSelected =
-    selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
+    selectionMode &&
+    selectableIds.length > 0 &&
+    selectedIds.size >= selectableIds.length &&
+    selectableIds.every((id) => selectedIds.has(id));
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -550,7 +554,7 @@ export const UtilitiesTab = React.memo(function UtilitiesTab({
       const cached = Number.isFinite(idx) ? instance.measurementsCache[idx]?.size : undefined;
       return cached && cached > 1 ? cached : Number.isFinite(idx) ? estimateRowSize(idx) : 68;
     },
-    overscan: 14,
+    overscan: 8,
     scrollMargin: listOffsetTop,
   });
 
