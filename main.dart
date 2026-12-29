@@ -460,7 +460,6 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
   }
 
   Future<void> _handleNativeMonobankBg(String rawMessage) async {
-    final controller = _controller;
     String reqId = '';
     try {
       final dynamic decoded = jsonDecode(rawMessage);
@@ -512,9 +511,22 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
             (rawJson != null && rawJson.trim().startsWith('{'))
                 ? rawJson
                 : '{"items":[]}';
-        if (controller != null && reqId.isNotEmpty) {
-          await controller.runJavaScript(
+        final activeController = _controller;
+        if (activeController != null && reqId.isNotEmpty) {
+          await activeController.runJavaScript(
             'window.__nmMonoPendingResolve && window.__nmMonoPendingResolve(${jsonEncode(reqId)}, ${jsonEncode(safeJson)});',
+          );
+        }
+      } else if (action == 'ackPending') {
+        final List<String> ids = (decoded['ids'] as List<dynamic>?)
+                ?.map((dynamic e) => e.toString())
+                .where((String s) => s.trim().isNotEmpty)
+                .toList() ??
+            <String>[];
+        if (ids.isNotEmpty) {
+          await _monobankBgChannel.invokeMethod<bool>(
+            'ackPending',
+            <String, dynamic>{'ids': ids},
           );
         }
       } else if (action == 'notify') {
@@ -807,13 +819,17 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
       });
     }
 
-    await controller.loadRequest(Uri.parse(url));
-
+    // Assign _controller BEFORE loadRequest so early JS bridge messages (e.g. drainPending)
+    // on cold start never observe _controller == null and drop their replies.
     if (mounted) {
       setState(() {
         _controller = controller;
       });
+    } else {
+      _controller = controller;
     }
+
+    await controller.loadRequest(Uri.parse(url));
   }
 
   Future<void> _checkCustomSplash() async {

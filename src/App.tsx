@@ -119,6 +119,7 @@ import {
   computeAutoSyncFromSec,
   convertMonobankStatementWithLocalization,
   convertNativePendingItemsToTransactions,
+  convertNativePendingItemsToTransactionsSync,
   dedupeUnnotifiedTransactions,
   fetchMonobankStatementSince,
   formatMonobankAccountLabel,
@@ -155,6 +156,7 @@ import {
   type CustomCategoryDef,
 } from './utils/customCategories';
 import {
+  ackNativeMonobankPending,
   drainNativeMonobankPending,
   loadAutoBackupEnabled,
   loadAutoBackupMeta,
@@ -386,16 +388,26 @@ export default function App() {
       utilityServices: snap.utilityServices,
     }).then((hydrated) => {
       if (cancelled) return;
+      const preHydrationTxs = useAppStore.getState().transactions;
+      const hasStartupMonoExtras =
+        hydrated.source === 'indexeddb' &&
+        Boolean(hydrated.transactions) &&
+        (() => {
+          const hydratedIds = new Set((hydrated.transactions || []).map((t) => t.id));
+          return preHydrationTxs.some(
+            (t) => typeof t.id === 'string' && t.id.startsWith('mono_') && !hydratedIds.has(t.id)
+          );
+        })();
       if (hydrated.source === 'indexeddb') {
-        if (hydrated.transactions) skipHydratedTxSaveRef.current = true;
+        if (hydrated.transactions && !hasStartupMonoExtras) skipHydratedTxSaveRef.current = true;
         if (hydrated.utilities) skipHydratedUtilSaveRef.current = true;
       }
       applyDbHydration(hydrated);
-      const hydratedTxs = hydrated.transactions ?? snap.transactions;
+      const mergedTxs = useAppStore.getState().transactions;
       syncNativeMonobankBackground(
         loadMonobankConfig(),
         langRef.current,
-        hydratedTxs.map((t) => t.id)
+        mergedTxs.map((t) => t.id)
       );
     });
 
@@ -2915,12 +2927,16 @@ export default function App() {
         }
 
         if (!items || items.length === 0) return;
+        const rawIds = items
+          .map((it) => (typeof it?.id === 'string' ? it.id.trim() : ''))
+          .filter((id) => id.length > 0);
         const alreadyNotifiedIds = new Set(
           items
             .filter((it) => Boolean(it?.notifiedInBg) && typeof it?.id === 'string')
             .map((it) => `mono_${it.id.trim()}`)
         );
-        const converted = await convertNativePendingItemsToTransactions(
+        // Convert & display immediately using local dictionary (0ms, zero network blocking)
+        const converted = convertNativePendingItemsToTransactionsSync(
           items,
           ratesRef.current,
           langRef.current
@@ -2929,6 +2945,16 @@ export default function App() {
 
         const existingIds = new Set(transactionsRef.current.map((t) => t.id));
         const { addedCount } = handleMergeBankTransactions(converted);
+
+        // Acknowledge native queue ONLY AFTER items have been safely merged into app state
+        if (addedCount > 0) {
+          scheduleDbPersistTransactions(transactionsRef.current);
+          void flushPendingDbWrites();
+        }
+        if (rawIds.length > 0) {
+          ackNativeMonobankPending(rawIds);
+        }
+
         if (addedCount > 0) {
           const nowMs = Date.now();
           const addedTxs = converted.filter((t) => !existingIds.has(t.id));
@@ -2977,6 +3003,44 @@ export default function App() {
             triggerMonoLiveAlert(unnotifiedTxs, langRef.current);
           } else if (channel === 'system' && unnotifiedTxs.length > 0) {
             notifyNewMonobankTransactions(unnotifiedTxs, langRef.current);
+          }
+
+          // Best-effort background RU localization refinement (never blocks instant display)
+          if (langRef.current === 'ru') {
+            const addedIdSet = new Set(addedTxs.map((t) => t.id));
+            void convertNativePendingItemsToTransactions(
+              items,
+              ratesRef.current,
+              'ru'
+            )
+              .then((refined) => {
+                if (disposed || refined.length === 0) return;
+                const titleUpdates = new Map<string, string>();
+                for (const tx of refined) {
+                  if (addedIdSet.has(tx.id) && tx.title) {
+                    titleUpdates.set(tx.id, tx.title);
+                  }
+                }
+                if (titleUpdates.size === 0) return;
+                setTransactions((prev) => {
+                  let changed = false;
+                  const next = prev.map((tx) => {
+                    const updatedTitle = titleUpdates.get(tx.id);
+                    if (updatedTitle && updatedTitle !== tx.title) {
+                      changed = true;
+                      return { ...tx, title: updatedTitle };
+                    }
+                    return tx;
+                  });
+                  if (changed) {
+                    transactionsRef.current = next;
+                  }
+                  return changed ? next : prev;
+                });
+              })
+              .catch(() => {
+                // non-fatal; synchronous dictionary title is already visible
+              });
           }
         }
       } catch {

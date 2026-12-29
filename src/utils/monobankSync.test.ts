@@ -10,6 +10,7 @@ import {
   computeMonobankPeriodFromSec,
   convertMonobankStatementToTransactions,
   convertNativePendingItemsToTransactions,
+  convertNativePendingItemsToTransactionsSync,
   dedupeUnnotifiedTransactions,
   fetchMonobankStatement,
   filterAndSortMonobankAccounts,
@@ -33,10 +34,12 @@ import {
 } from './monobankSync';
 import {
   STORAGE_KEY_MONO_NOTIF_ENABLED,
+  ackNativeMonobankPending,
   getNativeMonobankBgStatus,
   openNativeMonobankBgSettings,
   syncNativeMonobankBackground,
 } from './autoBackup';
+import { useAppStore } from '../store/useAppStore';
 
 const RATES = { USD: 41.5, EUR: 45.2, RUB: 0.47 };
 
@@ -555,8 +558,8 @@ test('buildMonobankNotificationPayload formats concise single and batched notifi
   assert.ok(single);
   assert.equal(single.isIncome, false);
   assert.equal(single.subText, 'Monobank');
-  assert.ok(single.title.includes('145 ₴') && single.title.includes('Aroma Kava'));
-  assert.equal(single.body, '☕ Кафе');
+  assert.ok(single.title.startsWith('💸 ') && single.title.includes('145 ₴') && single.title.includes('Aroma Kava'));
+  assert.equal(single.body, '☕ Кафе 🌿');
   assert.equal(/neuromint|добавлено в|автоматически/i.test(single.body), false);
 
   const singleNoCat = buildMonobankNotificationPayload(
@@ -575,7 +578,7 @@ test('buildMonobankNotificationPayload formats concise single and batched notifi
     'ru'
   );
   assert.ok(singleNoCat);
-  assert.equal(singleNoCat.body, 'Расход');
+  assert.equal(singleNoCat.body, '💳 Расход 🌿');
   assert.equal(/neuromint|добавлено в|автоматически/i.test(singleNoCat.body), false);
 
   const batch = buildMonobankNotificationPayload(
@@ -606,7 +609,8 @@ test('buildMonobankNotificationPayload formats concise single and batched notifi
   assert.ok(batch);
   assert.equal(batch.isIncome, true);
   assert.equal(batch.count, 2);
-  assert.ok(batch.title.includes('+2'));
+  assert.ok(batch.title.startsWith('⚡ ') && batch.title.includes('+2'));
+  assert.ok(batch.body.endsWith('🌿'));
 });
 
 test('resolveMonobankNotificationChannel ensures exactly 1 in-app alert when open, 1 system notification when closed, and 0 duplicates on drain', () => {
@@ -778,7 +782,8 @@ test('buildMonobankAlertsEnabledNotificationPayload builds authentic confirmatio
     assert.equal(combined.includes('test'), false, `Must not contain English test label (${lang})`);
   }
   const ru = buildMonobankAlertsEnabledNotificationPayload('ru');
-  assert.equal(ru.title, 'Уведомления о новых операциях подключены');
+  assert.equal(ru.title, '🔔 Уведомления о новых операциях подключены');
+  assert.ok(ru.body.endsWith('🌿'));
 });
 
 test('syncNativeMonobankBackground keeps background polling armed when notifications are enabled even if autoSync is toggled off', () => {
@@ -866,6 +871,94 @@ test('getNativeMonobankBgStatus and openNativeMonobankBgSettings gracefully brid
     assert.equal(JSON.parse(messages[messages.length - 1]).action, 'openBgSettings');
   } finally {
     (globalThis as unknown as { window?: unknown }).window = origWindow;
+  }
+});
+
+test('convertNativePendingItemsToTransactionsSync converts closed-app operations instantaneously without network calls', () => {
+  const pending: NativeMonobankPendingItem[] = [
+    {
+      id: 'bg_mama_600',
+      time: Math.floor(new Date(2026, 11, 29, 11, 6, 0).getTime() / 1000),
+      description: 'Мама',
+      mcc: 4829,
+      amount: -60000,
+      currencyCode: 980,
+      accountCurrencyCode: 980,
+      accountId: 'acc_black_uah',
+      notifiedInBg: true,
+    },
+  ];
+  const txs = convertNativePendingItemsToTransactionsSync(pending, RATES, 'ru');
+  assert.equal(txs.length, 1);
+  assert.equal(txs[0].id, 'mono_bg_mama_600');
+  assert.equal(txs[0].amount, 600);
+  assert.equal(txs[0].type, 'expense');
+  assert.equal(txs[0].currency, 'UAH');
+  assert.equal(txs[0].date, '2026-12-29');
+});
+
+test('ackNativeMonobankPending posts ackPending with trimmed raw IDs only when Android bridge is active', () => {
+  const origWindow = (globalThis as unknown as { window?: unknown }).window;
+  const messages: string[] = [];
+  (globalThis as unknown as { window: unknown }).window = {
+    NeuroMintMonobankBg: {
+      postMessage: (msg: string) => {
+        messages.push(msg);
+      },
+    },
+  };
+  try {
+    ackNativeMonobankPending([' bg_1 ', '', 'bg_2']);
+    assert.equal(messages.length, 1);
+    assert.deepEqual(JSON.parse(messages[0]), {
+      action: 'ackPending',
+      ids: ['bg_1', 'bg_2'],
+    });
+
+    ackNativeMonobankPending(['  ']);
+    assert.equal(messages.length, 1);
+  } finally {
+    (globalThis as unknown as { window?: unknown }).window = origWindow;
+  }
+});
+
+test('applyDbHydration preserves startup-drained Monobank operations instead of wiping them with yesterday IndexedDB snapshot', () => {
+  const prevTxs = useAppStore.getState().transactions;
+  const yesterdayTx = {
+    id: 'tx_yesterday_1',
+    title: 'Продукты',
+    amount: 250,
+    currency: 'UAH' as const,
+    amountUAH: 250,
+    type: 'expense' as const,
+    category: '🛒 Продукты',
+    date: '2026-12-28',
+  };
+  const freshBgMonoTx = {
+    id: 'mono_bg_mama_600',
+    title: 'Мама',
+    amount: 600,
+    currency: 'UAH' as const,
+    amountUAH: 600,
+    type: 'expense' as const,
+    category: '📦 Прочее',
+    date: '2026-12-29',
+  };
+
+  try {
+    useAppStore.getState().setTransactions([freshBgMonoTx, yesterdayTx]);
+
+    useAppStore.getState().applyDbHydration({
+      source: 'indexeddb',
+      transactions: [yesterdayTx],
+    });
+
+    const afterIds = useAppStore.getState().transactions.map((t) => t.id);
+    assert.ok(afterIds.includes('mono_bg_mama_600'), 'startup-drained mono operation must survive IndexedDB hydration');
+    assert.ok(afterIds.includes('tx_yesterday_1'), 'hydrated transactions must remain present');
+    assert.equal(afterIds[0], 'mono_bg_mama_600', 'newest date stays first');
+  } finally {
+    useAppStore.getState().setTransactions(prevTxs);
   }
 });
 

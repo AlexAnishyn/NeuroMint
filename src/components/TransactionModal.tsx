@@ -319,9 +319,7 @@ export function TransactionModal({
           setCurrency(first.currency);
         }
 
-        const fragment = first && first.amount > 0 && first.title ? first.title : spoken;
-        const prevTitle = titleRef.current.trim();
-        const nextTitle = prevTitle ? `${prevTitle} ${fragment}` : fragment;
+        const nextTitle = first && first.amount > 0 && first.title ? first.title : spoken;
         setTitle(nextTitle);
         titleRef.current = nextTitle;
 

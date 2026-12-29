@@ -472,6 +472,30 @@ export function drainNativeMonobankPending(): Promise<NativeMonobankDrainRespons
   });
 }
 
+/**
+ * Acknowledges raw Monobank item IDs that JS has successfully merged & persisted,
+ * allowing Android native SharedPreferences to safely remove only those confirmed items.
+ */
+export function ackNativeMonobankPending(rawIds: string[]): void {
+  if (!isNativeMonobankBgAvailable() || !Array.isArray(rawIds) || rawIds.length === 0) {
+    return;
+  }
+  const cleanIds = rawIds
+    .map((id) => (typeof id === 'string' ? id.trim() : ''))
+    .filter((id) => id.length > 0);
+  if (cleanIds.length === 0) return;
+  try {
+    window.NeuroMintMonobankBg?.postMessage?.(
+      JSON.stringify({
+        action: 'ackPending',
+        ids: cleanIds,
+      })
+    );
+  } catch {
+    // non-fatal; duplicate drain is idempotent via mono_<id> dedupe
+  }
+}
+
 const pendingBgStatusResolvers = new Map<string, (res: NativeMonobankBgStatus | null) => void>();
 
 function ensureNativeBgStatusResolver(): void {

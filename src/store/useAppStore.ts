@@ -245,7 +245,16 @@ export const useAppStore = create<AppStoreState>((set) => ({
       }
       const patch: Partial<AppStoreState> = { dbHydrated: true };
       if (hydrated.transactions) {
-        patch.transactions = hydrated.transactions;
+        const hydratedIds = new Set(hydrated.transactions.map((t) => t.id));
+        const startupMonoExtras = s.transactions.filter(
+          (t) => typeof t.id === 'string' && t.id.startsWith('mono_') && !hydratedIds.has(t.id)
+        );
+        patch.transactions =
+          startupMonoExtras.length > 0
+            ? [...startupMonoExtras, ...hydrated.transactions].sort((a, b) =>
+                (b.date || '').localeCompare(a.date || '')
+              )
+            : hydrated.transactions;
         patch.isDemoSeed = false;
         // If we were on the demo seed month (2026-11), jump to current calendar month for real restored DB data
         if (s.isDemoSeed) {

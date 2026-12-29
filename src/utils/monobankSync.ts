@@ -611,17 +611,11 @@ export interface NativeMonobankPendingItem {
   notifiedInBg?: boolean;
 }
 
-/**
- * Converts raw Monobank items captured by the native Android background poller
- * into full NeuroMint Transaction objects (localized & categorized identically to live sync).
- */
-export async function convertNativePendingItemsToTransactions(
-  items: NativeMonobankPendingItem[],
-  rates: ExchangeRates,
-  lang: LangCode
-): Promise<Transaction[]> {
-  if (!Array.isArray(items) || items.length === 0) return [];
+function groupNativePendingByCurrency(
+  items: NativeMonobankPendingItem[]
+): Map<number, MonobankStatementItem[]> {
   const byCurrency = new Map<number, MonobankStatementItem[]>();
+  if (!Array.isArray(items) || items.length === 0) return byCurrency;
 
   for (const item of items) {
     if (!item || typeof item.id !== 'string' || !item.id.trim()) continue;
@@ -639,6 +633,38 @@ export async function convertNativePendingItemsToTransactions(
     });
     byCurrency.set(accCurr, list);
   }
+  return byCurrency;
+}
+
+/**
+ * Synchronously converts raw Monobank items captured by the native Android background poller
+ * using the local dictionary so operations appear immediately on app launch without waiting on network translation.
+ */
+export function convertNativePendingItemsToTransactionsSync(
+  items: NativeMonobankPendingItem[],
+  rates: ExchangeRates,
+  lang: LangCode
+): Transaction[] {
+  const byCurrency = groupNativePendingByCurrency(items);
+  const all: Transaction[] = [];
+  for (const [accCurr, batch] of byCurrency.entries()) {
+    const converted = convertMonobankStatementToTransactions(batch, accCurr, rates, lang);
+    all.push(...converted);
+  }
+  return all;
+}
+
+/**
+ * Converts raw Monobank items captured by the native Android background poller
+ * into full NeuroMint Transaction objects (localized & categorized identically to live sync).
+ */
+export async function convertNativePendingItemsToTransactions(
+  items: NativeMonobankPendingItem[],
+  rates: ExchangeRates,
+  lang: LangCode
+): Promise<Transaction[]> {
+  const byCurrency = groupNativePendingByCurrency(items);
+  if (byCurrency.size === 0) return [];
 
   const all: Transaction[] = [];
   for (const [accCurr, batch] of byCurrency.entries()) {
@@ -743,18 +769,20 @@ export function buildMonobankNotificationPayload(
   const sym = notifCurrencySymbol(first.currency);
   const isIncome = first.type === 'income';
   const sign = isIncome ? '+' : '−';
-  const amountText = `${sign}${formatAmountShort(first.amount)} ${sym}`;
+  const leadEmoji = isIncome ? '💎' : '💸';
+  const amountText = `${leadEmoji} ${sign}${formatAmountShort(first.amount)} ${sym}`;
   const merchant = (first.title || 'Monobank').trim();
   const category = (first.category || '').trim();
   const subText = 'Monobank';
 
   if (addedTxs.length === 1) {
     const title = `${amountText} · ${merchant}`;
-    const body =
+    const bodyBase =
       category ||
       (isIncome
-        ? pickLang(lang, 'Income', 'Доход', 'Дохід')
-        : pickLang(lang, 'Expense', 'Расход', 'Витрата'));
+        ? pickLang(lang, '✨ Income', '✨ Доход', '✨ Дохід')
+        : pickLang(lang, '💳 Expense', '💳 Расход', '💳 Витрата'));
+    const body = `${bodyBase} 🌿`;
     return {
       title,
       body,
@@ -769,9 +797,9 @@ export function buildMonobankNotificationPayload(
 
   const title = pickLang(
     lang,
-    `+${addedTxs.length} new operations`,
-    `Новые операции: +${addedTxs.length}`,
-    `Нові операції: +${addedTxs.length}`
+    `⚡ +${addedTxs.length} new operations`,
+    `⚡ Новые операции: +${addedTxs.length}`,
+    `⚡ Нові операції: +${addedTxs.length}`
   );
   const preview = addedTxs
     .slice(0, 3)
@@ -784,7 +812,7 @@ export function buildMonobankNotificationPayload(
   const tail = addedTxs.length > 3 ? ` (+${addedTxs.length - 3})` : '';
   return {
     title,
-    body: `${preview}${tail}`,
+    body: `${preview}${tail} 🌿`,
     subText,
     amountText,
     merchant,
@@ -803,17 +831,17 @@ export function buildMonobankAlertsEnabledNotificationPayload(
 ): MonobankNotificationPayload {
   const title = pickLang(
     lang,
-    'New operation alerts enabled',
-    'Уведомления о новых операциях подключены',
-    'Сповіщення про нові операції підключено'
+    '🔔 New operation alerts enabled',
+    '🔔 Уведомления о новых операциях подключены',
+    '🔔 Сповіщення про нові операції підключено'
   );
   const body = pickLang(
     lang,
-    'New card operations will arrive here',
-    'Новые операции по карте будут приходить сюда',
-    'Нові операції за карткою приходитимуть сюди'
+    'New card operations will arrive here 🌿',
+    'Новые операции по карте будут приходить сюда 🌿',
+    'Нові операції за карткою приходитимуть сюди 🌿'
   );
-  const amountText = pickLang(lang, 'Active', 'Активно', 'Активно');
+  const amountText = pickLang(lang, '✨ Active', '✨ Активно', '✨ Активно');
   return {
     title,
     body,

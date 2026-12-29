@@ -391,6 +391,15 @@ jobs:
                                           result.success("{\"items\":[]}")
                                       }
                                   }
+                                  "ackPending" -> {
+                                      try {
+                                          val ids = call.argument<List<String>>("ids") ?: emptyList()
+                                          MonobankBgPoller.ackPendingIds(this, ids)
+                                          result.success(true)
+                                      } catch (_: Exception) {
+                                          result.success(false)
+                                      }
+                                  }
                                   "getBgStatus" -> {
                                       try {
                                           result.success(getBackgroundAlertStatus())
@@ -1563,7 +1572,6 @@ jobs:
                           val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
                           val raw = prefs.getString("pendingItemsJson", "[]") ?: "[]"
                           val lastCall = prefs.getLong("lastApiCallAt", 0L)
-                          prefs.edit().remove("pendingItemsJson").commit()
                           val arr = try {
                               JSONArray(raw)
                           } catch (_: Exception) {
@@ -1573,6 +1581,36 @@ jobs:
                               .put("items", arr)
                               .put("lastApiCallAt", lastCall)
                               .toString()
+                      }
+                  }
+
+                  fun ackPendingIds(context: Context, ids: List<String>) {
+                      if (ids.isEmpty()) return
+                      synchronized(lock) {
+                          val ackSet = ids.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                          if (ackSet.isEmpty()) return
+                          val prefs = context.getSharedPreferences(MainActivity.MONO_PREFS, Context.MODE_PRIVATE)
+                          val raw = prefs.getString("pendingItemsJson", "[]") ?: "[]"
+                          val arr = try {
+                              JSONArray(raw)
+                          } catch (_: Exception) {
+                              JSONArray()
+                          }
+                          val remaining = JSONArray()
+                          for (i in 0 until arr.length()) {
+                              val obj = arr.optJSONObject(i) ?: continue
+                              val id = obj.optString("id", "").trim()
+                              if (id.isNotEmpty() && !ackSet.contains(id)) {
+                                  remaining.put(obj)
+                              }
+                          }
+                          val editor = prefs.edit()
+                          if (remaining.length() == 0) {
+                              editor.remove("pendingItemsJson")
+                          } else {
+                              editor.putString("pendingItemsJson", remaining.toString())
+                          }
+                          editor.commit()
                       }
                   }
 
@@ -1754,33 +1792,34 @@ jobs:
                               .commit()
 
                           if (willPostSystemNotif) {
+                              val leadEmoji = if (latestIsIncome) "💎" else "💸"
                               val title = if (newCount == 1) {
-                                  "$latestSign$latestAmt $latestCurrSym · $latestDesc"
+                                  "$leadEmoji $latestSign$latestAmt $latestCurrSym · $latestDesc"
                               } else {
                                   when (lang) {
-                                      "en" -> "+$newCount new operations"
-                                      "uk" -> "Нові операції: +$newCount"
-                                      else -> "Новые операции: +$newCount"
+                                      "en" -> "⚡ +$newCount new operations"
+                                      "uk" -> "⚡ Нові операції: +$newCount"
+                                      else -> "⚡ Новые операции: +$newCount"
                                   }
                               }
                               val bodyText = if (newCount == 1) {
                                   if (accLabel.isNotEmpty()) {
-                                      accLabel
+                                      "💳 $accLabel 🌿"
                                   } else if (latestIsIncome) {
                                       when (lang) {
-                                          "en" -> "Income"
-                                          "uk" -> "Дохід"
-                                          else -> "Доход"
+                                          "en" -> "✨ Income 🌿"
+                                          "uk" -> "✨ Дохід 🌿"
+                                          else -> "✨ Доход 🌿"
                                       }
                                   } else {
                                       when (lang) {
-                                          "en" -> "Expense"
-                                          "uk" -> "Витрата"
-                                          else -> "Расход"
+                                          "en" -> "💳 Expense 🌿"
+                                          "uk" -> "💳 Витрата 🌿"
+                                          else -> "💳 Расход 🌿"
                                       }
                                   }
                               } else {
-                                  "$latestSign$latestAmt $latestCurrSym $latestDesc (+${newCount - 1})"
+                                  "$leadEmoji $latestSign$latestAmt $latestCurrSym $latestDesc (+${newCount - 1}) 🌿"
                               }
                               postBrandedNotification(
                                   context = context,
