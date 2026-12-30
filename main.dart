@@ -555,8 +555,9 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
           'exactAlarmsAllowed': raw?['exactAlarmsAllowed'] != false,
           'enabled': raw?['enabled'] == true,
         });
-        if (controller != null && reqId.isNotEmpty) {
-          await controller.runJavaScript(
+        final activeController = _controller;
+        if (activeController != null && reqId.isNotEmpty) {
+          await activeController.runJavaScript(
             'window.__nmMonoBgStatusResolve && window.__nmMonoBgStatusResolve(${jsonEncode(reqId)}, $payload);',
           );
         }
@@ -564,12 +565,13 @@ class _NeuroMintWebViewScreenState extends State<NeuroMintWebViewScreen>
         await _monobankBgChannel.invokeMethod<bool>('openBgSettings');
       }
     } catch (_) {
-      if (controller != null && reqId.isNotEmpty) {
+      final activeController = _controller;
+      if (activeController != null && reqId.isNotEmpty) {
         try {
-          await controller.runJavaScript(
+          await activeController.runJavaScript(
             'window.__nmMonoPendingResolve && window.__nmMonoPendingResolve(${jsonEncode(reqId)}, {"items":[]});',
           );
-          await controller.runJavaScript(
+          await activeController.runJavaScript(
             'window.__nmMonoBgStatusResolve && window.__nmMonoBgStatusResolve(${jsonEncode(reqId)}, null);',
           );
         } catch (_) {}
